@@ -33,10 +33,34 @@ export async function canUseOvertime(db: Tx | PrismaClient, employeeId: string |
   return employee?.status === "ACTIVE" && employee.division === OVERTIME_DIVISION;
 }
 
-async function requireOvertimeEmployee(tx: Tx, actor: Actor) {
+export async function requireOvertimeEmployee(tx: Tx, actor: Actor) {
   if (!actor.employeeId) throw new ServiceError("Akun Anda belum terhubung ke data karyawan. Hubungi Admin.");
   if (!(await canUseOvertime(tx, actor.employeeId))) throw new ServiceError("Overtime hanya untuk karyawan aktif divisi Engineer");
   return actor.employeeId;
+}
+
+/** Customer dari master + project aktif milik customer itu (Clock Out & planning). */
+export async function assertOvertimeCustomerProject(tx: Tx, customerId: string, projectId: string) {
+  const customer = await tx.customer.findUnique({ where: { id: customerId, deletedAt: null } });
+  if (!customer) throw new ServiceError("Customer tidak ditemukan di master", "customerId");
+  const project = await tx.project.findUnique({ where: { id: projectId } });
+  if (!project?.isActive) throw new ServiceError("Project tidak ditemukan atau sudah tidak aktif", "projectId");
+  if (project.customerId !== customer.id) throw new ServiceError(`Project bukan milik ${customer.name}`, "projectId");
+  return { customer, project };
+}
+
+/**
+ * Planning yang boleh dihubungkan ke sesi (2026-11-30): milik karyawan itu, DISETUJUI, tidak dibatalkan, dan rentangnya
+ * mencakup tanggal sesi (tanggal clock in). Null = tanpa planning.
+ */
+async function assertUsablePlan(tx: Tx, employeeId: string, planId: string | null, sessionDate: Date): Promise<string | null> {
+  if (!planId) return null;
+  const plan = await tx.overtimePlan.findUnique({ where: { id: planId } });
+  if (!plan || plan.employeeId !== employeeId) throw new ServiceError("Planning tidak ditemukan", "planId");
+  if (plan.cancelledAt) throw new ServiceError(`Planning ${plan.number} sudah dibatalkan`, "planId");
+  if (plan.status !== "APPROVED") throw new ServiceError(`Planning ${plan.number} belum disetujui approver`, "planId");
+  if (sessionDate < plan.startDate || sessionDate > plan.endDate) throw new ServiceError(`Planning ${plan.number} tidak mencakup tanggal overtime ini`, "planId");
+  return plan.id;
 }
 
 async function getOwnOvertime(tx: Tx, actor: Actor, overtimeId: string) {
@@ -71,25 +95,23 @@ export type FinishOvertimeResult = { number: string; status: "PENDING" | "APPROV
 /**
  * Clock out + finalize: customer (master), project aktif milik customer itu, dan pekerjaan wajib; lalu diajukan ke
  * approver (Ko Yosep). Sesi yang DITOLAK direvisi lewat fungsi yang sama: jam tetap, isian diganti, diajukan ulang
- * dengan nomor yang sama. Email di-enqueue pemanggil setelah commit.
+ * dengan nomor yang sama. Planning (opsional, 2026-11-30) = planning disetujui yang mencakup tanggal sesi. Email
+ * di-enqueue pemanggil setelah commit.
  */
 export async function finishOvertime(db: PrismaClient, actor: Actor, overtimeId: string, input: OvertimeFinishInput, now = new Date()): Promise<FinishOvertimeResult> {
   return db.$transaction(async (tx) => {
-    await requireOvertimeEmployee(tx, actor);
+    const employeeId = await requireOvertimeEmployee(tx, actor);
     const before = await getOwnOvertime(tx, actor, overtimeId);
     const revise = before.status === "REJECTED";
     if (before.clockOut && !revise) throw new ServiceError("Overtime ini sudah selesai");
-    const customer = await tx.customer.findUnique({ where: { id: input.customerId, deletedAt: null } });
-    if (!customer) throw new ServiceError("Customer tidak ditemukan di master", "customerId");
-    const project = await tx.project.findUnique({ where: { id: input.projectId } });
-    if (!project?.isActive) throw new ServiceError("Project tidak ditemukan atau sudah tidak aktif", "projectId");
-    if (project.customerId !== customer.id) throw new ServiceError(`Project bukan milik ${customer.name}`, "projectId");
+    const { customer, project } = await assertOvertimeCustomerProject(tx, input.customerId, input.projectId);
+    const planId = await assertUsablePlan(tx, employeeId, input.planId, before.date);
 
     const number = before.number ?? (await nextDocumentNumber(tx, "OVT"));
     // Bersyarat: dua klik bersamaan tidak menimpa jam clock out / revisi pertama.
     const { count } = await tx.overtime.updateMany({
       where: { id: before.id, status: before.status, clockOut: before.clockOut },
-      data: { ...(revise ? {} : { clockOut: now }), customerId: customer.id, projectId: project.id, activity: input.activity, number, status: "PENDING" },
+      data: { ...(revise ? {} : { clockOut: now }), customerId: customer.id, projectId: project.id, activity: input.activity, planId, number, status: "PENDING" },
     });
     if (count === 0) throw new ServiceError("Overtime ini sudah selesai");
     const approval = await restartApproval(tx, { module: "OVERTIME", entityId: before.id, entityNumber: number, requesterId: actor.id });

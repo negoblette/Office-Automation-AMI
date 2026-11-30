@@ -74,6 +74,29 @@ export async function createApprovalEntity(module: ApprovalModule, requesterUser
     }
     case "OVERTIME_REIMBURSE":
       throw new Error("OVERTIME_REIMBURSE hanya modul Approval Flow; pengajuannya modul REIMBURSE");
+    case "OVERTIME_PLAN": {
+      // Planning overtime (2026-11-30).
+      const customer = await testDb.customer.upsert({ where: { name: "UJI Customer" }, create: { name: "UJI Customer" }, update: {} });
+      const project = await testDb.project.upsert({
+        where: { customerId_name: { customerId: customer.id, name: "UJI Project" } },
+        create: { customerId: customer.id, name: "UJI Project", type: "RUNNING" },
+        update: {},
+      });
+      const plan = await testDb.overtimePlan.create({
+        data: {
+          number: `UJI-${randomUUID()}`,
+          employeeId: user.employeeId!,
+          startDate: new Date(),
+          endDate: new Date(),
+          startTime: "19:00",
+          endTime: "22:00",
+          customerId: customer.id,
+          projectId: project.id,
+          activity: "uji",
+        },
+      });
+      return plan.id;
+    }
     case "ATTENDANCE_APPEAL": {
       const appeal = await testDb.attendanceAppeal.create({
         data: { number: `UJI-${randomUUID()}`, employeeId: user.employeeId!, date: new Date(Date.now() - 86_400_000 * Math.ceil(Math.random() * 300)), reason: "SICK", note: "uji" },

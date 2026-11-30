@@ -4,9 +4,11 @@ import { Loader2, LogIn, LogOut, Pencil, Timer, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { SelectInputField, TextareaField } from "@/components/form/fields";
 import { FormDialog } from "@/components/form/form-dialog";
+import { fieldDescriptionId, FormField } from "@/components/form/form-field";
+import { SelectField } from "@/components/form/select-field";
 import { useFeedback } from "@/components/shared/feedback";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { requestStatusBadge } from "@/components/shared/approval-status";
@@ -14,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDuration } from "@/lib/attendance";
 import { formatDate } from "@/lib/format";
+import { planCovers } from "@/lib/overtime-plan";
+import type { OvertimePlanOption } from "@/lib/services/overtime-plan-queries";
 import type { OvertimeFinishOptions, OvertimeRow } from "@/lib/services/overtime-queries";
 import { cn } from "@/lib/utils";
 import { overtimeFinishSchema } from "@/lib/validators/overtime";
@@ -32,11 +36,14 @@ function useElapsedMinutes(sinceIso: string | null) {
   return minutes;
 }
 
+/** Pilihan dialog Clock Out / Revisi: customer & project master + planning disetujui milik sendiri (2026-11-30). */
+export type OvertimeFinishChoices = OvertimeFinishOptions & { plans: OvertimePlanOption[] };
+
 /**
  * Kartu overtime (2026-10-30): Mulai Overtime (clock in) → selama berjalan tampil durasi; Clock Out membuka dialog
- * finalize (customer + project + pekerjaan). Bisa beberapa sesi per hari.
+ * finalize (customer + project + pekerjaan, planning opsional). Bisa beberapa sesi per hari.
  */
-export function OvertimeClockCard({ open, options }: { open: OvertimeRow | null; options: OvertimeFinishOptions }) {
+export function OvertimeClockCard({ open, options }: { open: OvertimeRow | null; options: OvertimeFinishChoices }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -114,9 +121,13 @@ export function OvertimeClockCard({ open, options }: { open: OvertimeRow | null;
 
 /**
  * Clock out = finalize: customer, project milik customer itu, dan pekerjaan yang dilakukan → diajukan ke approver.
- * `revise` = sesi yang ditolak: isian diperbaiki lalu diajukan ulang (jam tidak berubah).
+ * `revise` = sesi yang ditolak: isian diperbaiki lalu diajukan ulang (jam tidak berubah). Planning (opsional, 2026-11-30):
+ * planning disetujui yang mencakup tanggal sesi; bila hanya ada satu dan sesi belum berisi, langsung terpilih & mengisi
+ * customer, project, pekerjaan.
  */
-function FinishDialog({ overtime, options, revise = false }: { overtime: OvertimeRow; options: OvertimeFinishOptions; revise?: boolean }) {
+function FinishDialog({ overtime, options, revise = false }: { overtime: OvertimeRow; options: OvertimeFinishChoices; revise?: boolean }) {
+  const plans = options.plans.filter((plan) => planCovers(plan, overtime.date));
+  const suggested = !overtime.plan && !overtime.customerId && plans.length === 1 ? plans[0] : null;
   return (
     <FormDialog
       trigger={
@@ -137,11 +148,17 @@ function FinishDialog({ overtime, options, revise = false }: { overtime: Overtim
           : `Overtime mulai ${overtime.clockIn}. Jam selesai dicatat saat Anda menekan Clock Out, lalu diajukan ke approver. Pilih customer & project yang dikerjakan.`
       }
       schema={overtimeFinishSchema}
-      defaults={{ customerId: overtime.customerId ?? "", projectId: overtime.projectId ?? "", activity: overtime.activity ?? "" }}
+      defaults={{
+        customerId: overtime.customerId ?? suggested?.customerId ?? "",
+        projectId: overtime.projectId ?? suggested?.projectId ?? "",
+        activity: overtime.activity ?? suggested?.activity ?? "",
+        planId: overtime.plan?.id ?? suggested?.value ?? "",
+      }}
       submitLabel={revise ? "Ajukan Ulang" : "Clock Out"}
       successMessage={revise ? "Overtime diajukan ulang" : "Overtime selesai & diajukan ke approver"}
       action={(values) => finishOvertimeAction(overtime.id, values)}
     >
+      {plans.length > 0 && <PlanField plans={plans} />}
       <SelectInputField name="customerId" label="Customer" required options={options.customers} placeholder="Pilih customer…" />
       <ProjectField projects={options.projects} />
       <TextareaField name="activity" label="Pekerjaan" required />
@@ -149,8 +166,54 @@ function FinishDialog({ overtime, options, revise = false }: { overtime: Overtim
   );
 }
 
-/** Project milik customer terpilih; ganti customer → project dikosongkan. */
-function ProjectField({ projects }: { projects: OvertimeFinishOptions["projects"] }) {
+const NO_PLAN = "__none__";
+
+/** Planning disetujui untuk tanggal sesi (opsional). Memilih planning mengisi customer & project (pekerjaan bila kosong). */
+function PlanField({ plans }: { plans: OvertimePlanOption[] }) {
+  const { control, getValues, setValue, formState } = useFormContext();
+  const error = formState.errors.planId?.message as string | undefined;
+  const planId = useWatch({ control, name: "planId" });
+  const selected = plans.find((plan) => plan.value === planId);
+  return (
+    <FormField
+      label="Planning"
+      htmlFor="planId"
+      error={error}
+      hint={
+        selected
+          ? `Jam rencana ${selected.time}. Customer, project & pekerjaan diisi dari planning (masih bisa diubah).`
+          : "Opsional. Planning yang sudah disetujui untuk tanggal ini — memilihnya mengisi customer, project & pekerjaan."
+      }
+    >
+      <Controller
+        control={control}
+        name="planId"
+        render={({ field }) => (
+          <SelectField
+            id="planId"
+            options={[{ value: NO_PLAN, label: "Tanpa planning" }, ...plans.map((plan) => ({ value: plan.value, label: plan.label }))]}
+            value={(field.value as string) || NO_PLAN}
+            onChange={(value) => {
+              const id = value && value !== NO_PLAN ? value : "";
+              field.onChange(id);
+              const plan = plans.find((option) => option.value === id);
+              if (!plan) return;
+              setValue("customerId", plan.customerId, { shouldDirty: true });
+              setValue("projectId", plan.projectId, { shouldDirty: true });
+              if (!getValues("activity")) setValue("activity", plan.activity, { shouldDirty: true });
+            }}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={fieldDescriptionId("planId")}
+            className="min-w-0 overflow-hidden"
+          />
+        )}
+      />
+    </FormField>
+  );
+}
+
+/** Project milik customer terpilih; ganti customer → project dikosongkan. Dipakai juga form planning. */
+export function ProjectField({ projects }: { projects: OvertimeFinishOptions["projects"] }) {
   const { control, getValues, setValue } = useFormContext();
   const customerId = useWatch({ control, name: "customerId" });
   const options = useMemo(() => projects.filter((p) => p.customerId === customerId), [projects, customerId]);
@@ -186,8 +249,8 @@ export function OvertimeTable({
   rows: OvertimeRow[];
   withEmployee?: boolean;
   viewerEmployeeId?: string | null;
-  /** Pilihan customer/project untuk tombol Revisi (riwayat milik sendiri). */
-  options?: OvertimeFinishOptions;
+  /** Pilihan customer/project/planning untuk tombol Revisi (riwayat milik sendiri). */
+  options?: OvertimeFinishChoices;
 }) {
   if (rows.length === 0) {
     return <p className="py-12 text-center text-sm text-ink-3">Belum ada overtime di bulan ini.</p>;
@@ -245,6 +308,13 @@ export function OvertimeTable({
                       {row.customerName} · {row.projectName}
                     </span>
                     {row.activity && <span className="text-xs text-ink-3">{row.activity}</span>}
+                    {row.plan ? (
+                      <span className="text-xs text-ink-2" title={row.plan.label}>
+                        Planning {row.plan.number}
+                      </span>
+                    ) : (
+                      row.status !== "DRAFT" && <span className="text-xs text-ink-3">Tanpa planning</span>
+                    )}
                   </div>
                 ) : (
                   <span className="text-ink-3">—</span>
@@ -265,7 +335,7 @@ export function OvertimeTable({
 }
 
 /** Status approval sesi (Ko Yosep). Ditolak → alasan + tombol Revisi untuk pemiliknya. */
-function ApprovalCell({ row, options }: { row: OvertimeRow; options?: OvertimeFinishOptions }) {
+function ApprovalCell({ row, options }: { row: OvertimeRow; options?: OvertimeFinishChoices }) {
   if (row.status === "DRAFT") return <span className="text-ink-3">—</span>;
   const badge = requestStatusBadge(row.status, row.currentLevel);
   return (

@@ -7,7 +7,8 @@ import { requireUser } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { enqueueApprovalNotifications } from "@/lib/mail/approval-emails";
 import { cancelOvertime, finishOvertime, startOvertime } from "@/lib/services/overtime";
-import { overtimeFinishSchema } from "@/lib/validators/overtime";
+import { cancelOvertimePlan, submitOvertimePlan } from "@/lib/services/overtime-plan";
+import { overtimeFinishSchema, overtimePlanSchema } from "@/lib/validators/overtime";
 
 function revalidateOvertime() {
   revalidatePath("/overtime");
@@ -34,6 +35,31 @@ export async function finishOvertimeAction(overtimeId: string, values: unknown):
     const result = await finishOvertime(prisma, user, z.string().min(1).parse(overtimeId), overtimeFinishSchema.parse(values));
     // Email approval di-enqueue SETELAH transaksi commit.
     await enqueueApprovalNotifications(prisma, result.notifications);
+    revalidateOvertime();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+/** Ajukan planning overtime (2026-11-30), atau revisi planning yang ditolak (`planId`) lalu ajukan ulang. */
+export async function submitOvertimePlanAction(planId: string | null, values: unknown): Promise<ActionResult<{ number: string }>> {
+  const user = await requireUser();
+  try {
+    const result = await submitOvertimePlan(prisma, user, overtimePlanSchema.parse(values), planId === null ? null : z.string().min(1).parse(planId));
+    await enqueueApprovalNotifications(prisma, result.notifications);
+    revalidateOvertime();
+    return { ok: true, data: { number: result.number } };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+/** Batalkan planning milik sendiri yang belum dipakai sesi overtime. */
+export async function cancelOvertimePlanAction(planId: string): Promise<ActionResult> {
+  const user = await requireUser();
+  try {
+    await cancelOvertimePlan(prisma, user, z.string().min(1).parse(planId));
     revalidateOvertime();
     return { ok: true, data: undefined };
   } catch (error) {

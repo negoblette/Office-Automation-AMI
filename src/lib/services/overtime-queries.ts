@@ -2,6 +2,7 @@
 import type { Prisma, PrismaClient, RequestStatus } from "@/generated/prisma/client";
 import { formatTime, fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import { projectLabel } from "@/lib/labels";
+import { planPeriodLabel } from "@/lib/overtime-plan";
 import { overtimeMinutes } from "@/lib/validators/overtime";
 import { type RejectionInfo, rejectionsOf } from "./approval";
 import { monthRange } from "./attendance-queries";
@@ -36,6 +37,8 @@ export type OvertimeRow = {
   rejection: RejectionInfo | null;
   /** Reimburse yang memakai sesi ini (draft hanya terlihat pemiliknya). */
   reimbursement: { id: string; number: string | null; status: RequestStatus } | null;
+  /** Planning yang dipakai (2026-11-30); null = tanpa planning. */
+  plan: { id: string; number: string; label: string } | null;
 };
 
 const include = {
@@ -43,6 +46,7 @@ const include = {
   customer: { select: { name: true } },
   project: { select: { code: true, name: true } },
   reimbursementItem: { select: { reimbursement: { select: { id: true, number: true, status: true, deletedAt: true } } } },
+  plan: { select: { id: true, number: true, startDate: true, endDate: true, startTime: true, endTime: true } },
 } satisfies Prisma.OvertimeInclude;
 
 type OvertimeWithRelations = Prisma.OvertimeGetPayload<{ include: typeof include }>;
@@ -80,6 +84,7 @@ async function toRows(db: PrismaClient, rows: OvertimeWithRelations[], now = new
       currentLevel: levelOf.get(o.id) ?? null,
       rejection: rejections.get(o.id) ?? null,
       reimbursement: r && !r.deletedAt ? { id: r.id, number: r.status === "DRAFT" ? null : r.number, status: r.status } : null,
+      plan: o.plan ? { id: o.plan.id, number: o.plan.number, label: planPeriodLabel(o.plan) } : null,
     };
   });
 }

@@ -17,6 +17,8 @@ export const APPROVAL_MODULE_META: Record<ApprovalModule, { label: string; path:
   DEMO_LOAN_EXTENSION: { label: "Perpanjangan Peminjaman Unit", path: (id) => `/inventory/peminjaman/perpanjangan/${id}` },
   // 2026-11-20: verifikasi hasil Pengecekan Unit oleh engineer (Ko Yosep) — entityId = id peminjaman.
   DEMO_LOAN_RETURN: { label: "Verifikasi Pengembalian Unit", path: (id) => `/inventory/peminjaman/${id}` },
+  // 2026-11-30: planning overtime (rentang tanggal, jam rencana) — flow sendiri, awalnya Ko Yosep.
+  OVERTIME_PLAN: { label: "Planning Overtime", path: () => "/overtime?tab=planning" },
 };
 
 /**

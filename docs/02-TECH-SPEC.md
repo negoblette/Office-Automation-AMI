@@ -215,6 +215,21 @@ semua direktur auto-approve; bila flow REGULAR tidak ditemukan, engine melempar 
   Admin di Setting → Approval Flow). Disetujui → APPROVED (bisa di-reimburse); ditolak → REJECTED, pemohon merevisi
   customer/project/pekerjaan (jam tetap) dan mengajukan ulang dengan nomor sama. Batalkan persetujuan ditolak bila sesi
   sudah dipakai reimburse. Tidak ada tarif (`overtime.hourlyRate` dihapus migrasi); penanda weekend/libur hanya informasi.
+- **Planning overtime** (permintaan user 2026-11-30; `OvertimePlan`, `services/overtime-plan.ts`, tab Planning di
+  `/overtime`; migrasi `20261130090000_overtime_plan` + `20261130090100_overtime_plan_flow`): engineer mengajukan rencana
+  lembur sebelum dikerjakan — **rentang tanggal** (mulai ≥ hari ini WIB, maks `MAX_OVERTIME_PLAN_DAYS` = 31 hari), jam
+  rencana mulai–selesai yang sama tiap hari (selesai < mulai = lewat tengah malam, tampil "(+1 hari)"), customer (master) +
+  project aktif milik customer itu, rencana pekerjaan. Boleh tumpang tindih. Nomor `OVP/…`; approval modul
+  `OVERTIME_PLAN` = **Approval Flow sendiri** ("Planning Overtime" di Setting → Approval Flow), dibuat migrasi dengan
+  approver sama dengan flow `OVERTIME` saat itu (Ko Yosep); seed dev/test: Ko Yosep. Ditolak → Revisi & ajukan ulang (nomor
+  sama, `restartApproval`). Pemohon bisa **Batalkan** (`cancelledAt`) planning menunggu / disetujui / ditolak selama belum
+  dipakai sesi dan belum lewat; yang menunggu dihapus pengajuan approval-nya (keluar dari antrian; jejak di AuditLog).
+  Batalkan persetujuan (approver) ditolak bila planning sudah dipakai sesi atau dibatalkan pemohon (`overtime-plan-effects.ts`).
+- **Planning opsional**: Mulai Overtime tidak mensyaratkan planning. Saat Clock Out / Revisi sesi ada pilihan Planning =
+  planning milik sendiri yang DISETUJUI, tidak dibatalkan, dan mencakup tanggal sesi (`Overtime.planId`, dicek
+  `finishOvertime`); satu-satunya planning yang cocok langsung terpilih dan mengisi customer, project & pekerjaan (masih bisa
+  diubah). Sesi tetap diajukan approval OVERTIME sendiri; antrian & email approver menampilkan "Planning OVP/… (tanggal ·
+  jam)" atau "Tanpa planning". Admin melihat planning semua karyawan di tab Planning.
 
 ### 6.5 Project
 - Total expense project = Σ `ReimbursementItem` APPROVED dengan projectId + Σ `ProjectExpense` APPROVED.

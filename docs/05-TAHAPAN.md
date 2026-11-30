@@ -964,3 +964,18 @@ pemesan (dibuat / diubah / dibatalkan). Kalender bulanan sendiri: tanggal, jam, 
       `docs/04-MAPPING-MENU.md`, `docs/PLAN.md` (Fase 17), `docs/09-DOKUMENTASI-TEKNIS.md` (.docx belum dibuat ulang)
 - **Cek:** lint bersih; typecheck kode aplikasi bersih (error tersisa hanya `health.db.test.ts` baris 146). Uji alur oleh
   user (langkah di laporan sesi).
+
+### Tambahan: Planning Overtime ✅ (2026-11-30)
+Permintaan user: fitur planning untuk overtime yang juga membutuhkan approval. Keputusan user: opsional (sesi boleh tanpa
+planning), satu planning = rentang tanggal, Approval Flow sendiri (awal Ko Yosep), sesi tetap butuh approval.
+- [x] Migrasi `20261130090000_overtime_plan` (`OvertimePlan`, `Overtime.planId`, enum `OVERTIME_PLAN`) +
+      `20261130090100_overtime_plan_flow` (flow disalin dari flow Overtime aktif); tanpa drift. Seed dev: Ko Yosep
+- [x] Service `overtime-plan.ts` (ajukan / revisi / batalkan) + efek approval `overtime-plan-effects.ts`; `finishOvertime`
+      menerima planning yang disetujui & mencakup tanggal sesi
+- [x] Tab **Planning** di `/overtime` (Ajukan Planning, tabel status / Revisi / Batalkan; Admin melihat semua); pilihan
+      Planning di dialog Clock Out / Revisi; kolom riwayat overtime menyebut planning / "Tanpa planning"
+- [x] Modul approval: label & link, antrian + detail (ringkasan planning; sesi menyebut planning-nya), email, nomor `OVP`
+- [x] DB test `overtime-plan.db.test.ts` (4 skenario)
+- **Cek:** typecheck & lint bersih; 288 unit test; suite DB 42 file / 299 test — 298 lulus, 1 gagal di luar fitur ini
+  (`setting-users-flows.db.test.ts`: aturan pemegang kunci pemulihan 2026-11-26 + `RECOVERY_KEY_HOLDERS` di `.env`).
+  Pratinjau lokal: ajukan planning (30 Nov–1 Des, 22:00–02:00) → disetujui → Clock Out otomatis memakai planning itu.

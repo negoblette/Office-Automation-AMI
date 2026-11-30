@@ -8,6 +8,7 @@ import { ownershipText } from "@/lib/inventory";
 import { formatDate, formatRupiah, formatTime, toJakartaIsoDate } from "@/lib/format";
 import { overtimeMinutes } from "@/lib/validators/overtime";
 import { EDUCATION_LEVEL_LABEL, LEAVE_TYPE_LABEL, leaveDeductLabel, projectLabel } from "@/lib/labels";
+import { planDatesLabel, planPeriodLabel, planTimeLabel } from "@/lib/overtime-plan";
 import { canRevoke } from "./approval";
 import { canActOnStep } from "@/lib/roles";
 import { appealSummary } from "./attendance-appeal";
@@ -128,9 +129,18 @@ async function toRows(db: PrismaClient, requests: RequestWithSteps[], viewerId: 
   }
   const overtimeIds = requests.filter((r) => r.module === "OVERTIME").map((r) => r.entityId);
   const overtimes = overtimeIds.length
-    ? await db.overtime.findMany({ where: { id: { in: overtimeIds } }, include: { customer: { select: { name: true } }, project: { select: { code: true, name: true } } } })
+    ? await db.overtime.findMany({
+        where: { id: { in: overtimeIds } },
+        include: { customer: { select: { name: true } }, project: { select: { code: true, name: true } }, plan: true },
+      })
     : [];
   const overtimeOf = new Map(overtimes.map((o) => [o.id, o]));
+  // Planning overtime (2026-11-30): rentang tanggal, jam rencana, customer · project, rencana pekerjaan.
+  const planIds = requests.filter((r) => r.module === "OVERTIME_PLAN").map((r) => r.entityId);
+  const plans = planIds.length
+    ? await db.overtimePlan.findMany({ where: { id: { in: planIds } }, include: { customer: { select: { name: true } }, project: { select: { code: true, name: true } } } })
+    : [];
+  const planOf = new Map(plans.map((p) => [p.id, p]));
   // Peminjaman unit (Fase 16, 2026-11-17): kegunaan, peminjam, periode, unit + SN + posisi rak.
   const loanIds = requests.filter((r) => r.module === "DEMO_LOAN").map((r) => r.entityId);
   const loans = loanIds.length
@@ -215,7 +225,22 @@ async function toRows(db: PrismaClient, requests: RequestWithSteps[], viewerId: 
           [overtime.customer?.name, overtime.project && projectLabel(overtime.project)].filter(Boolean).join(" · "),
           overtime.activity,
         ];
-        return { headline: parts.slice(0, 2).filter(Boolean).join(" · "), summary: parts.filter(Boolean).join(" · "), file: null };
+        // 2026-11-30: approver melihat planning yang dipakai (atau "Tanpa planning").
+        const plan = overtime.plan ? `Planning ${overtime.plan.number} (${planPeriodLabel(overtime.plan)})` : "Tanpa planning";
+        return { headline: [...parts.slice(0, 2), overtime.plan ? null : "Tanpa planning"].filter(Boolean).join(" · "), summary: [...parts, plan].filter(Boolean).join(" · "), file: null };
+      }
+      const plan = planOf.get(request.entityId);
+      if (request.module === "OVERTIME_PLAN" && plan) {
+        return {
+          headline: `${planPeriodLabel(plan)} · ${plan.customer.name}`,
+          summary: [
+            `Tanggal: ${planDatesLabel(plan)}`,
+            `Jam rencana: ${planTimeLabel(plan.startTime, plan.endTime)} WIB (tiap hari)`,
+            `Customer · project: ${plan.customer.name} · ${projectLabel(plan.project)}`,
+            `Rencana pekerjaan: ${plan.activity}`,
+          ].join("\n"),
+          file: null,
+        };
       }
       const loan = loanOf.get(request.entityId);
       if (request.module === "DEMO_LOAN" && loan) {

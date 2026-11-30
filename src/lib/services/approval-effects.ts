@@ -7,6 +7,7 @@ import { applyVerifiedReturn, rejectVerifiedReturn } from "./demo-loan-return-ef
 import { applyApprovedHealthClaim, revertApprovedHealthClaim } from "./health-payout";
 import { ServiceError } from "./errors";
 import { applyApprovedLeave, revertApprovedLeave } from "./leave-balance";
+import { applyApprovedPlan, rejectPlan, revertApprovedPlan } from "./overtime-plan-effects";
 
 export type FinalEffectOptions = {
   /** HEALTH: nominal disetujui approver final (null = sama dengan nominal diajukan). */
@@ -51,6 +52,8 @@ export const FINAL_EFFECTS: Partial<Record<ApprovalModule, FinalEffect>> = {
   // 2026-11-20: hasil Pengecekan Unit diverifikasi engineer → Selesai, atau Perlu Tindak Lanjut bila ada unit bermasalah.
   // (Tanpa REVERT_EFFECTS: setelah final, unit sudah bisa dipinjam lagi / ditindaklanjuti — tidak bisa dibatalkan.)
   DEMO_LOAN_RETURN: (tx, entityId, approvedAt, options) => applyVerifiedReturn(tx, entityId, approvedAt, options.actorId ?? null),
+  // 2026-11-30: planning overtime disetujui → bisa dipilih saat Clock Out sesi di rentang tanggalnya.
+  OVERTIME_PLAN: (tx, entityId, approvedAt) => applyApprovedPlan(tx, entityId, approvedAt),
 };
 
 export type RevertEffect = (tx: Prisma.TransactionClient, entityId: string) => Promise<void>;
@@ -88,6 +91,8 @@ export const REVERT_EFFECTS: Partial<Record<ApprovalModule, RevertEffect>> = {
   },
   // Perpanjangan dibatalkan persetujuannya → jatuh tempo kembali ke tanggal lama (selama barang belum kembali).
   DEMO_LOAN_EXTENSION: revertApprovedExtension,
+  // Planning yang sudah dipakai sesi / dibatalkan pemohon tidak bisa "tidak jadi disetujui".
+  OVERTIME_PLAN: revertApprovedPlan,
 };
 
 /** `options.actorId` = approver yang menolak (2026-11-20, untuk audit entitas); efek lama boleh mengabaikannya. */
@@ -128,4 +133,6 @@ export const REJECT_EFFECTS: Partial<Record<ApprovalModule, RejectEffect>> = {
   },
   // 2026-11-20: verifikasi pengecekan ditolak → Operational mengisi Pengecekan Unit ulang.
   DEMO_LOAN_RETURN: (tx, entityId, options) => rejectVerifiedReturn(tx, entityId, options.actorId ?? null),
+  // 2026-11-30: planning ditolak → pemohon merevisi lalu mengajukan ulang (atau membatalkannya).
+  OVERTIME_PLAN: (tx, entityId) => rejectPlan(tx, entityId),
 };

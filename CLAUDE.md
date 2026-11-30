@@ -324,6 +324,10 @@ per hari (satu baris per sesi), satu sesi berjalan; Clock Out = finalize custome
 (`/reimburse/overtime`, pengajuan terpisah — tidak bisa dicampur baris biasa) → alur modul `OVERTIME_REIMBURSE` (Ci Ika,
 `flowModule` di `buildApproval`; ApprovalRequest tetap REIMBURSE). Nominal tiap sesi = 0 sampai **approver mengisinya di
 dialog Setujui** (`approveRequest({ overtimeAmounts })`, tercatat koreksi). Tidak ada tarif. Detail: Tech Spec §6.4a.
+**Planning overtime (2026-11-30):** tab Planning — rencana lembur rentang tanggal (mulai ≥ hari ini, maks 31 hari) + jam
+rencana + customer/project + rencana pekerjaan → approval modul `OVERTIME_PLAN` (`OVP/…`, flow sendiri, awal Ko Yosep).
+**Opsional**: saat Clock Out sesi boleh memilih planning disetujui yang mencakup tanggalnya (`Overtime.planId`); sesi tetap
+diajukan approval OVERTIME. Pemohon bisa membatalkan planning yang belum dipakai sesi (`cancelledAt`).
 Appeal (Fase 14; 2026-11-02: kartu **daftar tanggal** yang masih bisa di-appeal, centang beberapa sekaligus — `submitAppeals`
 menggabungkan tanggal yang hanya dipisah akhir pekan/libur jadi satu appeal rentang, sisanya appeal sendiri; satu surat sakit
 untuk semuanya): hari kerja tidak hadir → appeal Sakit (surat keterangan sakit PDF opsional — wajib 2026-10-14, opsional sejak 2026-11-03) / Kunjungan keluar / Lainnya (keterangan wajib, tanpa lampiran, 2026-10-30) maks 7 hari (modul ATTENDANCE_APPEAL,

@@ -145,6 +145,8 @@ enum ApprovalModule {
   /// Verifikasi hasil Pengecekan Unit oleh engineer (2026-11-20, default Ko Yosep; Approval Flow sendiri). entityId =
   /// DemoLoan.id.
   DEMO_LOAN_RETURN
+  /// Planning overtime (2026-11-30, Approval Flow sendiri; awal disalin dari flow OVERTIME). entityId = OvertimePlan.id.
+  OVERTIME_PLAN
 }
 
 /// Jenis perubahan data karyawan yang menunggu persetujuan (2026-10-12).
@@ -315,6 +317,7 @@ model Employee {
   attendances       Attendance[]
   attendanceAppeals AttendanceAppeal[]
   overtimes         Overtime[]
+  overtimePlans     OvertimePlan[]
   fromCandidate     Candidate?
   demoLoansAsPic     DemoLoan[]        @relation("DemoLoanPic")
   demoLoansAsSender  DemoLoan[]        @relation("DemoLoanItemSender")
@@ -752,6 +755,7 @@ model Customer {
 
   reimbursementItems ReimbursementItem[]
   overtimes          Overtime[]
+  overtimePlans      OvertimePlan[]
   demoLoans          DemoLoan[]
   deletedAt          DateTime? // soft delete: data tidak dihapus permanen (NFR v1.14)
 }
@@ -770,6 +774,7 @@ model Project {
   reimbursementItems ReimbursementItem[]
   expenses           ProjectExpense[]
   overtimes          Overtime[]
+  overtimePlans      OvertimePlan[]
 
   @@unique([customerId, name])
 }
@@ -1285,12 +1290,46 @@ model Overtime {
   number     String?       @unique // OVT/YYYY/MM/NNNN, dibuat saat finalize
   status     RequestStatus @default(DRAFT) // DRAFT = masih berjalan; PENDING/APPROVED/REJECTED = approval
   approvedAt DateTime?
+  /// Planning yang disetujui & mencakup tanggal sesi, dipilih saat Clock Out / revisi (2026-11-30). Null = tanpa planning.
+  planId     String?
+  plan       OvertimePlan? @relation(fields: [planId], references: [id])
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
   reimbursementItem ReimbursementItem?
 
   @@index([employeeId, date])
+  @@index([planId])
+}
+
+/// Planning overtime (2026-11-30, permintaan user): engineer mengajukan rencana lembur — rentang tanggal, jam rencana
+/// (sama tiap hari; jam selesai < jam mulai = lewat tengah malam), customer + project, rencana pekerjaan — lewat approval
+/// modul OVERTIME_PLAN (flow sendiri; awalnya disalin dari flow Overtime = Ko Yosep). Opsional: sesi Overtime boleh tanpa
+/// planning dan tetap diajukan approval sendiri. Ditolak → revisi & ajukan ulang (nomor sama). Dibatalkan pemohon
+/// (`cancelledAt`) selama belum dipakai sesi.
+model OvertimePlan {
+  id          String        @id @default(cuid())
+  number      String        @unique // OVP/YYYY/MM/NNNN
+  employeeId  String
+  employee    Employee      @relation(fields: [employeeId], references: [id])
+  startDate   DateTime      @db.Date
+  endDate     DateTime      @db.Date
+  startTime   String // "HH:MM" WIB
+  endTime     String // "HH:MM" WIB
+  customerId  String
+  customer    Customer      @relation(fields: [customerId], references: [id])
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id])
+  activity    String // rencana pekerjaan
+  status      RequestStatus @default(PENDING) // PENDING / APPROVED / REJECTED (tanpa draft)
+  approvedAt  DateTime?
+  cancelledAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  overtimes Overtime[]
+
+  @@index([employeeId, startDate])
 }
 
 // Koreksi approver sebelum menyetujui (Fase 14, 2026-10-02): nominal & keterangan per baris.

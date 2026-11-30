@@ -13,6 +13,7 @@ export const DOCUMENT_PREFIX = {
   CERTIFICATE: "CRT",
   ATTENDANCE_APPEAL: "APL",
   OVERTIME: "OVT",
+  OVERTIME_PLAN: "OVP",
 } as const;
 
 export type DocumentPrefix = (typeof DOCUMENT_PREFIX)[keyof typeof DOCUMENT_PREFIX];

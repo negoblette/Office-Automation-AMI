@@ -6,6 +6,7 @@ import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
 import { formatLoanDuration, groupLoanItems, LOAN_PURPOSE_HINT, LOAN_PURPOSE_LABEL, loanItemGroupText, returnCheckLine } from "@/lib/demo-loan";
 import { enqueueDemoLoanEmails, enqueueLoanExtendedEmails, enqueueLoanFollowUpEmails } from "./demo-loan-emails";
 import { LEAVE_TYPE_LABEL, leaveDeductLabel, projectLabel } from "@/lib/labels";
+import { planDatesLabel, planPeriodLabel, planTimeLabel } from "@/lib/overtime-plan";
 import { overtimeMinutes } from "@/lib/validators/overtime";
 import type { ApprovalNotification } from "@/lib/services/approval";
 import { appUrl } from "./app-url";
@@ -30,12 +31,29 @@ async function detailLines(db: PrismaClient, module: ApprovalModule, entityId: s
       return r ? [`Total: ${formatRupiah(Number(r.total))} (${r._count.items} baris)`] : [];
     }
     case "OVERTIME": {
-      const o = await db.overtime.findUnique({ where: { id: entityId }, include: { customer: { select: { name: true } }, project: { select: { code: true, name: true } } } });
+      const o = await db.overtime.findUnique({
+        where: { id: entityId },
+        include: { customer: { select: { name: true } }, project: { select: { code: true, name: true } }, plan: true },
+      });
       if (!o?.clockOut) return [];
       return [
         `Overtime: ${formatDate(o.date)}, ${formatTime(o.clockIn)}–${formatTime(o.clockOut)} (${formatDuration(overtimeMinutes(o.clockIn, o.clockOut))})`,
         `Customer / project: ${o.customer?.name ?? "—"} · ${o.project ? projectLabel(o.project) : "—"}`,
         `Pekerjaan: ${o.activity ?? "—"}`,
+        o.plan ? `Planning: ${o.plan.number} (${planPeriodLabel(o.plan)})` : "Planning: tanpa planning",
+      ];
+    }
+    case "OVERTIME_PLAN": {
+      const plan = await db.overtimePlan.findUnique({
+        where: { id: entityId },
+        include: { customer: { select: { name: true } }, project: { select: { code: true, name: true } } },
+      });
+      if (!plan) return [];
+      return [
+        `Tanggal: ${planDatesLabel(plan)}`,
+        `Jam rencana: ${planTimeLabel(plan.startTime, plan.endTime)} WIB`,
+        `Customer / project: ${plan.customer.name} · ${projectLabel(plan.project)}`,
+        `Rencana pekerjaan: ${plan.activity}`,
       ];
     }
     case "HEALTH": {
