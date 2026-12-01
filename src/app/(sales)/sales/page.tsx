@@ -9,8 +9,10 @@ import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDate, formatRupiah, toJakartaIsoDate } from "@/lib/format";
 import { SALES_STAGE_LABEL } from "@/lib/sales";
+import { activityFormOptions, listActivities } from "@/lib/services/sales-activity";
 import { listOpportunities, summarizeOpportunities } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
+import { ActivityList } from "./aktivitas/activity-ui";
 
 export const metadata: Metadata = { title: "Portal Sales" };
 
@@ -22,7 +24,9 @@ export default async function SalesDashboardPage() {
   const user = await requireSalesPortal();
   const today = toJakartaIsoDate();
   const year = Number(today.slice(0, 4));
-  const rows = await listOpportunities(prisma, user);
+  const [rows, activities, activityOptions] = await Promise.all([listOpportunities(prisma, user), listActivities(prisma, user), activityFormOptions(prisma, user)]);
+  // Rencana yang terlambat atau dijadwalkan hari ini (sudah urut: terlambat paling atas).
+  const todayActivities = activities.filter((a) => a.status === "PLANNED" && a.date <= today).slice(0, 8);
   const summary = summarizeOpportunities(rows, year);
   const upcoming = rows
     .filter((row) => row.status === "PENDING")
@@ -61,6 +65,16 @@ export default async function SalesDashboardPage() {
           footer={summary.winRate === null ? `${summary.wonCount} Win` : `${summary.wonCount} Win · keberhasilan ${summary.winRate}%`}
         />
       </div>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[19px] font-semibold">Aktivitas hari ini & terlambat</h2>
+          <Link href="/sales/aktivitas" className="text-sm font-semibold text-brand hover:underline">
+            Semua aktivitas
+          </Link>
+        </div>
+        <ActivityList rows={todayActivities} options={activityOptions} emptyText="Tidak ada rencana aktivitas hari ini." />
+      </section>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

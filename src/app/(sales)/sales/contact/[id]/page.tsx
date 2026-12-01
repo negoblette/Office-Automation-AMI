@@ -4,13 +4,15 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { listSalesOwners, seesAllSales } from "@/lib/services/portal";
+import { activityFormOptions, listActivities } from "@/lib/services/sales-activity";
 import { getContact } from "@/lib/services/sales-contact";
 import { listOpportunities } from "@/lib/services/sales-opportunity";
+import { ActivityDialog, ActivityList } from "../../aktivitas/activity-ui";
 import { OpportunityTable } from "../../opportunity/opportunity-table";
 import { ContactDialog, DeleteContactButton } from "../contact-dialogs";
 
@@ -30,17 +32,19 @@ function InfoRow({ icon: Icon, label, children }: { icon: typeof Mail; label: st
   );
 }
 
-/** Detail contact (Portal Sales Tahap 2) beserta opportunity-nya (Tahap 3). Aktivitas menyusul di Tahap 4. */
+/** Detail contact (Portal Sales Tahap 2) beserta opportunity (Tahap 3) dan aktivitasnya (Tahap 4). */
 export default async function SalesContactDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireSalesPortal();
   const { id } = await params;
   const contact = await getContact(prisma, user, id);
   if (!contact) notFound();
 
-  const [seeAll, customers, opportunities] = await Promise.all([
+  const [seeAll, customers, opportunities, activities, activityOptions] = await Promise.all([
     seesAllSales(prisma, user),
     prisma.customer.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     listOpportunities(prisma, user, { contactId: contact.id }),
+    listActivities(prisma, user, { contactId: contact.id }),
+    activityFormOptions(prisma, user),
   ]);
   const owners = seeAll ? (await listSalesOwners(prisma)).map((o) => ({ value: o.id, label: o.name })) : undefined;
   // Pemilik lama yang sudah bukan Sales tetap tampil sebagai pilihan supaya form bisa disimpan tanpa memindah pemilik.
@@ -106,6 +110,23 @@ export default async function SalesContactDetailPage({ params }: { params: Promi
         ) : (
           <OpportunityTable rows={opportunities} showCustomer={false} compact />
         )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[19px] font-semibold">Aktivitas</h2>
+          <ActivityDialog
+            options={activityOptions}
+            prefill={{ customerId: contact.customer.id, contactId: contact.id }}
+            defaultOwnerId={activityOptions.owners?.some((o) => o.value === user.id) ? user.id : undefined}
+            trigger={
+              <Button variant="outline" size="sm">
+                <Plus aria-hidden /> Tambah Aktivitas
+              </Button>
+            }
+          />
+        </div>
+        <ActivityList rows={activities} options={activityOptions} emptyText="Belum ada aktivitas dengan contact ini." />
       </section>
     </div>
   );

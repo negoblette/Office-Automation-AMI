@@ -1,9 +1,10 @@
 // Validasi Portal Sales (2026-12-01).
 import { z } from "zod";
-import { SalesStage } from "@/generated/prisma/enums";
+import { SalesActivityType, SalesStage } from "@/generated/prisma/enums";
 import { formatRupiah } from "@/lib/format";
 import { opportunityTotal, TERM_PERIODS } from "@/lib/sales";
 import { amountSchema, emailSchema, isoDateSchema, optionalField, personNameSchema, textSchema } from "./common";
+import { timeSchema } from "./attendance";
 
 /** Telepon kantor / HP contact: bebas format (021-…, +62 8…, ext.), hanya angka dan tanda baca telepon. */
 const contactPhoneSchema = textSchema("Telepon", { min: 6, max: 30 }).pipe(
@@ -111,3 +112,32 @@ export const opportunityStatusSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("PENDING"), note: optionalField(textSchema("Alasan dibuka lagi", { max: 500 })) }),
 ]);
 export type OpportunityStatusInput = z.infer<typeof opportunityStatusSchema>;
+
+// ---------------------------------------------------------------------
+// Aktivitas (Tahap 4)
+// ---------------------------------------------------------------------
+
+const activityResultSchema = textSchema("Hasil aktivitas", { min: 3, max: 2000 });
+
+/** Aktivitas: rencana (boleh tanggal lalu = terlambat) atau langsung Selesai dengan hasil (tidak boleh di masa depan, dicek service). */
+export const salesActivitySchema = z
+  .object({
+    type: z.enum(SalesActivityType, { error: "Jenis aktivitas wajib dipilih" }),
+    subject: textSchema("Judul", { min: 3, max: 150 }),
+    date: isoDateSchema,
+    time: timeSchema,
+    customerId: z.string({ error: "Customer wajib dipilih" }).min(1, { error: "Customer wajib dipilih" }),
+    contactId: optionalField(z.string().min(1)),
+    opportunityId: optionalField(z.string().min(1)),
+    ownerId: optionalField(z.string().min(1)),
+    status: z.enum(["PLANNED", "DONE"], { error: "Status wajib dipilih" }),
+    notes: optionalField(textSchema("Agenda / catatan", { max: 2000 })),
+    result: optionalField(activityResultSchema),
+  })
+  .superRefine((data, ctx) => {
+    if (data.status === "DONE" && !data.result) ctx.addIssue({ code: "custom", path: ["result"], message: "Hasil aktivitas wajib diisi bila sudah selesai" });
+  });
+export type SalesActivityInput = z.infer<typeof salesActivitySchema>;
+
+/** Tandai aktivitas rencana sebagai Selesai. */
+export const completeActivitySchema = z.object({ result: activityResultSchema });

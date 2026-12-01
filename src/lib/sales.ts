@@ -1,6 +1,6 @@
 // Konstanta Portal Sales (2026-12-01) yang dipakai server & browser: stage pipeline, probabilitas (win rate), status,
 // periode termin, dan hitungan nilai opportunity.
-import type { SalesOpportunityStatus, SalesStage } from "@/generated/prisma/enums";
+import type { SalesActivityStatus, SalesActivityType, SalesOpportunityStatus, SalesStage } from "@/generated/prisma/enums";
 
 /** Urutan stage pipeline; probabilitas naik setiap stage maju (keputusan user 2026-12-01). */
 export const SALES_STAGES = ["PROSPECT", "QUALIFICATION", "PRESENTATION", "PROPOSAL", "NEGOTIATION"] as const satisfies readonly SalesStage[];
@@ -85,4 +85,30 @@ export function quarterToPeriod(quarter: number | null): TermPeriod {
 /** "2027 · Q2 (Apr–Jun)" / "2027 · Setahun penuh". */
 export function termLabel(year: number, quarter: number | null): string {
   return `${year} · ${TERM_PERIOD_LABEL[quarterToPeriod(quarter)]}`;
+}
+
+// ---------------------------------------------------------------------
+// Aktivitas (Tahap 4)
+// ---------------------------------------------------------------------
+
+export const SALES_ACTIVITY_TYPE_LABEL: Record<SalesActivityType, string> = {
+  CALL: "Telepon",
+  MEETING: "Meeting",
+  VISIT: "Kunjungan",
+  EMAIL: "Email",
+  DEMO: "Presentasi / Demo",
+  OTHER: "Lainnya",
+};
+
+export const SALES_ACTIVITY_STATUS_LABEL: Record<SalesActivityStatus, string> = {
+  PLANNED: "Rencana",
+  DONE: "Selesai",
+  CANCELLED: "Batal",
+};
+
+export const SALES_ACTIVITY_STATUS_VARIANT = { PLANNED: "pending", DONE: "success", CANCELLED: "neutral" } as const satisfies Record<SalesActivityStatus, string>;
+
+/** Rencana yang waktunya sudah lewat = terlambat (belum ditandai Selesai/Batal). */
+export function isActivityOverdue(activity: { status: SalesActivityStatus; scheduledAt: Date | string }, now: Date = new Date()): boolean {
+  return activity.status === "PLANNED" && new Date(activity.scheduledAt).getTime() < now.getTime();
 }

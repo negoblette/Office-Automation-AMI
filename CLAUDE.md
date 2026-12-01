@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, aktivitas/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -315,7 +315,12 @@ campur setahun penuh + kuartal. Stage `SalesStage` dengan win rate tetap di `src
 status Pending/Win(100%)/Lost(0%, alasan wajib), tanggal closing ≤ hari ini. Stage hanya berubah selama Pending (Win/Lost →
 Buka lagi dulu). Setiap pembuatan, pindah stage, dan ganti status dicatat di `SalesOpportunityHistory`. Hak lihat sama dengan
 Contact; contact opportunity harus dari customer yang sama & terlihat oleh sales-nya. Satu pemilik per opportunity; laporan
-per sales menyusul di Tahap 5 (Aktivitas di Tahap 4).
+per sales menyusul di Tahap 5.
+**Portal Sales — Aktivitas (Tahap 4, 2026-12-01):** `SalesActivity` (`services/sales-activity.ts`, `/sales/aktivitas`):
+Telepon/Meeting/Kunjungan/Email/Demo/Lainnya ke customer, opsional contact & opportunity dari customer yang sama (dan terlihat
+oleh sales-nya). Waktu = tanggal + jam Jakarta (`jakartaDateTime`). Status Rencana → Selesai (hasil wajib; dikerjakan lebih
+awal dari jadwal → `scheduledAt` ikut waktu selesai) / Batal; Rencana lewat waktu = terlambat (`isActivityOverdue`). Langsung
+Selesai tidak boleh di masa depan. Tampil juga di detail contact & opportunity dan di Dashboard Sales (hari ini & terlambat).
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128
 karakter (`lib/password-policy.ts`); akun baru & hasil reset Admin wajib ganti password (`/ganti-password`). Sesi: idle

@@ -230,6 +230,8 @@ model User {
   salesOpportunitiesOwned  SalesOpportunity[]   @relation("SalesOpportunityOwner")
   salesOpportunitiesCreated SalesOpportunity[]  @relation("SalesOpportunityCreator")
   salesOpportunityChanges  SalesOpportunityHistory[]
+  salesActivitiesOwned     SalesActivity[]      @relation("SalesActivityOwner")
+  salesActivitiesCreated   SalesActivity[]      @relation("SalesActivityCreator")
 }
 
 /// File yang di-upload lewat aplikasi (hardening Tahap 7): pengunggahnya — hanya dia yang boleh menautkan file ke data —
@@ -764,6 +766,7 @@ model Customer {
   demoLoans          DemoLoan[]
   salesContacts      SalesContact[]
   salesOpportunities SalesOpportunity[]
+  salesActivities    SalesActivity[]
   deletedAt          DateTime? // soft delete: data tidak dihapus permanen (NFR v1.14)
 }
 
@@ -1484,6 +1487,7 @@ model SalesContact {
   deletedAt   DateTime?
 
   opportunities SalesOpportunity[]
+  activities    SalesActivity[]
 
   @@index([ownerId, deletedAt])
   @@index([customerId])
@@ -1535,7 +1539,8 @@ model SalesOpportunity {
 
   items   SalesOpportunityItem[]
   terms   SalesPaymentTerm[]
-  history SalesOpportunityHistory[]
+  history    SalesOpportunityHistory[]
+  activities SalesActivity[]
 
   @@index([ownerId, deletedAt])
   @@index([status, closedDate])
@@ -1585,4 +1590,55 @@ model SalesOpportunityHistory {
   createdAt     DateTime               @default(now())
 
   @@index([opportunityId, createdAt])
+}
+
+/// Jenis aktivitas sales (Tahap 4).
+enum SalesActivityType {
+  CALL
+  MEETING
+  VISIT
+  EMAIL
+  DEMO
+  OTHER
+}
+
+/// PLANNED = rencana (lewat waktunya = terlambat), DONE = sudah dilakukan (hasil wajib), CANCELLED = batal.
+enum SalesActivityStatus {
+  PLANNED
+  DONE
+  CANCELLED
+}
+
+/// Aktivitas sales (Tahap 4 Portal Sales): telepon, meeting, kunjungan, dst. ke customer — opsional terhubung ke contact
+/// dan opportunity dari customer yang sama. Hak lihat sama dengan Contact/Opportunity (`seesAllSales`). Hapus = soft delete.
+model SalesActivity {
+  id            String              @id @default(cuid())
+  type          SalesActivityType
+  subject       String
+  scheduledAt   DateTime
+  status        SalesActivityStatus @default(PLANNED)
+  customerId    String
+  customer      Customer            @relation(fields: [customerId], references: [id])
+  contactId     String?
+  contact       SalesContact?       @relation(fields: [contactId], references: [id])
+  opportunityId String?
+  opportunity   SalesOpportunity?   @relation(fields: [opportunityId], references: [id])
+  ownerId       String
+  owner         User                @relation("SalesActivityOwner", fields: [ownerId], references: [id])
+  /// Agenda / catatan sebelum aktivitas.
+  notes         String?
+  /// Hasil aktivitas (wajib saat Selesai).
+  result        String?
+  completedAt   DateTime?
+  createdById   String
+  createdBy     User                @relation("SalesActivityCreator", fields: [createdById], references: [id])
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  deletedAt     DateTime?
+
+  @@index([ownerId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@index([contactId])
+  @@index([opportunityId])
+  @@index([customerId])
 }
