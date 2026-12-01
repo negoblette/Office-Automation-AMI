@@ -12,6 +12,7 @@ import { fieldDescriptionId, FormField } from "@/components/form/form-field";
 import { RupiahInput } from "@/components/form/rupiah-input";
 import { useActionSubmit } from "@/components/form/use-action-submit";
 import { useFeedback } from "@/components/shared/feedback";
+import { AmountVisibilityProvider, AmountVisibilityToggle, SensitiveAmount } from "@/components/shared/sensitive-amount";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -143,7 +144,17 @@ export function HealthClaimDialog({
           <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
-              <DialogDescription>Sisa plafon tahun ini {formatRupiah(remaining)}. Klaim melebihi sisa plafon tidak bisa diajukan.</DialogDescription>
+              <DialogDescription>Klaim melebihi sisa plafon tahun ini tidak bisa diajukan.</DialogDescription>
+              {/* Sisa plafon tersembunyi sampai ikon mata ditekan (2026-12-01). */}
+              <AmountVisibilityProvider>
+                <p className="flex items-center gap-1 text-sm text-muted-foreground">
+                  Sisa plafon tahun ini:
+                  <span className="font-semibold text-foreground tabular-nums">
+                    <SensitiveAmount value={remaining} />
+                  </span>
+                  <AmountVisibilityToggle label="Tampilkan sisa plafon" className="-my-2" />
+                </p>
+              </AmountVisibilityProvider>
             </DialogHeader>
             <FormAlert message={serverError ?? itemsError ?? null} />
             <div className="flex flex-col divide-y divide-border rounded-xl shadow-[inset_0_0_0_1px_var(--line)]">

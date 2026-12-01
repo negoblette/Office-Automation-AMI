@@ -211,6 +211,10 @@ mengubah lewat isian "Hari dipotong dari saldo" di dialog Setujui (`approveReque
 sisa plafon tahunan ditolak saat submit. Approver mengisi nominal disetujui (≤ diajukan, `approvedAmount`);
 plafon & pembayaran memakai nominal disetujui. Klaim approved dibayar penuh: satu `HealthPayout` di bulan approval.
 Rekap cetak per orang per tahun di `/cetak/kesehatan` (2026-10-16).
+**Sembunyikan angka plafon (2026-12-01):** kartu `HealthSummaryCard` (Kesehatan & Dashboard) dan sisa plafon di dialog klaim tampil
+`Rp ••••••` sampai ikon mata ditekan — satu ikon per kartu (`AmountVisibilityProvider` + `SensitiveAmount` + `AmountVisibilityToggle`,
+`components/shared/sensitive-amount.tsx`), tidak disimpan (tersembunyi lagi tiap halaman dibuka). Hanya penyamaran tampilan, bukan
+pengamanan. Pesan tolak server "Sisa plafon …" & Setting → Plafon Kesehatan tetap menampilkan angka.
 **Baris klaim (2026-11-06):** satu klaim berisi beberapa baris seperti reimburse tanpa kunjungan (`HealthClaimItem`: kategori, tanggal,
 nominal, keterangan). `HealthClaim.amount` = total, `claimDate` = tanggal paling awal, `categoryId` = baris pertama; semua baris wajib
 di tahun yang sama (plafon per tahun). Nominal disetujui tetap satu angka per klaim.

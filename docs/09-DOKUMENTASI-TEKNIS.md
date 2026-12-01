@@ -629,12 +629,17 @@ pengajuan 3 hari kerja"*.
   sebagai "sudah dibayar" di halaman Jadwal Pembayaran.
 - Persetujuan klaim yang **sudah dibayar** tidak bisa dibatalkan.
 - Rekap per orang per tahun bisa dicetak di `/cetak/kesehatan`.
+- Angka plafon (kartu Plafon Kesehatan di halaman Kesehatan & Dashboard, serta sisa plafon di dialog Ajukan Klaim)
+  **tampil `Rp ••••••`** sampai karyawan menekan ikon mata; satu ikon membuka semua angka di kartu itu. Setiap halaman
+  dibuka, angka tersembunyi lagi. Ini hanya penyamaran tampilan, bukan pengamanan. Pesan penolakan klaim di atas dan
+  halaman Setting → Plafon Kesehatan (Admin) tetap menampilkan angka.
 
 > **Contoh:** Plafon Devi tahun ini Rp 5.000.000. Ia sudah memakai Rp 3.500.000 dan masih punya klaim menunggu
 > Rp 1.000.000. Sisa plafonnya Rp 500.000, sehingga klaim baru Rp 800.000 akan ditolak dengan pesan *"Sisa plafon
 > 2026 Rp 500.000, klaim Rp 800.000"*.
 
-**File kode:** `src/lib/services/health.ts`, `health-payout.ts`, `health-queries.ts`.
+**File kode:** `src/lib/services/health.ts`, `health-payout.ts`, `health-queries.ts`; penyamaran angka:
+`src/components/shared/sensitive-amount.tsx`.
 
 ### 8.10 Project & customer
 **Untuk apa:** mencatat customer dan project, lalu menghitung berapa biaya yang sudah keluar untuk tiap project.
