@@ -6,6 +6,7 @@ import {
   Clock,
   Contact,
   DoorOpen,
+  Handshake,
   HeartPulse,
   LayoutGrid,
   MonitorSmartphone,
@@ -214,6 +215,7 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
     label: "Portal Sales",
     items: [
       { label: "Dashboard Sales", href: "/sales", icon: TrendingUp },
+      { label: "Opportunity", href: "/sales/opportunity", icon: Handshake },
       { label: "Contact", href: "/sales/contact", icon: Contact },
     ],
   },

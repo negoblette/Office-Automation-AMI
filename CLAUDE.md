@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -307,7 +307,15 @@ Belum daftar MFA saat masuk Portal Sales → `/mfa?lanjut=sales` (tombol Lanjut 
 perusahaan customer (master `Customer` yang ada, tidak dibuat otomatis), pemilik = akun sales. Hak lihat/ubah data sales:
 `seesAllSales` = Admin & Approver divisi Sales (Kepala Divisi, mis. Darwin) melihat semua & memilih pemilik dari
 `listSalesOwners`; staf Sales hanya miliknya (contact baru otomatis miliknya). Contact ganda (nama/email sama di customer
-yang sama) ditolak dengan menyebut pemiliknya. Hapus = soft delete. Tahap berikut: Opportunity, Aktivitas, Target & Laporan.
+yang sama) ditolak dengan menyebut pemiliknya. Hapus = soft delete.
+**Portal Sales — Opportunity (Tahap 3, 2026-12-01):** `SalesOpportunity` (`services/sales-opportunity.ts`,
+`/sales/opportunity`), nomor `OPP/YYYY/MM/NNNN`. Nilai = Σ qty × harga item (dihitung ulang di server, disimpan di `amount`).
+Termin opsional per tahun (`quarter` null) atau per kuartal 1–4, nominal bebas, totalnya wajib = nilai; satu tahun tidak boleh
+campur setahun penuh + kuartal. Stage `SalesStage` dengan win rate tetap di `src/lib/sales.ts` (Prospek 10 → Negosiasi 80);
+status Pending/Win(100%)/Lost(0%, alasan wajib), tanggal closing ≤ hari ini. Stage hanya berubah selama Pending (Win/Lost →
+Buka lagi dulu). Setiap pembuatan, pindah stage, dan ganti status dicatat di `SalesOpportunityHistory`. Hak lihat sama dengan
+Contact; contact opportunity harus dari customer yang sama & terlihat oleh sales-nya. Satu pemilik per opportunity; laporan
+per sales menyusul di Tahap 5 (Aktivitas di Tahap 4).
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128
 karakter (`lib/password-policy.ts`); akun baru & hasil reset Admin wajib ganti password (`/ganti-password`). Sesi: idle

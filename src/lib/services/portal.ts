@@ -1,6 +1,7 @@
 // Portal login (2026-12-01): Umum (default: absensi, reimburse, cuti, dst.), Sales (dashboard khusus sales), Engineer
 // (belum dibuat). Portal Sales hanya untuk karyawan aktif divisi Sales dan Admin; dicek saat login & di setiap halaman.
 import type { Prisma, PrismaClient, Role } from "@/generated/prisma/client";
+import { ServiceError } from "./errors";
 
 export const PORTALS = ["sales"] as const;
 export type Portal = (typeof PORTALS)[number];
@@ -40,4 +41,22 @@ export async function listSalesOwners(db: Prisma.TransactionClient | PrismaClien
     select: { id: true, employee: { select: { fullName: true } } },
   });
   return users.map((u) => ({ id: u.id, name: u.employee!.fullName })).sort((a, b) => a.name.localeCompare(b.name, "id"));
+}
+
+/**
+ * Pemilik data sales (contact, opportunity): staf selalu dirinya sendiri (data lama tetap pemilik lamanya); Kepala Divisi
+ * Sales & Admin memilih dari akun Sales aktif. Pemilik lama yang tidak diganti tetap boleh walau sudah bukan Sales.
+ */
+export async function resolveSalesOwner(
+  tx: Prisma.TransactionClient,
+  actor: { id: string; role: Role; employeeId: string | null },
+  requested: string | null,
+  current: string | null,
+): Promise<string> {
+  if (!(await seesAllSales(tx, actor))) return current ?? actor.id;
+  const ownerId = requested ?? current ?? actor.id;
+  if (ownerId === current) return ownerId;
+  const owners = await listSalesOwners(tx);
+  if (!owners.some((owner) => owner.id === ownerId)) throw new ServiceError("Pemilik harus akun Sales yang aktif", "ownerId");
+  return ownerId;
 }

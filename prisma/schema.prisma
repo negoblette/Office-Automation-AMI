@@ -227,6 +227,9 @@ model User {
   meetingBookingsCancelled MeetingBooking[]     @relation("MeetingBookingCanceller")
   salesContactsOwned       SalesContact[]       @relation("SalesContactOwner")
   salesContactsCreated     SalesContact[]       @relation("SalesContactCreator")
+  salesOpportunitiesOwned  SalesOpportunity[]   @relation("SalesOpportunityOwner")
+  salesOpportunitiesCreated SalesOpportunity[]  @relation("SalesOpportunityCreator")
+  salesOpportunityChanges  SalesOpportunityHistory[]
 }
 
 /// File yang di-upload lewat aplikasi (hardening Tahap 7): pengunggahnya — hanya dia yang boleh menautkan file ke data —
@@ -760,6 +763,7 @@ model Customer {
   overtimePlans      OvertimePlan[]
   demoLoans          DemoLoan[]
   salesContacts      SalesContact[]
+  salesOpportunities SalesOpportunity[]
   deletedAt          DateTime? // soft delete: data tidak dihapus permanen (NFR v1.14)
 }
 
@@ -1479,6 +1483,106 @@ model SalesContact {
   updatedAt   DateTime  @updatedAt
   deletedAt   DateTime?
 
+  opportunities SalesOpportunity[]
+
   @@index([ownerId, deletedAt])
   @@index([customerId])
+}
+
+/// Stage pipeline opportunity (Tahap 3). Probabilitas per stage ada di `src/lib/sales.ts` (naik setiap stage maju).
+enum SalesStage {
+  PROSPECT
+  QUALIFICATION
+  PRESENTATION
+  PROPOSAL
+  NEGOTIATION
+}
+
+/// Status opportunity: PENDING = masih berjalan (pipeline), WON = Win (100%), LOST = Lost (0%).
+enum SalesOpportunityStatus {
+  PENDING
+  WON
+  LOST
+}
+
+/// Opportunity (Tahap 3 Portal Sales): peluang penjualan ke customer (master yang sudah ada), nilai = Σ qty × harga item,
+/// termin pembayaran per tahun / kuartal. Hak lihat sama dengan Contact (`seesAllSales`). Hapus = soft delete.
+model SalesOpportunity {
+  id                String                 @id @default(cuid())
+  /// OPP/YYYY/MM/NNNN
+  number            String                 @unique
+  name              String
+  customerId        String
+  customer          Customer               @relation(fields: [customerId], references: [id])
+  contactId         String?
+  contact           SalesContact?          @relation(fields: [contactId], references: [id])
+  ownerId           String
+  owner             User                   @relation("SalesOpportunityOwner", fields: [ownerId], references: [id])
+  stage             SalesStage             @default(PROSPECT)
+  status            SalesOpportunityStatus @default(PENDING)
+  /// Nilai opportunity = Σ quantity × unitPrice item (disimpan untuk laporan & pipeline).
+  amount            BigInt
+  expectedCloseDate DateTime               @db.Date
+  /// Tanggal Win / Lost; kosong selama PENDING.
+  closedDate        DateTime?              @db.Date
+  lostReason        String?
+  notes             String?
+  createdById       String
+  createdBy         User                   @relation("SalesOpportunityCreator", fields: [createdById], references: [id])
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  deletedAt         DateTime?
+
+  items   SalesOpportunityItem[]
+  terms   SalesPaymentTerm[]
+  history SalesOpportunityHistory[]
+
+  @@index([ownerId, deletedAt])
+  @@index([status, closedDate])
+  @@index([customerId])
+  @@index([contactId])
+}
+
+/// Item opportunity: nominal diketik manual, total baris = quantity × unitPrice (dihitung otomatis).
+model SalesOpportunityItem {
+  id            String           @id @default(cuid())
+  opportunityId String
+  opportunity   SalesOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  sortOrder     Int
+  description   String
+  quantity      Int
+  unitPrice     BigInt
+
+  @@index([opportunityId])
+}
+
+/// Termin pembayaran: per tahun (`quarter` null = setahun penuh) atau per kuartal (1–4) dengan nominal berbeda-beda.
+/// Total termin harus sama dengan nilai opportunity.
+model SalesPaymentTerm {
+  id            String           @id @default(cuid())
+  opportunityId String
+  opportunity   SalesOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  sortOrder     Int
+  year          Int
+  quarter       Int?
+  amount        BigInt
+  note          String?
+
+  @@index([opportunityId])
+}
+
+/// Riwayat stage/status opportunity: dicatat saat dibuat dan setiap stage atau status berubah.
+model SalesOpportunityHistory {
+  id            String                 @id @default(cuid())
+  opportunityId String
+  opportunity   SalesOpportunity       @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  stage         SalesStage
+  status        SalesOpportunityStatus
+  amount        BigInt
+  note          String?
+  changedById   String
+  changedBy     User                   @relation(fields: [changedById], references: [id])
+  createdAt     DateTime               @default(now())
+
+  @@index([opportunityId, createdAt])
 }

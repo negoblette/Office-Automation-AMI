@@ -1,13 +1,17 @@
-import { Building2, Mail, Phone, UserRound } from "lucide-react";
+import { Building2, Handshake, Mail, Phone, Plus, UserRound } from "lucide-react";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { buttonVariants } from "@/components/ui/button";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { listSalesOwners, seesAllSales } from "@/lib/services/portal";
 import { getContact } from "@/lib/services/sales-contact";
+import { listOpportunities } from "@/lib/services/sales-opportunity";
+import { OpportunityTable } from "../../opportunity/opportunity-table";
 import { ContactDialog, DeleteContactButton } from "../contact-dialogs";
 
 export const metadata: Metadata = { title: "Detail Contact" };
@@ -26,16 +30,17 @@ function InfoRow({ icon: Icon, label, children }: { icon: typeof Mail; label: st
   );
 }
 
-/** Detail contact (Portal Sales Tahap 2). Opportunity & aktivitas contact ini menyusul di Tahap 3–4. */
+/** Detail contact (Portal Sales Tahap 2) beserta opportunity-nya (Tahap 3). Aktivitas menyusul di Tahap 4. */
 export default async function SalesContactDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireSalesPortal();
   const { id } = await params;
   const contact = await getContact(prisma, user, id);
   if (!contact) notFound();
 
-  const [seeAll, customers] = await Promise.all([
+  const [seeAll, customers, opportunities] = await Promise.all([
     seesAllSales(prisma, user),
     prisma.customer.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    listOpportunities(prisma, user, { contactId: contact.id }),
   ]);
   const owners = seeAll ? (await listSalesOwners(prisma)).map((o) => ({ value: o.id, label: o.name })) : undefined;
   // Pemilik lama yang sudah bukan Sales tetap tampil sebagai pilihan supaya form bisa disimpan tanpa memindah pemilik.
@@ -89,12 +94,19 @@ export default async function SalesContactDetailPage({ params }: { params: Promi
         </div>
       </section>
 
-      <EmptyState
-        look="card"
-        icon={Building2}
-        title="Opportunity & aktivitas"
-        description="Opportunity dan aktivitas (telepon, meeting, kunjungan) dengan contact ini akan tampil di sini setelah modulnya tersedia."
-      />
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-[19px] font-semibold">Opportunity</h2>
+          <Link href={`/sales/opportunity/baru?contact=${contact.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Plus aria-hidden /> Tambah Opportunity
+          </Link>
+        </div>
+        {opportunities.length === 0 ? (
+          <EmptyState look="card" icon={Handshake} title="Belum ada opportunity dengan contact ini" />
+        ) : (
+          <OpportunityTable rows={opportunities} showCustomer={false} compact />
+        )}
+      </section>
     </div>
   );
 }

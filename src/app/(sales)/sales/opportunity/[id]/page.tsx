@@ -1,0 +1,216 @@
+import { Pencil } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/shared/page-header";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { TableScroll } from "@/components/shared/table-scroll";
+import { buttonVariants } from "@/components/ui/button";
+import { requireSalesPortal } from "@/lib/auth/guards";
+import { prisma } from "@/lib/db";
+import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
+import { OPPORTUNITY_STATUS_LABEL, OPPORTUNITY_STATUS_VARIANT, SALES_STAGE_LABEL, termLabel } from "@/lib/sales";
+import { getOpportunity } from "@/lib/services/sales-opportunity";
+import { cn } from "@/lib/utils";
+import { DeleteOpportunityButton, StageStepper, StatusActions } from "./opportunity-controls";
+
+export const metadata: Metadata = { title: "Detail Opportunity" };
+
+const isoDate = (iso: string) => formatDate(`${iso}T00:00:00Z`);
+
+function Info({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <dt className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{label}</dt>
+      <dd className="mt-0.5 text-sm font-medium break-words text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+const TH = "px-4 py-3 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase";
+
+export default async function OpportunityDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requireSalesPortal();
+  const { id } = await params;
+  const opportunity = await getOpportunity(prisma, user, id);
+  if (!opportunity) notFound();
+  const termTotal = opportunity.terms.reduce((sum, term) => sum + term.amount, 0);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={opportunity.name}
+        description={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="font-mono">{opportunity.number}</span>
+            <span aria-hidden>·</span>
+            {opportunity.customer.name}
+            <StatusBadge variant={OPPORTUNITY_STATUS_VARIANT[opportunity.status]}>{OPPORTUNITY_STATUS_LABEL[opportunity.status]}</StatusBadge>
+          </span>
+        }
+        breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Opportunity", href: "/sales/opportunity" }, { label: opportunity.number }]}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <StatusActions opportunityId={opportunity.id} status={opportunity.status} />
+            <Link href={`/sales/opportunity/${opportunity.id}/ubah`} className={buttonVariants({ variant: "outline", size: "lg" })}>
+              <Pencil aria-hidden /> Ubah
+            </Link>
+            <DeleteOpportunityButton opportunityId={opportunity.id} label={opportunity.name} />
+          </div>
+        }
+      />
+
+      <section className="flex flex-col gap-5 rounded-2xl bg-card p-5 shadow-card sm:p-6">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div>
+            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Nilai opportunity</p>
+            <p className="text-2xl font-bold tabular-nums">{formatRupiah(opportunity.amount)}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Win rate</p>
+            <p
+              className={cn(
+                "text-2xl font-bold tabular-nums",
+                opportunity.status === "WON" && "text-success",
+                opportunity.status === "LOST" && "text-danger",
+              )}
+            >
+              {opportunity.probability}%
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Forecast tertimbang</p>
+            <p className="text-2xl font-bold tabular-nums">{formatRupiah(opportunity.weighted)}</p>
+          </div>
+        </div>
+        <StageStepper opportunityId={opportunity.id} stage={opportunity.stage} status={opportunity.status} />
+        {opportunity.status !== "PENDING" && (
+          <p className="text-sm text-muted-foreground">Stage terkunci karena opportunity sudah {OPPORTUNITY_STATUS_LABEL[opportunity.status]}. Tekan Buka lagi untuk mengubahnya.</p>
+        )}
+      </section>
+
+      <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
+        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Info label="Customer">{opportunity.customer.name}</Info>
+          <Info label="Contact">
+            {!opportunity.contact ? (
+              "—"
+            ) : opportunity.contact.deletedAt ? (
+              `${opportunity.contact.fullName} (contact sudah dihapus)`
+            ) : (
+              <Link href={`/sales/contact/${opportunity.contact.id}`} className="hover:underline">
+                {opportunity.contact.fullName}
+              </Link>
+            )}
+          </Info>
+          <Info label="Sales pemilik">{opportunity.ownerName}</Info>
+          <Info label="Perkiraan closing">{isoDate(opportunity.expectedCloseDate)}</Info>
+          <Info label="Tanggal closing">{opportunity.closedDate ? isoDate(opportunity.closedDate) : "—"}</Info>
+          <Info label="Dibuat">
+            {formatDateTime(opportunity.createdAt)} oleh {opportunity.createdByName}
+          </Info>
+          {opportunity.lostReason && (
+            <Info label="Alasan Lost" className="sm:col-span-2 lg:col-span-3">
+              {opportunity.lostReason}
+            </Info>
+          )}
+          {opportunity.notes && (
+            <Info label="Catatan" className="sm:col-span-2 lg:col-span-3">
+              <span className="whitespace-pre-line">{opportunity.notes}</span>
+            </Info>
+          )}
+        </dl>
+      </section>
+
+      <TableScroll as="section" label="Item opportunity" className="rounded-2xl bg-card shadow-card">
+        <table className="w-full min-w-[560px] text-sm">
+          <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">Item</caption>
+          <thead className="bg-muted/60">
+            <tr>
+              <th className={TH}>Item</th>
+              <th className={cn(TH, "text-right")}>Qty</th>
+              <th className={cn(TH, "text-right")}>Harga satuan</th>
+              <th className={cn(TH, "text-right")}>Total</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {opportunity.items.map((item) => (
+              <tr key={item.id}>
+                <td className="px-4 py-3">{item.description}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{item.quantity.toLocaleString("id-ID")}</td>
+                <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(item.unitPrice)}</td>
+                <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(item.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-border">
+              <th scope="row" colSpan={3} className="px-4 py-3 text-right font-semibold">
+                Nilai opportunity
+              </th>
+              <td className="px-4 py-3 text-right text-base font-bold whitespace-nowrap tabular-nums">{formatRupiah(opportunity.amount)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </TableScroll>
+
+      <TableScroll as="section" label="Termin pembayaran" className="rounded-2xl bg-card shadow-card">
+        <table className="w-full min-w-[480px] text-sm">
+          <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">Termin Pembayaran</caption>
+          {opportunity.terms.length === 0 ? (
+            <tbody>
+              <tr>
+                <td className="px-4 pb-4 text-muted-foreground">Belum ada termin — dianggap sekali bayar.</td>
+              </tr>
+            </tbody>
+          ) : (
+            <>
+              <thead className="bg-muted/60">
+                <tr>
+                  <th className={TH}>Termin</th>
+                  <th className={TH}>Keterangan</th>
+                  <th className={cn(TH, "text-right")}>Nominal</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {opportunity.terms.map((term) => (
+                  <tr key={term.id}>
+                    <td className="px-4 py-3 font-medium whitespace-nowrap">{termLabel(term.year, term.quarter)}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{term.note ?? "—"}</td>
+                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(term.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-border">
+                  <th scope="row" colSpan={2} className="px-4 py-3 text-right font-semibold">
+                    Total termin
+                  </th>
+                  <td className="px-4 py-3 text-right text-base font-bold whitespace-nowrap tabular-nums">{formatRupiah(termTotal)}</td>
+                </tr>
+              </tfoot>
+            </>
+          )}
+        </table>
+      </TableScroll>
+
+      <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
+        <h2 className="mb-3 text-[19px] font-semibold">Riwayat Stage & Status</h2>
+        <ol className="flex flex-col gap-3">
+          {opportunity.history.map((entry) => (
+            <li key={entry.id} className="flex flex-col gap-0.5 border-l-2 border-border pl-4">
+              <p className="text-sm font-semibold">
+                {entry.status === "PENDING" ? SALES_STAGE_LABEL[entry.stage] : OPPORTUNITY_STATUS_LABEL[entry.status]}
+                <span className="ml-2 font-normal text-muted-foreground tabular-nums">{formatRupiah(entry.amount)}</span>
+              </p>
+              {entry.note && <p className="text-sm text-ink-2">{entry.note}</p>}
+              <p className="text-xs text-muted-foreground">
+                {formatDateTime(entry.createdAt)} · {entry.changedByName}
+              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+}

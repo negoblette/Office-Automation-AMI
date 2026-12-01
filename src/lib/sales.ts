@@ -1,0 +1,88 @@
+// Konstanta Portal Sales (2026-12-01) yang dipakai server & browser: stage pipeline, probabilitas (win rate), status,
+// periode termin, dan hitungan nilai opportunity.
+import type { SalesOpportunityStatus, SalesStage } from "@/generated/prisma/enums";
+
+/** Urutan stage pipeline; probabilitas naik setiap stage maju (keputusan user 2026-12-01). */
+export const SALES_STAGES = ["PROSPECT", "QUALIFICATION", "PRESENTATION", "PROPOSAL", "NEGOTIATION"] as const satisfies readonly SalesStage[];
+
+export const SALES_STAGE_LABEL: Record<SalesStage, string> = {
+  PROSPECT: "Prospek",
+  QUALIFICATION: "Kualifikasi",
+  PRESENTATION: "Presentasi / Demo",
+  PROPOSAL: "Penawaran",
+  NEGOTIATION: "Negosiasi",
+};
+
+/** Probabilitas menang (%) per stage selama status Pending. Win = 100%, Lost = 0%. */
+export const SALES_STAGE_PROBABILITY: Record<SalesStage, number> = {
+  PROSPECT: 10,
+  QUALIFICATION: 25,
+  PRESENTATION: 40,
+  PROPOSAL: 60,
+  NEGOTIATION: 80,
+};
+
+/** Istilah user: Pending / Win / Lost. */
+export const OPPORTUNITY_STATUS_LABEL: Record<SalesOpportunityStatus, string> = {
+  PENDING: "Pending",
+  WON: "Win",
+  LOST: "Lost",
+};
+
+export const OPPORTUNITY_STATUS_VARIANT = { PENDING: "pending", WON: "success", LOST: "danger" } as const satisfies Record<SalesOpportunityStatus, string>;
+
+/** Alasan Lost yang sering dipakai (saran; isian bebas tetap boleh). */
+export const LOST_REASON_SUGGESTIONS = [
+  "Harga tidak masuk",
+  "Kalah dari kompetitor",
+  "Budget customer tidak ada / ditunda",
+  "Proyek dibatalkan customer",
+  "Tidak ada keputusan dari customer",
+  "Spesifikasi tidak sesuai",
+] as const;
+
+/** Win rate opportunity: Win 100%, Lost 0%, Pending = probabilitas stage-nya. */
+export function winProbability(stage: SalesStage, status: SalesOpportunityStatus): number {
+  if (status === "WON") return 100;
+  if (status === "LOST") return 0;
+  return SALES_STAGE_PROBABILITY[stage];
+}
+
+/** Nilai tertimbang (forecast) = nilai × win rate. */
+export function weightedAmount(amount: number, stage: SalesStage, status: SalesOpportunityStatus): number {
+  return Math.round((amount * winProbability(stage, status)) / 100);
+}
+
+/** Nilai opportunity = Σ quantity × harga satuan. Isian yang belum valid dihitung 0 (dipakai juga untuk tampilan live form). */
+export function opportunityTotal(items: readonly { quantity: unknown; unitPrice: unknown }[]): number {
+  return items.reduce((total, item) => {
+    const quantity = Number(item.quantity);
+    const unitPrice = Number(item.unitPrice);
+    return Number.isFinite(quantity) && Number.isFinite(unitPrice) && quantity > 0 && unitPrice > 0 ? total + quantity * unitPrice : total;
+  }, 0);
+}
+
+/** Periode termin: setahun penuh atau kuartal. Disimpan sebagai `quarter` null / 1–4. */
+export const TERM_PERIODS = ["FULL", "Q1", "Q2", "Q3", "Q4"] as const;
+export type TermPeriod = (typeof TERM_PERIODS)[number];
+
+export const TERM_PERIOD_LABEL: Record<TermPeriod, string> = {
+  FULL: "Setahun penuh",
+  Q1: "Q1 (Jan–Mar)",
+  Q2: "Q2 (Apr–Jun)",
+  Q3: "Q3 (Jul–Sep)",
+  Q4: "Q4 (Okt–Des)",
+};
+
+export function periodToQuarter(period: TermPeriod): number | null {
+  return period === "FULL" ? null : Number(period.slice(1));
+}
+
+export function quarterToPeriod(quarter: number | null): TermPeriod {
+  return quarter === null ? "FULL" : (`Q${quarter}` as TermPeriod);
+}
+
+/** "2027 · Q2 (Apr–Jun)" / "2027 · Setahun penuh". */
+export function termLabel(year: number, quarter: number | null): string {
+  return `${year} · ${TERM_PERIOD_LABEL[quarterToPeriod(quarter)]}`;
+}
