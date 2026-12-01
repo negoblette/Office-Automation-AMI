@@ -14,8 +14,10 @@ export const metadata: Metadata = { title: "Keamanan Akun (MFA)" };
  * Verifikasi dua langkah (hardening Tahap 5). Di luar layout `(main)` karena `requireUser()` di layout itu
  * mengarahkan user yang belum mendaftarkan MFA ke sini (akan berputar bila di dalamnya).
  */
-export default async function MfaPage() {
+export default async function MfaPage({ searchParams }: { searchParams: Promise<{ lanjut?: string }> }) {
   const user = await requireUser({ allowMfaSetup: true });
+  // `?lanjut=sales` (2026-12-01): datang dari Portal Sales → setelah MFA aktif kembali ke /sales.
+  const continueHref = (await searchParams).lanjut === "sales" ? "/sales" : "/dashboard";
   const status = await getMfaStatus(prisma, user.id);
   const setup = !status.enabled && status.required ? await startMfaSetup(prisma, user.id) : null;
   const qr = setup ? await QRCode.toDataURL(setup.uri, { margin: 1, width: 220 }) : null;
@@ -36,7 +38,7 @@ export default async function MfaPage() {
           </div>
 
           {setup && qr && (
-            <MfaSetupForm>
+            <MfaSetupForm continueHref={continueHref}>
               <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground">
                 <li>Pasang <strong>Google Authenticator</strong> atau <strong>Microsoft Authenticator</strong> di HP.</li>
                 <li>Di aplikasi, pilih tambah akun → pindai kode QR di bawah.</li>

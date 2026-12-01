@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CheckCheck,
   Clock,
+  Contact,
   DoorOpen,
   HeartPulse,
   LayoutGrid,
@@ -209,7 +210,13 @@ export const NAV_GROUPS: NavGroup[] = [
  * "Dashboard Umum" kembali ke menu biasa (absensi, reimburse, dst.).
  */
 export const SALES_NAV_GROUPS: NavGroup[] = [
-  { label: "Portal Sales", items: [{ label: "Dashboard Sales", href: "/sales", icon: TrendingUp }] },
+  {
+    label: "Portal Sales",
+    items: [
+      { label: "Dashboard Sales", href: "/sales", icon: TrendingUp },
+      { label: "Contact", href: "/sales/contact", icon: Contact },
+    ],
+  },
   { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },
 ];
 

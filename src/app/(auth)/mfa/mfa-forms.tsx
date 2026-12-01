@@ -109,9 +109,9 @@ function BackupCodes({ codes, continueHref }: { codes: string[]; continueHref: s
 }
 
 /** `children` = petunjuk & QR; disembunyikan setelah MFA aktif supaya yang tampil hanya kode cadangan. */
-export function MfaSetupForm({ children }: { children: ReactNode }) {
+export function MfaSetupForm({ children, continueHref = "/dashboard" }: { children: ReactNode; continueHref?: string }) {
   const [codes, setCodes] = useState<string[] | null>(null);
-  if (codes) return <BackupCodes codes={codes} continueHref="/dashboard" />;
+  if (codes) return <BackupCodes codes={codes} continueHref={continueHref} />;
   return (
     <div className="flex flex-col gap-5">
       {children}

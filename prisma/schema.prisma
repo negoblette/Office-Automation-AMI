@@ -225,6 +225,8 @@ model User {
   demoLoanExtensions     DemoLoanExtension[]
   meetingBookings        MeetingBooking[]       @relation("MeetingBookingOwner")
   meetingBookingsCancelled MeetingBooking[]     @relation("MeetingBookingCanceller")
+  salesContactsOwned       SalesContact[]       @relation("SalesContactOwner")
+  salesContactsCreated     SalesContact[]       @relation("SalesContactCreator")
 }
 
 /// File yang di-upload lewat aplikasi (hardening Tahap 7): pengunggahnya — hanya dia yang boleh menautkan file ke data —
@@ -757,6 +759,7 @@ model Customer {
   overtimes          Overtime[]
   overtimePlans      OvertimePlan[]
   demoLoans          DemoLoan[]
+  salesContacts      SalesContact[]
   deletedAt          DateTime? // soft delete: data tidak dihapus permanen (NFR v1.14)
 }
 
@@ -1451,3 +1454,31 @@ model MeetingBooking {
   @@index([userId, startAt])
 }
 
+// ---------------------------------------------------------------------
+// PORTAL SALES (2026-12-01)
+// ---------------------------------------------------------------------
+
+/// Contact (Tahap 2 Portal Sales): orang di perusahaan customer yang dihubungi sales. Customer memakai master yang sudah
+/// ada. Pemilik (`owner`) = akun sales; staf Sales hanya melihat contact miliknya, Kepala Divisi Sales (Approver divisi
+/// Sales) & Admin melihat semua. Dihapus = soft delete (`deletedAt`).
+model SalesContact {
+  id          String    @id @default(cuid())
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id])
+  ownerId     String
+  owner       User      @relation("SalesContactOwner", fields: [ownerId], references: [id])
+  fullName    String
+  position    String?
+  department  String?
+  phone       String?
+  email       String?
+  notes       String?
+  createdById String
+  createdBy   User      @relation("SalesContactCreator", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  @@index([ownerId, deletedAt])
+  @@index([customerId])
+}

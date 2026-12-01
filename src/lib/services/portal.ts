@@ -23,3 +23,21 @@ export async function isSalesEmployee(db: Prisma.TransactionClient | PrismaClien
 export async function canUseSalesPortal(db: Prisma.TransactionClient | PrismaClient, user: { role: Role; employeeId: string | null }): Promise<boolean> {
   return user.role === "ADMIN" || isSalesEmployee(db, user.employeeId);
 }
+
+/**
+ * Melihat data sales SEMUA orang (keputusan user 2026-12-01): Admin dan Kepala Divisi Sales (Approver divisi Sales,
+ * mis. Ko Darwin). Staf Sales hanya melihat data miliknya sendiri.
+ */
+export async function seesAllSales(db: Prisma.TransactionClient | PrismaClient, user: { role: Role; employeeId: string | null }): Promise<boolean> {
+  if (user.role === "ADMIN") return true;
+  return user.role === "APPROVER" && isSalesEmployee(db, user.employeeId);
+}
+
+/** Akun yang bisa menjadi pemilik data sales: user aktif milik karyawan aktif divisi Sales, urut nama. */
+export async function listSalesOwners(db: Prisma.TransactionClient | PrismaClient): Promise<{ id: string; name: string }[]> {
+  const users = await db.user.findMany({
+    where: { isActive: true, employee: { status: "ACTIVE", division: SALES_DIVISION } },
+    select: { id: true, employee: { select: { fullName: true } } },
+  });
+  return users.map((u) => ({ id: u.id, name: u.employee!.fullName })).sort((a, b) => a.name.localeCompare(b.name, "id"));
+}

@@ -105,6 +105,9 @@ export async function requireApprover(): Promise<CurrentUser> {
 
 /** Portal Sales (2026-12-01): Admin atau karyawan aktif divisi Sales; selain itu "Akses ditolak". */
 export async function requireSalesPortal(): Promise<CurrentUser> {
+  // Belum daftar MFA (mis. baru login lewat Login Sales): ke /mfa dulu, lalu kembali ke Portal Sales.
+  const pending = await getCurrentUser();
+  if (pending && !pending.mustChangePassword && pending.mustSetupMfa) redirect("/mfa?lanjut=sales");
   const user = await requireUser();
   if (!(await canUseSalesPortal(prisma, user))) redirect("/akses-ditolak");
   return user;

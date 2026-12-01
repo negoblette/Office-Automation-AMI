@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -302,6 +302,12 @@ berjalan tidak bisa dinonaktifkan, diturunkan ke Staf, atau di-resign (`assertCa
 Admin & karyawan aktif divisi `SALES` (`canUseSalesPortal`, `services/portal.ts`): dicek di `authorize` setelah password & MFA
 benar (`portal_denied`, bukan login gagal) dan di setiap halaman (`requireSalesPortal`). Menu "Portal Sales" di Dashboard Umum hanya untuk akun
 Sales (`isSalesEmployee`; Admin tetap bisa lewat Login Sales); Portal Sales punya "Dashboard Umum". Tetap satu path publik `/login` (portal lewat query).
+Belum daftar MFA saat masuk Portal Sales → `/mfa?lanjut=sales` (tombol Lanjut kembali ke `/sales`).
+**Portal Sales — Contact (Tahap 2, 2026-12-01):** `SalesContact` (`services/sales-contact.ts`, `/sales/contact`): orang di
+perusahaan customer (master `Customer` yang ada, tidak dibuat otomatis), pemilik = akun sales. Hak lihat/ubah data sales:
+`seesAllSales` = Admin & Approver divisi Sales (Kepala Divisi, mis. Darwin) melihat semua & memilih pemilik dari
+`listSalesOwners`; staf Sales hanya miliknya (contact baru otomatis miliknya). Contact ganda (nama/email sama di customer
+yang sama) ditolak dengan menyebut pemiliknya. Hapus = soft delete. Tahap berikut: Opportunity, Aktivitas, Target & Laporan.
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128
 karakter (`lib/password-policy.ts`); akun baru & hasil reset Admin wajib ganti password (`/ganti-password`). Sesi: idle
