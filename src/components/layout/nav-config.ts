@@ -1,11 +1,13 @@
 import type { Role } from "@/generated/prisma/enums";
 import {
+  BarChart3,
   Briefcase,
   CalendarDays,
   CheckCheck,
   Clock,
   Contact,
   DoorOpen,
+  Goal,
   Handshake,
   HeartPulse,
   ListChecks,
@@ -219,6 +221,8 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
       { label: "Opportunity", href: "/sales/opportunity", icon: Handshake },
       { label: "Aktivitas", href: "/sales/aktivitas", icon: ListChecks },
       { label: "Contact", href: "/sales/contact", icon: Contact },
+      { label: "Target", href: "/sales/target", icon: Goal },
+      { label: "Laporan", href: "/sales/laporan", icon: BarChart3 },
     ],
   },
   { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },

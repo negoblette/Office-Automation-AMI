@@ -232,6 +232,8 @@ model User {
   salesOpportunityChanges  SalesOpportunityHistory[]
   salesActivitiesOwned     SalesActivity[]      @relation("SalesActivityOwner")
   salesActivitiesCreated   SalesActivity[]      @relation("SalesActivityCreator")
+  salesTargets             SalesTarget[]        @relation("SalesTargetOwner")
+  salesTargetsSet          SalesTarget[]        @relation("SalesTargetSetter")
 }
 
 /// File yang di-upload lewat aplikasi (hardening Tahap 7): pengunggahnya — hanya dia yang boleh menautkan file ke data —
@@ -1641,4 +1643,22 @@ model SalesActivity {
   @@index([contactId])
   @@index([opportunityId])
   @@index([customerId])
+}
+
+/// Target penjualan (Tahap 5 Portal Sales): per akun sales per tahun — `month` 0 = target tahunan, 1–12 = target bulanan.
+/// Diatur Kepala Divisi Sales & Admin. Pencapaian = Σ nilai opportunity Win menurut tanggal closing.
+model SalesTarget {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation("SalesTargetOwner", fields: [userId], references: [id])
+  year        Int
+  month       Int
+  amount      BigInt
+  updatedById String
+  updatedBy   User     @relation("SalesTargetSetter", fields: [updatedById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, year, month])
+  @@index([year])
 }

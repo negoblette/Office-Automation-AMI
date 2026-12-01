@@ -141,3 +141,14 @@ export type SalesActivityInput = z.infer<typeof salesActivitySchema>;
 
 /** Tandai aktivitas rencana sebagai Selesai. */
 export const completeActivitySchema = z.object({ result: activityResultSchema });
+
+// ---------------------------------------------------------------------
+// Target (Tahap 5)
+// ---------------------------------------------------------------------
+
+/** Target satu sales satu tahun: tahunan dan/atau 12 target bulanan; kosong = tidak ada target untuk periode itu. */
+export const salesTargetSchema = z.object({
+  yearly: optionalField(amountSchema),
+  months: z.array(optionalField(amountSchema)).length(12, { error: "Target bulanan harus 12 bulan" }),
+});
+export type SalesTargetInput = z.infer<typeof salesTargetSchema>;

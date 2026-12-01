@@ -112,3 +112,30 @@ export const SALES_ACTIVITY_STATUS_VARIANT = { PLANNED: "pending", DONE: "succes
 export function isActivityOverdue(activity: { status: SalesActivityStatus; scheduledAt: Date | string }, now: Date = new Date()): boolean {
   return activity.status === "PLANNED" && new Date(activity.scheduledAt).getTime() < now.getTime();
 }
+
+// ---------------------------------------------------------------------
+// Target & laporan (Tahap 5)
+// ---------------------------------------------------------------------
+
+export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"] as const;
+export const MONTH_LONG = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"] as const;
+
+const compactNumber = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
+
+/** Rupiah ringkas untuk sumbu & label grafik: "Rp 1,2 M", "Rp 350 jt", "Rp 75 rb". Nilai lengkap tetap di tooltip/tabel. */
+export function formatCompactRupiah(amount: number): string {
+  const abs = Math.abs(amount);
+  if (abs >= 1e12) return `Rp ${compactNumber.format(amount / 1e12)} T`;
+  if (abs >= 1e9) return `Rp ${compactNumber.format(amount / 1e9)} M`;
+  if (abs >= 1e6) return `Rp ${compactNumber.format(amount / 1e6)} jt`;
+  if (abs >= 1e3) return `Rp ${compactNumber.format(amount / 1e3)} rb`;
+  return `Rp ${compactNumber.format(amount)}`;
+}
+
+/** Batas atas sumbu yang "bulat" (1, 2, 2,5, 5 × 10^n) di atas nilai maksimum. */
+export function niceAxisMax(max: number): number {
+  if (max <= 0) return 1;
+  const power = 10 ** Math.floor(Math.log10(max));
+  const step = [1, 2, 2.5, 5, 10].find((s) => s * power >= max) ?? 10;
+  return step * power;
+}

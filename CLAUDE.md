@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, aktivitas/
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, aktivitas/, target/, laporan/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -321,6 +321,13 @@ Telepon/Meeting/Kunjungan/Email/Demo/Lainnya ke customer, opsional contact & opp
 oleh sales-nya). Waktu = tanggal + jam Jakarta (`jakartaDateTime`). Status Rencana → Selesai (hasil wajib; dikerjakan lebih
 awal dari jadwal → `scheduledAt` ikut waktu selesai) / Batal; Rencana lewat waktu = terlambat (`isActivityOverdue`). Langsung
 Selesai tidak boleh di masa depan. Tampil juga di detail contact & opportunity dan di Dashboard Sales (hari ini & terlambat).
+**Portal Sales — Target & Laporan (Tahap 5, 2026-12-01):** `SalesTarget` per sales per tahun (`month` 0 = tahunan, 1–12 =
+bulanan), diatur Kepala Divisi Sales & Admin di `/sales/target`. Target efektif (`effectiveTarget`): tahunan, atau Σ bulanan
+bila tahunan kosong; bulan kosong = tahunan ÷ 12 (turunan). `/sales/laporan` (`services/sales-report.ts`): per sales per
+bulan/tahun — Win (nilai opportunity Win menurut tanggal closing), pencapaian target, Win/Lost & keberhasilan = Win ÷ (Win +
+Lost), opp baru, aktivitas selesai, pipeline saat ini; total tim (pencapaian tim hanya dari sales bertarget); grafik Win vs
+target per bulan (`sales-charts.tsx`, ikuti skill dataviz) dan alasan Lost terbanyak. Dashboard Sales: kartu target bulan &
+tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128
 karakter (`lib/password-policy.ts`); akun baru & hasil reset Admin wajib ganti password (`/ganti-password`). Sesi: idle
