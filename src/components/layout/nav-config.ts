@@ -11,6 +11,7 @@ import {
   ReceiptText,
   Settings,
   Timer,
+  TrendingUp,
   UserPlus,
   UserRound,
   Users,
@@ -24,7 +25,16 @@ export type AppRole = Role;
  * Yang menentukan isi menu: role, super admin, hak overtime (divisi Engineer), dan hak Inventory (Admin, Operational,
  * divisi Engineer & Sales — services/inventory-access.ts, 2026-11-17).
  */
-export type NavViewer = { role: AppRole; isSuperAdmin: boolean; canOvertime: boolean; canInventory: boolean };
+export type NavViewer = {
+  role: AppRole;
+  isSuperAdmin: boolean;
+  canOvertime: boolean;
+  canInventory: boolean;
+  /** Tampilkan menu "Portal Sales": karyawan aktif divisi Sales saja, Admin tidak (`isSalesEmployee`, 2026-12-01). */
+  canSales: boolean;
+  /** Portal yang sedang dibuka: menu Umum atau menu Portal Sales. */
+  portal: "main" | "sales";
+};
 
 export type NavChild = {
   label: string;
@@ -45,6 +55,8 @@ export type NavItem = {
   staffLabel?: string;
   /** Modul Inventory: Admin, Operational, divisi Engineer & Sales (`NavViewer.canInventory`). */
   inventory?: boolean;
+  /** Pindah ke Portal Sales: hanya akun Sales (2026-12-01). */
+  sales?: boolean;
   /** Overtime: karyawan divisi Engineer + Admin (rekap), 2026-10-30. */
   overtime?: boolean;
   children?: NavChild[];
@@ -64,6 +76,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Utama",
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutGrid },
+      { label: "Portal Sales", href: "/sales", icon: TrendingUp, sales: true },
       { label: "Absensi", href: "/absensi", icon: Clock },
       { label: "Overtime", href: "/overtime", icon: Timer, overtime: true },
       {
@@ -191,8 +204,18 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/**
+ * Menu Portal Sales (2026-12-01). Modul sales (Opportunity, Contact, Aktivitas, Target, Laporan) ditambahkan per tahap;
+ * "Dashboard Umum" kembali ke menu biasa (absensi, reimburse, dst.).
+ */
+export const SALES_NAV_GROUPS: NavGroup[] = [
+  { label: "Portal Sales", items: [{ label: "Dashboard Sales", href: "/sales", icon: TrendingUp }] },
+  { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },
+];
+
 /** Menu yang boleh dilihat user tertentu; grup kosong dibuang. */
-export function getNavFor({ role, canOvertime, canInventory }: NavViewer): NavGroup[] {
+export function getNavFor({ role, canOvertime, canInventory, canSales, portal }: NavViewer): NavGroup[] {
+  if (portal === "sales") return SALES_NAV_GROUPS;
   const isAdmin = role === "ADMIN";
   return NAV_GROUPS.map((group) => ({
     ...group,
@@ -202,6 +225,7 @@ export function getNavFor({ role, canOvertime, canInventory }: NavViewer): NavGr
           (isAdmin || !item.adminOnly) &&
           (!item.approverOnly || canApprove(role)) &&
           (!item.inventory || canInventory) &&
+          (!item.sales || canSales) &&
           (!item.overtime || canOvertime || isAdmin),
       )
       .map((item) => {

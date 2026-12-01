@@ -12,7 +12,8 @@ import { Label } from "@/components/ui/label";
 import { type LoginInput, loginSchema } from "@/lib/validators/auth";
 import { loginAction } from "./actions";
 
-export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
+/** `portal` (2026-12-01): "sales" = Login Sales; kosong = login Umum. */
+export function LoginForm({ callbackUrl, portal }: { callbackUrl?: string; portal?: string }) {
   const [serverError, setServerError] = useState<string | null>(null);
   // Langkah kedua (MFA, hardening Tahap 5): password benar → minta kode authenticator / kode cadangan.
   const [mfaStep, setMfaStep] = useState(false);
@@ -39,7 +40,7 @@ export function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
     }
     startTransition(async () => {
       // Sukses → server melakukan redirect; yang kembali ke sini hanya pesan error.
-      const result = await loginAction(values, callbackUrl);
+      const result = await loginAction(values, callbackUrl, portal);
       if (result?.mfa && !mfaStep) setMfaStep(true);
       if (result?.mfa) {
         setValue("code", "");

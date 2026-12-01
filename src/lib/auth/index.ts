@@ -8,6 +8,7 @@ import { type AuthRepository, verifyCredentials } from "@/lib/services/auth";
 import { enqueueSecurityAlert, enqueueSecurityNotice } from "@/lib/mail/security-emails";
 import { isLoginLocked, recordLoginFailure } from "@/lib/services/login-throttle";
 import { verifyLoginMfa } from "@/lib/services/mfa";
+import { canUseSalesPortal } from "@/lib/services/portal";
 import { checkPrivilegedLoginFailures } from "@/lib/services/security-monitor";
 import { loginSchema } from "@/lib/validators/auth";
 import { authConfig } from "./config";
@@ -27,6 +28,11 @@ class MfaRequiredError extends CredentialsSignin {
   code = "mfa_required";
 }
 
+/** Kode `portal_denied` (2026-12-01): login lewat portal yang bukan haknya, mis. Engineer di Login Sales. */
+class PortalDeniedError extends CredentialsSignin {
+  code = "portal_denied";
+}
+
 /** Kode `mfa_invalid`: kode authenticator / kode cadangan salah (dihitung sebagai login gagal). */
 class MfaInvalidError extends CredentialsSignin {
   code = "mfa_invalid";
@@ -44,7 +50,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   providers: [
     Credentials({
-      credentials: { email: {}, password: {}, code: {} },
+      credentials: { email: {}, password: {}, code: {}, portal: {} },
       async authorize(credentials, request) {
         const parsed = loginSchema.safeParse(credentials);
         if (!parsed.success) return null;
@@ -72,6 +78,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           await enqueueSecurityAlert(prisma, await checkPrivilegedLoginFailures(prisma, parsed.data.email, meta));
           throw new MfaInvalidError();
         }
+
+        // Portal (2026-12-01): Login Sales hanya untuk divisi Sales & Admin. Dicek setelah password & MFA benar supaya
+        // divisi akun tidak bisa ditebak tanpa kredensial; tidak dihitung sebagai login gagal.
+        if (credentials.portal === "sales" && !(await canUseSalesPortal(prisma, result.user))) throw new PortalDeniedError();
 
         await prisma.$transaction(async (tx) => {
           await tx.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });

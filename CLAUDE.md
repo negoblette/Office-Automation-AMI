@@ -67,6 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -296,6 +297,11 @@ tanggal masuk/keluar — hanya boleh diisi/diubah Admin (tidak ada di `employeeS
 **Pengaman approver:** Admin yang menjadi satu-satunya approver aktif di level flow aktif / pengajuan
 berjalan tidak bisa dinonaktifkan, diturunkan ke Staf, atau di-resign (`assertCanLoseApproverRights`).
 
+**Portal login (2026-12-01):** `/login` = Umum (default → dashboard biasa); `/login?portal=sales` = Login Sales → Portal Sales
+(`src/app/(sales)/sales`, shell sama `AppShell`, menu `SALES_NAV_GROUPS`); Engineer tampil "segera hadir". Portal Sales hanya
+Admin & karyawan aktif divisi `SALES` (`canUseSalesPortal`, `services/portal.ts`): dicek di `authorize` setelah password & MFA
+benar (`portal_denied`, bukan login gagal) dan di setiap halaman (`requireSalesPortal`). Menu "Portal Sales" di Dashboard Umum hanya untuk akun
+Sales (`isSalesEmployee`; Admin tetap bisa lewat Login Sales); Portal Sales punya "Dashboard Umum". Tetap satu path publik `/login` (portal lewat query).
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128
 karakter (`lib/password-policy.ts`); akun baru & hasil reset Admin wajib ganti password (`/ganti-password`). Sesi: idle

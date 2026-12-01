@@ -5,6 +5,7 @@ import type { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { auth } from "./index";
 import { canApprove, mfaRequired } from "@/lib/roles";
+import { canUseSalesPortal } from "@/lib/services/portal";
 
 export type CurrentUser = {
   id: string;
@@ -99,6 +100,13 @@ export async function requireUser({
 export async function requireApprover(): Promise<CurrentUser> {
   const user = await requireUser();
   if (!canApprove(user.role)) redirect("/akses-ditolak");
+  return user;
+}
+
+/** Portal Sales (2026-12-01): Admin atau karyawan aktif divisi Sales; selain itu "Akses ditolak". */
+export async function requireSalesPortal(): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (!(await canUseSalesPortal(prisma, user))) redirect("/akses-ditolak");
   return user;
 }
 
