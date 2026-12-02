@@ -1,61 +1,160 @@
 "use client";
 
-import { ChevronDown, Users } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { formatDate, formatRupiah } from "@/lib/format";
+import { MONTH_SHORT } from "@/lib/sales";
 import { cn } from "@/lib/utils";
 
+type PeriodKind = "tahun" | "kuartal" | "bulan";
+
+const PERIOD_KINDS: { value: PeriodKind; label: string }[] = [
+  { value: "tahun", label: "Per tahun" },
+  { value: "kuartal", label: "Per kuartal" },
+  { value: "bulan", label: "Per bulan" },
+];
+
+/** Tombol pilihan kecil (chip) untuk isi panel filter. */
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors",
+        active ? "border-brand bg-info-soft text-foreground" : "border-border text-muted-foreground hover:bg-panel hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">{label}</legend>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </fieldset>
+  );
+}
+
 /**
- * Pilih beberapa sales sekaligus (2026-12-02): centang → URL `?sales=id1,id2` (kosong = semua). Panel `<details>` supaya
- * bisa dibuka dengan keyboard tanpa komponen popover tambahan.
+ * Satu filter laporan (2026-12-02, permintaan user "dijadikan satu"): tahun, periode (tahun / kuartal / bulan), dan sales
+ * (bisa beberapa) di satu panel; berlaku saat "Terapkan". URL: `?tahun=&periode=&q=&bulan=&sales=a,b`.
  */
-export function PeopleFilter({ people, selected }: { people: { id: string; name: string }[]; selected: string[] }) {
+export function ReportFilter({
+  years,
+  year,
+  kind,
+  quarter,
+  month,
+  people,
+  selected,
+  summary,
+}: {
+  years: number[];
+  year: number;
+  kind: PeriodKind;
+  quarter: number;
+  month: number;
+  /** Kosong = staf (tidak bisa memilih sales lain). */
+  people: { id: string; name: string }[];
+  selected: string[];
+  /** Ringkasan filter aktif untuk tombol, mis. "Q4 2026 · Semua sales". */
+  summary: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const apply = (ids: string[]) => {
-    const next = new URLSearchParams(searchParams.toString());
-    if (ids.length && ids.length < people.length) next.set("sales", ids.join(","));
-    else next.delete("sales");
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [draft, setDraft] = useState({ year, kind, quarter, month, selected });
+  const reset = () => setDraft({ year, kind, quarter, month, selected });
+
+  const apply = () => {
+    const next = new URLSearchParams();
+    next.set("tahun", String(draft.year));
+    next.set("periode", draft.kind);
+    if (draft.kind === "kuartal") next.set("q", String(draft.quarter));
+    if (draft.kind === "bulan") next.set("bulan", String(draft.month));
+    if (draft.selected.length && draft.selected.length < people.length) next.set("sales", draft.selected.join(","));
+    detailsRef.current?.removeAttribute("open");
     router.push(`${pathname}?${next.toString()}`);
   };
-  const label = selected.length === 0 || selected.length === people.length ? "Semua sales" : selected.length === 1 ? people.find((p) => p.id === selected[0])?.name : `${selected.length} sales dipilih`;
+  const toggle = (id: string) =>
+    setDraft((d) => ({ ...d, selected: d.selected.includes(id) ? d.selected.filter((x) => x !== id) : [...d.selected, id] }));
 
   return (
-    <div className="flex flex-col gap-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-      Sales
-      <details className="group relative">
-        <summary className="flex h-10 min-w-48 cursor-pointer list-none items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 text-sm font-normal tracking-normal text-foreground normal-case">
-          <span className="flex items-center gap-2">
-            <Users className="size-4 text-ink-3" aria-hidden /> {label}
-          </span>
-          <ChevronDown className="size-4 text-ink-3 transition-transform group-open:rotate-180" aria-hidden />
-        </summary>
-        <div className="absolute z-20 mt-1 flex w-64 flex-col gap-1 rounded-xl bg-card p-2 text-sm font-normal tracking-normal text-foreground normal-case shadow-lg">
-          {people.map((person) => {
-            const checked = selected.includes(person.id);
-            return (
-              <label key={person.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-panel">
-                <input
-                  type="checkbox"
-                  className="size-4"
-                  checked={checked}
-                  onChange={() => apply(checked ? selected.filter((id) => id !== person.id) : [...selected, person.id])}
-                />
+    <details ref={detailsRef} className="group relative w-full sm:w-auto" onToggle={(event) => event.currentTarget.open && reset()}>
+      <summary className="flex h-11 w-full cursor-pointer list-none items-center justify-between gap-3 rounded-xl border border-input bg-background px-4 text-sm sm:min-w-80">
+        <span className="flex min-w-0 items-center gap-2">
+          <SlidersHorizontal className="size-4 shrink-0 text-ink-3" aria-hidden />
+          <span className="font-semibold">Filter</span>
+          <span className="truncate text-muted-foreground">{summary}</span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-ink-3 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="absolute z-20 mt-2 flex w-[min(92vw,30rem)] flex-col gap-5 rounded-2xl bg-card p-5 shadow-lg">
+        <FilterGroup label="Tahun">
+          {years.map((y) => (
+            <Chip key={y} active={draft.year === y} onClick={() => setDraft((d) => ({ ...d, year: y }))}>
+              {y}
+            </Chip>
+          ))}
+        </FilterGroup>
+        <FilterGroup label="Periode">
+          {PERIOD_KINDS.map((item) => (
+            <Chip key={item.value} active={draft.kind === item.value} onClick={() => setDraft((d) => ({ ...d, kind: item.value }))}>
+              {item.label}
+            </Chip>
+          ))}
+        </FilterGroup>
+        {draft.kind === "kuartal" && (
+          <FilterGroup label="Kuartal">
+            {[1, 2, 3, 4].map((q) => (
+              <Chip key={q} active={draft.quarter === q} onClick={() => setDraft((d) => ({ ...d, quarter: q }))}>
+                Q{q} ({MONTH_SHORT[q * 3 - 3]}–{MONTH_SHORT[q * 3 - 1]})
+              </Chip>
+            ))}
+          </FilterGroup>
+        )}
+        {draft.kind === "bulan" && (
+          <FilterGroup label="Bulan">
+            {MONTH_SHORT.map((label, index) => (
+              <Chip key={label} active={draft.month === index + 1} onClick={() => setDraft((d) => ({ ...d, month: index + 1 }))}>
+                {label}
+              </Chip>
+            ))}
+          </FilterGroup>
+        )}
+        {people.length > 1 && (
+          <FilterGroup label="Sales (boleh lebih dari satu)">
+            <Chip active={draft.selected.length === 0 || draft.selected.length === people.length} onClick={() => setDraft((d) => ({ ...d, selected: [] }))}>
+              Semua sales
+            </Chip>
+            {people.map((person) => (
+              <Chip key={person.id} active={draft.selected.includes(person.id)} onClick={() => toggle(person.id)}>
                 {person.name}
-              </label>
-            );
-          })}
-          {selected.length > 0 && (
-            <button type="button" onClick={() => apply([])} className="mt-1 rounded-lg px-2 py-1.5 text-left text-sm font-semibold text-brand hover:bg-panel">
-              Tampilkan semua sales
-            </button>
-          )}
+              </Chip>
+            ))}
+          </FilterGroup>
+        )}
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <button
+            type="button"
+            onClick={() => detailsRef.current?.removeAttribute("open")}
+            className="rounded-full border border-border px-4 py-2 text-sm font-semibold hover:bg-panel"
+          >
+            Batal
+          </button>
+          <button type="button" onClick={apply} className="rounded-full bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-deep">
+            Terapkan
+          </button>
         </div>
-      </details>
-    </div>
+      </div>
+    </details>
   );
 }
 

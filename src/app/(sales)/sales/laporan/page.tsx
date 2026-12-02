@@ -2,7 +2,6 @@ import { Coins, Goal, Percent, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/shared/page-header";
 import { ProgressBar } from "@/components/shared/progress-bar";
-import { QuerySelect } from "@/components/shared/query-select";
 import { StatCard } from "@/components/shared/stat-card";
 import { TableScroll } from "@/components/shared/table-scroll";
 import { requireSalesPortal } from "@/lib/auth/guards";
@@ -12,7 +11,7 @@ import { MONTH_LONG } from "@/lib/sales";
 import { type ReportPeriod, type ReportRow, reportYears, salesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
 import { MonthlyWinChart } from "../sales-charts";
-import { ClosedDealsTable, PeopleFilter } from "./report-filters";
+import { ClosedDealsTable, ReportFilter } from "./report-filters";
 
 export const metadata: Metadata = { title: "Laporan Penjualan" };
 
@@ -113,24 +112,16 @@ export default async function SalesReportPage({
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Laporan" }]}
       />
 
-      <div className="flex flex-wrap items-end gap-3">
-        <QuerySelect label="Tahun" param="tahun" value={String(year)} options={years.map((y) => ({ value: String(y), label: String(y) }))} />
-        <QuerySelect
-          label="Periode"
-          param="periode"
-          value={period.kind === "year" ? "tahun" : period.kind === "quarter" ? "kuartal" : "bulan"}
-          options={[
-            { value: "tahun", label: "Per tahun" },
-            { value: "kuartal", label: "Per kuartal" },
-            { value: "bulan", label: "Per bulan" },
-          ]}
-        />
-        {period.kind === "quarter" && (
-          <QuerySelect label="Kuartal" param="q" value={String(period.quarter)} options={[1, 2, 3, 4].map((q) => ({ value: String(q), label: `Q${q} (${MONTH_LONG[q * 3 - 3].slice(0, 3)}–${MONTH_LONG[q * 3 - 1].slice(0, 3)})` }))} />
-        )}
-        {period.kind === "month" && <QuerySelect label="Bulan" param="bulan" value={String(period.month)} options={MONTH_LONG.map((label, index) => ({ value: String(index + 1), label }))} />}
-        {report.seesAll && report.people.length > 1 && <PeopleFilter people={report.people} selected={report.selectedIds} />}
-      </div>
+      <ReportFilter
+        years={years}
+        year={year}
+        kind={period.kind === "year" ? "tahun" : period.kind === "quarter" ? "kuartal" : "bulan"}
+        quarter={period.kind === "quarter" ? period.quarter : Math.ceil(Number(today.slice(5, 7)) / 3)}
+        month={period.kind === "month" ? period.month : Number(today.slice(5, 7))}
+        people={report.seesAll ? report.people : []}
+        selected={report.selectedIds}
+        summary={`${periodLabel} · ${selectedNames ?? (report.seesAll ? "Semua sales" : "Anda")}`}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label={`Win · ${periodLabel}`} value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`${scope.wonCount} Win · ${scope.lostCount} Lost`} />
