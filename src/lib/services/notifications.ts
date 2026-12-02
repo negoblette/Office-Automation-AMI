@@ -14,6 +14,9 @@
 // "ditolak" untuk pemohon). Tambahan khusus user yang ditunjuk Operational (Admin tidak otomatis, 2026-11-19):
 // peminjaman yang disetujui & menunggu disiapkan ("loanqueue") dan yang dalam pengambilan & menunggu Pengecekan Unit
 // ("loanpickup") — aturannya sama dengan antrian approval. Admin: peringatan "belum ada Operational" ("loannoops").
+//
+// Portal Sales (2026-12-01): aktivitas terlambat / hari ini dan termin pembayaran Win yang jatuh di periode berjalan
+// (`sales-notifications.ts`).
 import { Prisma, type PrismaClient, type Role } from "@/generated/prisma/client";
 import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
 import { addDaysIso, daysUntilDue, DUE_SOON_DAYS, dueLabel, dueNotificationStage, followUpWeek, isProblemCondition } from "@/lib/demo-loan";
@@ -25,11 +28,12 @@ import { expiryAlerts } from "./dashboard-queries";
 import { loansAwaitingCheck, loansAwaitingOperational } from "./demo-loan-queries";
 import { getHolidaySyncStatus, holidayNotifyRecipients, listHolidayRuns } from "./holiday-sync";
 import { getOperationalUserIds, inventoryAccess } from "./inventory-access";
+import { salesNotificationItems } from "./sales-notifications";
 
 export type NotificationItem = {
   /** Kunci + versi notifikasi; dipakai untuk menyembunyikan (lihat atas). */
   key: string;
-  kind: "expiry" | "approval" | "rejected" | "loan" | "holiday";
+  kind: "expiry" | "approval" | "rejected" | "loan" | "holiday" | "activity" | "payment";
   title: string;
   detail: string;
   href: string;
@@ -211,7 +215,7 @@ const retentionStart = (now: Date) => new Date(now.getTime() - DISMISSAL_RETENTI
 async function collectNotifications(db: PrismaClient, user: NotificationUser, todayIso: string, now: Date): Promise<NotificationItem[]> {
   const isAdmin = user.role === "ADMIN";
   const since = new Date(now.getTime() - REJECTED_WINDOW_DAYS * DAY_MS);
-  const [expiring, pendingIds, rejected, loanQueueItems, noOperational, loanFollowUp, loanDue, holiday] = await Promise.all([
+  const [expiring, pendingIds, rejected, loanQueueItems, noOperational, loanFollowUp, loanDue, holiday, sales] = await Promise.all([
     isAdmin ? expiryAlerts(db, todayIso) : user.employeeId ? expiryAlerts(db, todayIso, user.employeeId) : [],
     canApprove(user.role) ? pendingApprovalIds(db, user.id) : [],
     db.approvalRequest.findMany({
@@ -225,6 +229,7 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
     loanFollowUpItems(db, user, todayIso),
     loanDueItems(db, user, todayIso),
     holidayItems(db, user, now),
+    salesNotificationItems(db, user, todayIso, now),
   ]);
 
   // Sertifikat yang dihapus / peminjaman yang dibatalkan pemohon / perpanjangan yang dibatalkan (atau barang keburu
@@ -253,7 +258,7 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
   }
   // Antrian Operational / peringatan Admin tepat setelah antrian approval, lalu jatuh tempo peminjaman.
   if (noOperational) items.push(noOperational);
-  items.push(...loanQueueItems, ...loanFollowUp, ...loanDue, ...holiday);
+  items.push(...loanQueueItems, ...loanFollowUp, ...loanDue, ...holiday, ...sales);
   for (const r of rejected) {
     if (cancelled.has(r.entityId)) continue;
     const meta = APPROVAL_MODULE_META[r.module];

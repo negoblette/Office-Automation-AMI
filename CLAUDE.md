@@ -328,6 +328,10 @@ bulan/tahun — Win (nilai opportunity Win menurut tanggal closing), pencapaian 
 Lost), opp baru, aktivitas selesai, pipeline saat ini; total tim (pencapaian tim hanya dari sales bertarget); grafik Win vs
 target per bulan (`sales-charts.tsx`, ikuti skill dataviz) dan alasan Lost terbanyak. Dashboard Sales: kartu target bulan &
 tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
+**Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
+aktivitas Rencana milik user yang terlambat (`salesoverdue`) & hari ini (`salestoday:<tanggal>`), aturan hapus seperti antrian
+approval (`seen`); termin opportunity Win yang jatuh di kuartal berjalan / termin setahun penuh tahun berjalan
+(`salesterm:<id>:<periode>`) untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128
 karakter (`lib/password-policy.ts`); akun baru & hasil reset Admin wajib ganti password (`/ganti-password`). Sesi: idle
