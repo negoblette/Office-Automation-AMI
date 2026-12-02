@@ -260,34 +260,36 @@ function ItemsSection({ options }: { options: OpportunityFormOptions }) {
   const itemsError = useNestedError("items");
 
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-[21px] font-semibold">Item</h2>
-          <p className="text-sm text-muted-foreground">Opsional. Total = qty × harga jual; COGS = qty × harga beli dari vendor.</p>
-          {itemsError && <p className="mt-1 text-sm font-semibold text-danger">{itemsError}</p>}
-        </div>
+    <section className="rounded-2xl bg-card shadow-card">
+      <div className="border-b border-border p-5 sm:px-6">
+        <h2 className="text-[21px] font-semibold">Item</h2>
+        {itemsError && <p className="mt-1 text-sm font-semibold text-danger">{itemsError}</p>}
       </div>
 
-      {fields.length === 0 && <p className="rounded-2xl bg-card px-5 py-6 text-sm text-muted-foreground shadow-card">Belum ada item. Nilai opportunity Rp 0 sampai item ditambahkan.</p>}
-      {fields.map((field, index) => (
-        <ItemCard key={field.id} index={index} options={options} onRemove={() => remove(index)} />
-      ))}
+      {fields.length === 0 ? (
+        <p className="p-5 text-sm text-muted-foreground sm:px-6">Belum ada item.</p>
+      ) : (
+        <div className="divide-y divide-border">
+          {fields.map((field, index) => (
+            <ItemCard key={field.id} index={index} options={options} onRemove={() => remove(index)} />
+          ))}
+        </div>
+      )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card p-5 shadow-card sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-5 sm:px-6">
         <Button type="button" variant="outline" size="sm" disabled={fields.length >= MAX_ITEMS} onClick={() => append(emptyItem())}>
           <Plus aria-hidden /> Tambah Item
         </Button>
-        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          <div className="flex items-baseline gap-2">
+        <dl className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+          <div className="flex items-center gap-2">
             <dt className="text-muted-foreground">Nilai opportunity</dt>
-            <dd className="text-lg font-bold tabular-nums">{formatRupiah(total)}</dd>
+            <dd className="font-bold tabular-nums">{formatRupiah(total)}</dd>
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-center gap-2">
             <dt className="text-muted-foreground">COGS</dt>
             <dd className="font-semibold tabular-nums">{formatRupiah(cogs)}</dd>
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-center gap-2">
             <dt className="text-muted-foreground">Gross profit</dt>
             <dd className={cn("font-semibold tabular-nums", total - cogs < 0 && "text-danger")}>{formatRupiah(total - cogs)}</dd>
           </div>
@@ -338,14 +340,14 @@ function ItemCard({ index, options, onRemove }: { index: number; options: Opport
   const cogs = item ? opportunityCogs([item]) : 0;
 
   return (
-    <section className="rounded-2xl bg-card shadow-card" aria-label={`Item ${index + 1}`}>
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 sm:px-6">
+    <section aria-label={`Item ${index + 1}`}>
+      <div className="flex items-center justify-between gap-3 px-5 pt-4 sm:px-6">
         <h3 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">Item {index + 1}</h3>
         <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
           <Trash2 aria-hidden /> Hapus item
         </Button>
       </div>
-      <div className="flex flex-col gap-4 p-5 sm:px-6">
+      <div className="flex flex-col gap-4 px-5 pt-3 pb-5 sm:px-6">
         <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <TextInputField name={`${base}.description`} label="Nama barang / jasa" required placeholder="mis. Lisensi Microsoft 365 E3" />
           <SelectInputField name={`${base}.category`} label="Jenis" required options={categoryOptions} />
