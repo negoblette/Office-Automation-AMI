@@ -4,10 +4,11 @@
 //   tahunan ÷ 12 (ditandai turunan) bila bulan itu kosong.
 // - Pencapaian = Σ nilai opportunity Win menurut tanggal closing. Persentase keberhasilan = Win / (Win + Lost) di periode.
 // - Staf Sales hanya melihat target & laporan dirinya; Kepala Divisi Sales & Admin melihat semua sales + total tim.
+// - Revisi 2026-12-02: periode bulan/kuartal/tahun, pilih beberapa sales sekaligus, revenue/COGS/gross profit, daftar Win/Lost.
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { jakartaDateTime } from "@/lib/attendance";
 import { toJakartaIsoDate } from "@/lib/format";
-import { SALES_STAGES, weightedAmount } from "@/lib/sales";
+import { opportunityTitle, SALES_STAGES, weightedAmount } from "@/lib/sales";
 import type { SalesTargetInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
@@ -84,12 +85,33 @@ export async function saveTargets(db: PrismaClient, actor: Actor, userId: string
   });
 }
 
-/** Rentang periode: setahun (`month` 0) atau satu bulan, sebagai tanggal ISO. */
-function periodRange(year: number, month: number) {
-  if (month === 0) return { start: `${year}-01-01`, end: `${year}-12-31` };
-  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const mm = String(month).padStart(2, "0");
-  return { start: `${year}-${mm}-01`, end: `${year}-${mm}-${String(last).padStart(2, "0")}` };
+/** Periode laporan (2026-12-02): setahun, satu kuartal, atau satu bulan. */
+export type ReportPeriod = { kind: "year" } | { kind: "quarter"; quarter: number } | { kind: "month"; month: number };
+
+/** Bulan (1–12) yang tercakup periode. */
+export function periodMonths(period: ReportPeriod): number[] {
+  if (period.kind === "month") return [period.month];
+  if (period.kind === "quarter") return [period.quarter * 3 - 2, period.quarter * 3 - 1, period.quarter * 3];
+  return Array.from({ length: 12 }, (_, i) => i + 1);
+}
+
+/** Rentang tanggal ISO periode. */
+export function periodRange(year: number, period: ReportPeriod) {
+  const months = periodMonths(period);
+  const first = months[0];
+  const last = months.at(-1)!;
+  const lastDay = new Date(Date.UTC(year, last, 0)).getUTCDate();
+  const mm = (m: number) => String(m).padStart(2, "0");
+  return { start: `${year}-${mm(first)}-01`, end: `${year}-${mm(last)}-${String(lastDay).padStart(2, "0")}` };
+}
+
+/** Target efektif periode: setahun = `effectiveTarget(…, 0)`; kuartal = Σ target efektif tiga bulannya. */
+export function periodTarget(targets: YearTargets, period: ReportPeriod): { amount: number | null; derived: boolean } {
+  if (period.kind === "year") return effectiveTarget(targets, 0);
+  if (period.kind === "month") return effectiveTarget(targets, period.month);
+  const parts = periodMonths(period).map((m) => effectiveTarget(targets, m));
+  if (parts.every((p) => p.amount === null)) return { amount: null, derived: false };
+  return { amount: parts.reduce((sum, p) => sum + (p.amount ?? 0), 0), derived: parts.some((p) => p.derived || p.amount === null) };
 }
 
 export type ReportRow = {
@@ -97,6 +119,7 @@ export type ReportRow = {
   name: string;
   target: number | null;
   targetDerived: boolean;
+  /** Nilai Win = revenue (menurut tanggal closing). */
   wonAmount: number;
   wonCount: number;
   lostCount: number;
@@ -104,6 +127,11 @@ export type ReportRow = {
   winRate: number | null;
   /** Pencapaian target (%); null bila tidak ada target. */
   achievement: number | null;
+  /** COGS opportunity Win = Σ qty × harga beli item. */
+  cogs: number;
+  grossProfit: number;
+  /** Margin gross profit (%), satu desimal; null bila revenue 0. */
+  margin: number | null;
   newCount: number;
   pendingAmount: number;
   weightedAmount: number;
@@ -111,24 +139,40 @@ export type ReportRow = {
 };
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
+const marginOf = (grossProfit: number, revenue: number) => (revenue > 0 ? Math.round((grossProfit / revenue) * 1000) / 10 : null);
 
 /**
- * Laporan hasil penjualan per sales untuk satu periode (`month` 0 = setahun), plus total tim, rincian bulanan setahun
- * (untuk grafik Win vs target; `focusUserId` = satu sales, tanpa itu seluruh yang terlihat), dan alasan Lost terbanyak.
- * Pipeline (Pending) selalu posisi saat ini, bukan per periode.
+ * Laporan hasil penjualan untuk satu periode (bulan / kuartal / tahun) dan sales terpilih (`userIds`, kosong = semua yang
+ * terlihat; 2026-12-02 bisa beberapa sekaligus): per sales + total, revenue/COGS/gross profit, daftar Win/Lost, rekap
+ * COGS per vendor, rincian bulanan setahun (grafik Win vs target), dan alasan Lost. Pipeline (Pending) = posisi saat ini.
  */
-export async function salesReport(db: Db, viewer: Actor, year: number, month: number, focusUserId?: string) {
+export async function salesReport(db: Db, viewer: Actor, year: number, period: ReportPeriod, userIds: string[] = []) {
   const seeAll = await seesAllSales(db, viewer);
   const people = await reportPeople(db, viewer, seeAll);
-  const ids = people.map((p) => p.id);
-  const focus = focusUserId && ids.includes(focusUserId) ? focusUserId : undefined;
-  const { start, end } = periodRange(year, month);
-  const yearRange = periodRange(year, 0);
+  const picked = people.filter((p) => userIds.includes(p.id));
+  const selected = picked.length ? picked : people;
+  const ids = selected.map((p) => p.id);
+  const nameOf = new Map(people.map((p) => [p.id, p.name]));
+  const { start, end } = periodRange(year, period);
+  const yearRange = periodRange(year, { kind: "year" });
 
   const [opportunities, activities, targets] = await Promise.all([
     db.salesOpportunity.findMany({
       where: { ...(await visibleOpportunityWhere(db, viewer)), ownerId: { in: ids } },
-      select: { ownerId: true, status: true, stage: true, amount: true, closedDate: true, createdAt: true, lostReason: true },
+      select: {
+        id: true,
+        number: true,
+        name: true,
+        ownerId: true,
+        status: true,
+        stage: true,
+        amount: true,
+        closedDate: true,
+        createdAt: true,
+        lostReason: true,
+        customer: { select: { name: true } },
+        items: { select: { vendor: true, quantity: true, unitPrice: true, unitCost: true } },
+      },
     }),
     db.salesActivity.findMany({
       where: {
@@ -141,16 +185,28 @@ export async function salesReport(db: Db, viewer: Actor, year: number, month: nu
     }),
     loadTargets(db, year, ids),
   ]);
-  const closed = opportunities.map((o) => ({ ...o, amount: Number(o.amount), closed: o.closedDate ? toJakartaIsoDate(o.closedDate) : null, created: toJakartaIsoDate(o.createdAt) }));
+  const deals = opportunities.map((o) => {
+    const amount = Number(o.amount);
+    const cogs = o.items.reduce((sum, item) => sum + (item.unitCost === null ? 0 : item.quantity * Number(item.unitCost)), 0);
+    return {
+      ...o,
+      amount,
+      cogs,
+      closed: o.closedDate ? toJakartaIsoDate(o.closedDate) : null,
+      created: toJakartaIsoDate(o.createdAt),
+    };
+  });
   const inRange = (iso: string | null, from: string, to: string) => iso !== null && iso >= from && iso <= to;
+  const closedInPeriod = deals.filter((o) => o.status !== "PENDING" && inRange(o.closed, start, end));
 
-  const rows: ReportRow[] = people.map((person) => {
-    const mine = closed.filter((o) => o.ownerId === person.id);
+  const rows: ReportRow[] = selected.map((person) => {
+    const mine = deals.filter((o) => o.ownerId === person.id);
     const won = mine.filter((o) => o.status === "WON" && inRange(o.closed, start, end));
     const lost = mine.filter((o) => o.status === "LOST" && inRange(o.closed, start, end));
     const pending = mine.filter((o) => o.status === "PENDING");
     const wonAmount = won.reduce((sum, o) => sum + o.amount, 0);
-    const target = effectiveTarget(targets.get(person.id)!, month);
+    const cogs = won.reduce((sum, o) => sum + o.cogs, 0);
+    const target = periodTarget(targets.get(person.id)!, period);
     return {
       id: person.id,
       name: person.name,
@@ -161,6 +217,9 @@ export async function salesReport(db: Db, viewer: Actor, year: number, month: nu
       lostCount: lost.length,
       winRate: pct(won.length, won.length + lost.length),
       achievement: target.amount ? pct(wonAmount, target.amount) : null,
+      cogs,
+      grossProfit: wonAmount - cogs,
+      margin: marginOf(wonAmount - cogs, wonAmount),
       newCount: mine.filter((o) => inRange(o.created, start, end)).length,
       pendingAmount: pending.reduce((sum, o) => sum + o.amount, 0),
       weightedAmount: pending.reduce((sum, o) => sum + weightedAmount(o.amount, o.stage, o.status), 0),
@@ -173,39 +232,74 @@ export async function salesReport(db: Db, viewer: Actor, year: number, month: nu
   const wonCount = sumOf("wonCount");
   const lostCount = sumOf("lostCount");
   const targetedWonAmount = rows.filter((row) => row.target !== null).reduce((sum, row) => sum + row.wonAmount, 0);
+  const wonAmount = sumOf("wonAmount");
+  const cogs = sumOf("cogs");
   const total = {
     target: teamTarget,
-    wonAmount: sumOf("wonAmount"),
+    targetDerived: rows.some((row) => row.targetDerived),
+    wonAmount,
     wonCount,
     lostCount,
     winRate: pct(wonCount, wonCount + lostCount),
     // Pencapaian tim hanya dari sales yang punya target (Win sales tanpa target tidak menggelembungkan persentase).
     targetedWonAmount,
     achievement: teamTarget ? pct(targetedWonAmount, teamTarget) : null,
+    cogs,
+    grossProfit: wonAmount - cogs,
+    margin: marginOf(wonAmount - cogs, wonAmount),
     newCount: sumOf("newCount"),
     pendingAmount: sumOf("pendingAmount"),
     weightedAmount: sumOf("weightedAmount"),
     activitiesDone: sumOf("activitiesDone"),
   };
 
-  // Rincian bulanan (grafik): Win & target per bulan untuk satu sales atau semua yang terlihat.
-  const chartIds = focus ? [focus] : ids;
+  // Rincian bulanan setahun (grafik) untuk sales terpilih.
   const monthly = Array.from({ length: 12 }, (_, index) => {
     const m = index + 1;
-    const range = periodRange(year, m);
-    const won = closed.filter((o) => chartIds.includes(o.ownerId) && o.status === "WON" && inRange(o.closed, range.start, range.end));
-    const monthTargets = chartIds.map((id) => effectiveTarget(targets.get(id)!, m).amount).filter((t): t is number => t !== null);
+    const range = periodRange(year, { kind: "month", month: m });
+    const won = deals.filter((o) => o.status === "WON" && inRange(o.closed, range.start, range.end));
+    const monthTargets = ids.map((id) => effectiveTarget(targets.get(id)!, m).amount).filter((t): t is number => t !== null);
     return { month: m, wonAmount: won.reduce((sum, o) => sum + o.amount, 0), wonCount: won.length, target: monthTargets.length ? monthTargets.reduce((a, b) => a + b, 0) : null };
   });
 
+  // Daftar Win / Lost di periode (terbaru dulu).
+  const closedDeals = closedInPeriod
+    .map((o) => ({
+      id: o.id,
+      number: o.number,
+      title: opportunityTitle(o.customer.name, o.name),
+      ownerName: nameOf.get(o.ownerId) ?? "—",
+      status: o.status as "WON" | "LOST",
+      closedDate: o.closed!,
+      amount: o.amount,
+      cogs: o.status === "WON" ? o.cogs : null,
+      grossProfit: o.status === "WON" ? o.amount - o.cogs : null,
+      lostReason: o.lostReason,
+    }))
+    .sort((a, b) => b.closedDate.localeCompare(a.closedDate) || b.amount - a.amount);
+
+  // Rekap COGS per vendor dari item opportunity Win di periode.
+  const vendors = new Map<string, { vendor: string; itemCount: number; revenue: number; cogs: number }>();
+  for (const o of closedInPeriod.filter((deal) => deal.status === "WON")) {
+    for (const item of o.items) {
+      const key = item.vendor?.trim().toLowerCase() || "";
+      const entry = vendors.get(key) ?? { vendor: item.vendor?.trim() || "Tanpa vendor", itemCount: 0, revenue: 0, cogs: 0 };
+      entry.itemCount += 1;
+      entry.revenue += item.quantity * Number(item.unitPrice);
+      entry.cogs += item.unitCost === null ? 0 : item.quantity * Number(item.unitCost);
+      vendors.set(key, entry);
+    }
+  }
+  const vendorCogs = [...vendors.values()].sort((a, b) => b.cogs - a.cogs || a.vendor.localeCompare(b.vendor, "id"));
+
   // Alasan Lost terbanyak di periode (evaluasi).
   const reasons = new Map<string, number>();
-  for (const o of closed) {
-    if (o.status === "LOST" && inRange(o.closed, start, end) && o.lostReason) reasons.set(o.lostReason, (reasons.get(o.lostReason) ?? 0) + 1);
+  for (const o of closedInPeriod) {
+    if (o.status === "LOST" && o.lostReason) reasons.set(o.lostReason, (reasons.get(o.lostReason) ?? 0) + 1);
   }
   const lostReasons = [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, "id"));
 
-  return { rows, total, monthly, lostReasons, seesAll: seeAll, focusUserId: focus ?? null };
+  return { rows, total, monthly, closedDeals, vendorCogs, lostReasons, seesAll: seeAll, people, selectedIds: picked.map((p) => p.id) };
 }
 
 /** Pipeline per stage (opportunity Pending yang terlihat): jumlah, nilai, dan forecast tertimbang. */

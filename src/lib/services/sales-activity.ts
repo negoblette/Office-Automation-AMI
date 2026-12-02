@@ -4,7 +4,7 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { jakartaDateTime } from "@/lib/attendance";
 import { toJakartaIsoDate } from "@/lib/format";
-import { isActivityOverdue } from "@/lib/sales";
+import { isActivityOverdue, opportunityTitle } from "@/lib/sales";
 import type { SalesActivityInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
@@ -163,7 +163,7 @@ export async function activityFormOptions(db: Db, viewer: Actor) {
     db.salesOpportunity.findMany({
       where: await visibleOpportunityWhere(db, viewer),
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
-      select: { id: true, number: true, name: true, status: true, customerId: true, contactId: true },
+      select: { id: true, number: true, name: true, status: true, customerId: true, contactId: true, customer: { select: { name: true } } },
     }),
     seesAllSales(db, viewer),
   ]);
@@ -173,7 +173,7 @@ export async function activityFormOptions(db: Db, viewer: Actor) {
     contacts: contacts.map((c) => ({ value: c.id, label: c.fullName, customerId: c.customerId })),
     opportunities: opportunities.map((o) => ({
       value: o.id,
-      label: `${o.name} (${o.number})${o.status === "PENDING" ? "" : o.status === "WON" ? " · Win" : " · Lost"}`,
+      label: `${opportunityTitle(o.customer.name, o.name)} (${o.number})${o.status === "PENDING" ? "" : o.status === "WON" ? " · Win" : " · Lost"}`,
       customerId: o.customerId,
       contactId: o.contactId,
     })),

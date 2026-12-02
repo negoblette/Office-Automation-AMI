@@ -1,9 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { saveActivity } from "@/lib/services/sales-activity";
 import { saveOpportunity, setOpportunityStatus } from "@/lib/services/sales-opportunity";
-import { effectiveTarget, listTargets, pipelineByStage, salesReport, saveTargets } from "@/lib/services/sales-report";
+import { effectiveTarget, listTargets, periodTarget, pipelineByStage, salesReport, saveTargets } from "@/lib/services/sales-report";
 import { opportunityStatusSchema, salesActivitySchema, salesOpportunitySchema, salesTargetSchema } from "@/lib/validators/sales";
 import { testDb } from "@/test/db";
+import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
 
 let u: Record<string, string>;
@@ -12,7 +13,7 @@ const actor = async (key: string) => testDb.user.findUniqueOrThrow({ where: { id
 const months = (values: Record<number, number> = {}) => Array.from({ length: 12 }, (_, i) => values[i + 1] ?? null);
 
 /** Opportunity milik `owner` senilai `amount`, lalu ditutup Win/Lost di `closedDate` (bila diisi). */
-async function opportunity(ownerKey: string, amount: number, close?: { status: "WON" | "LOST"; date: string }, stage = "PROSPECT") {
+async function opportunity(ownerKey: string, amount: number, close?: { status: "WON" | "LOST"; date: string }, stage = "PROSPECT", cost?: number, vendor = "") {
   const darwin = await actor("darwin");
   const saved = await saveOpportunity(
     testDb,
@@ -24,8 +25,7 @@ async function opportunity(ownerKey: string, amount: number, close?: { status: "
       ownerId: u[ownerKey],
       stage,
       expectedCloseDate: "2026-12-31",
-      items: [{ description: "Paket", quantity: 1, unitPrice: amount }],
-      terms: [],
+      items: [salesItem({ description: "Paket", unitPrice: amount, unitCost: cost ?? "", vendor })],
     }),
   );
   if (close) {
@@ -90,23 +90,34 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
       salesActivitySchema.parse({ type: "CALL", subject: "Follow up", date: "2026-03-11", time: "10:00", customerId, ownerId: u.sinta, status: "DONE", result: "Oke" }),
     );
 
-    const year = await salesReport(testDb, darwin, 2026, 0);
+    const year = await salesReport(testDb, darwin, 2026, { kind: "year" });
     const sinta = year.rows.find((r) => r.name === "Sinta Lestari")!;
     expect(sinta).toMatchObject({ target: 400, wonAmount: 200, wonCount: 2, lostCount: 1, winRate: 67, achievement: 50, pendingAmount: 100, weightedAmount: 60, activitiesDone: 1 });
     // Pencapaian tim hanya dari sales bertarget (Darwin tanpa target tidak ikut): 200 / 400.
     expect(year.total).toMatchObject({ target: 400, wonAmount: 500, wonCount: 3, lostCount: 1, winRate: 75, achievement: 50 });
 
-    const march = await salesReport(testDb, darwin, 2026, 3);
+    const march = await salesReport(testDb, darwin, 2026, { kind: "month", month: 3 });
     expect(march.rows.find((r) => r.name === "Sinta Lestari")).toMatchObject({ target: 200, targetDerived: false, wonAmount: 150, achievement: 75, winRate: 50 });
     expect(march.lostReasons).toEqual([{ reason: "Harga tidak masuk", count: 1 }]);
-    const july = await salesReport(testDb, darwin, 2026, 7);
+    const july = await salesReport(testDb, darwin, 2026, { kind: "month", month: 7 });
     expect(july.rows.find((r) => r.name === "Sinta Lestari")).toMatchObject({ target: 33, targetDerived: true, wonAmount: 50 });
 
-    // Grafik bulanan untuk satu sales.
-    const focused = await salesReport(testDb, darwin, 2026, 0, u.sinta);
+    // Kuartal 1: target Jan & Feb turunan (400 ÷ 12 = 33) + Maret 200.
+    const q1 = await salesReport(testDb, darwin, 2026, { kind: "quarter", quarter: 1 });
+    expect(q1.rows.find((r) => r.name === "Sinta Lestari")).toMatchObject({ target: 266, targetDerived: true, wonAmount: 150, lostCount: 1 });
+    expect(q1.closedDeals.map((d) => [d.status, d.amount, d.ownerName])).toEqual([
+      ["LOST", 999, "Sinta Lestari"],
+      ["WON", 150, "Sinta Lestari"],
+      ["WON", 300, "Darwin"],
+    ]);
+
+    // Satu sales dipilih → baris, total & grafik hanya sales itu.
+    const focused = await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.sinta]);
+    expect(focused.rows.map((r) => r.name)).toEqual(["Sinta Lestari"]);
+    expect(focused.selectedIds).toEqual([u.sinta]);
     expect(focused.monthly[2]).toEqual({ month: 3, wonAmount: 150, wonCount: 1, target: 200 });
     expect(focused.monthly[6]).toMatchObject({ month: 7, wonAmount: 50, target: 33 });
-    expect((await salesReport(testDb, darwin, 2026, 0)).monthly[2].wonAmount).toBe(450);
+    expect((await salesReport(testDb, darwin, 2026, { kind: "year" })).monthly[2].wonAmount).toBe(450);
   });
 
   it("staf hanya melihat barisnya sendiri; pipeline per stage dari opportunity Pending yang terlihat", async () => {
@@ -115,14 +126,34 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     await opportunity("darwin", 500, undefined, "NEGOTIATION");
     const sinta = await actor("sinta");
 
-    const report = await salesReport(testDb, sinta, 2026, 0, u.darwin);
-    expect(report.rows.map((r) => r.name)).toEqual(["Sinta Lestari"]);
+    const report = await salesReport(testDb, sinta, 2026, { kind: "year" }, [u.darwin]);
+    expect(report.rows.map((r) => r.name)).toEqual(["Sinta Lestari"]); // tidak boleh mengintip sales lain
     expect(report.seesAll).toBe(false);
-    expect(report.focusUserId).toBeNull(); // tidak boleh mengintip sales lain
+    expect(report.selectedIds).toEqual([]);
 
     const stages = await pipelineByStage(testDb, sinta);
     expect(stages.find((s) => s.stage === "PROPOSAL")).toEqual({ stage: "PROPOSAL", count: 2, amount: 140, weighted: 84 });
     expect(stages.find((s) => s.stage === "NEGOTIATION")?.count).toBe(0);
     expect((await pipelineByStage(testDb, await actor("darwin"))).find((s) => s.stage === "NEGOTIATION")).toMatchObject({ count: 1, amount: 500, weighted: 400 });
+  });
+
+  it("revenue, COGS & gross profit dari opportunity Win; rekap COGS per vendor; beberapa sales sekaligus", async () => {
+    const darwin = await actor("darwin");
+    await opportunity("sinta", 1_000, { status: "WON", date: "2026-05-10" }, "PROPOSAL", 600, "PT Distribusi");
+    await opportunity("sinta", 500, { status: "WON", date: "2026-06-01" }, "PROPOSAL", undefined, "pt distribusi");
+    await opportunity("darwin", 2_000, { status: "WON", date: "2026-05-20" }, "PROPOSAL", 1_500);
+    await opportunity("darwin", 800, { status: "LOST", date: "2026-05-21" }, "PROPOSAL", 100);
+
+    const q2 = await salesReport(testDb, darwin, 2026, { kind: "quarter", quarter: 2 }, [u.sinta, u.darwin]);
+    expect(q2.rows.find((r) => r.name === "Sinta Lestari")).toMatchObject({ wonAmount: 1_500, cogs: 600, grossProfit: 900, margin: 60 });
+    expect(q2.rows.find((r) => r.name === "Darwin")).toMatchObject({ wonAmount: 2_000, cogs: 1_500, grossProfit: 500, margin: 25 });
+    expect(q2.total).toMatchObject({ wonAmount: 3_500, cogs: 2_100, grossProfit: 1_400, margin: 40 });
+    // Lost tidak ikut COGS; vendor dikelompokkan tanpa membedakan huruf besar/kecil.
+    expect(q2.closedDeals.find((d) => d.status === "LOST")).toMatchObject({ cogs: null, grossProfit: null });
+    expect(q2.vendorCogs).toEqual([
+      { vendor: "Tanpa vendor", itemCount: 1, revenue: 2_000, cogs: 1_500 },
+      { vendor: "PT Distribusi", itemCount: 2, revenue: 1_500, cogs: 600 },
+    ]);
+    expect(periodTarget({ yearly: 1_200, months: months() }, { kind: "quarter", quarter: 2 })).toEqual({ amount: 300, derived: true });
   });
 });

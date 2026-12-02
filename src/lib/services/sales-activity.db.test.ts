@@ -14,6 +14,7 @@ import { saveContact } from "@/lib/services/sales-contact";
 import { saveOpportunity } from "@/lib/services/sales-opportunity";
 import { completeActivitySchema, salesActivitySchema, salesContactSchema, salesOpportunitySchema } from "@/lib/validators/sales";
 import { createTestEmployee, testDb } from "@/test/db";
+import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
 
 let u: Record<string, string>;
@@ -100,13 +101,13 @@ describe("Aktivitas Portal Sales (Tahap 4, 2026-12-01)", () => {
       testDb,
       sinta,
       null,
-      salesOpportunitySchema.parse({ name: "Server 2027", customerId, stage: "PROSPECT", expectedCloseDate: "2027-01-31", items: [{ description: "Server", quantity: 1, unitPrice: 1000 }], terms: [] }),
+      salesOpportunitySchema.parse({ name: "Server 2027", customerId, stage: "PROSPECT", expectedCloseDate: "2027-01-31", items: [salesItem({ description: "Server" })] }),
     );
     const darwinOpp = await saveOpportunity(
       testDb,
       darwin,
       null,
-      salesOpportunitySchema.parse({ name: "Milik Darwin", customerId, ownerId: darwin.id, stage: "PROSPECT", expectedCloseDate: "2027-01-31", items: [{ description: "Server", quantity: 1, unitPrice: 1000 }], terms: [] }),
+      salesOpportunitySchema.parse({ name: "Milik Darwin", customerId, ownerId: darwin.id, stage: "PROSPECT", expectedCloseDate: "2027-01-31", items: [salesItem({ description: "Server" })] }),
     );
 
     const linked = await saveActivity(testDb, sinta, null, input({ contactId: contact.id, opportunityId: opportunity.id }), NOW);
@@ -119,7 +120,7 @@ describe("Aktivitas Portal Sales (Tahap 4, 2026-12-01)", () => {
     expect((await listActivities(testDb, sinta, { opportunityId: opportunity.id })).map((a) => a.id)).toEqual([linked.id]);
 
     const options = await activityFormOptions(testDb, sinta);
-    expect(options.opportunities.map((o) => o.label)).toEqual([`Server 2027 (${opportunity.number})`]);
+    expect(options.opportunities.map((o) => o.label)).toEqual([`PT Contoh Pelanggan - Server 2027 (${opportunity.number})`]);
     expect(options.opportunities[0]).toMatchObject({ customerId, contactId: null });
   });
 

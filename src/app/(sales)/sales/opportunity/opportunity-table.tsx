@@ -15,13 +15,13 @@ const shortDate = (iso: string) => formatDate(`${iso}T00:00:00Z`, "short");
 
 function buildColumns(showOwner: boolean, showCustomer: boolean) {
   return col.columns([
-    col.accessor((row) => `${row.number} ${row.name}`, {
+    col.accessor((row) => `${row.number} ${row.title}`, {
       id: "opportunity",
       header: "Opportunity",
       sortFn: (a, b) => a.original.name.localeCompare(b.original.name, "id"),
       cell: ({ row }) => (
         <Link href={`/sales/opportunity/${row.original.id}`} className="block min-w-48 rounded-md hover:underline">
-          <span className="block font-semibold text-foreground">{row.original.name}</span>
+          <span className="block font-semibold text-foreground">{row.original.title}</span>
           <span className="font-mono text-xs text-muted-foreground">{row.original.number}</span>
         </Link>
       ),
@@ -53,7 +53,7 @@ function buildColumns(showOwner: boolean, showCustomer: boolean) {
           <ProgressBar
             value={row.original.probability}
             tone={row.original.status === "WON" ? "success" : row.original.status === "LOST" ? "danger" : "info"}
-            label={`Win rate ${row.original.name}`}
+            label={`Win rate ${row.original.title}`}
             className="h-1.5"
           />
         </div>

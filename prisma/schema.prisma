@@ -1550,32 +1550,73 @@ model SalesOpportunity {
   @@index([contactId])
 }
 
-/// Item opportunity: nominal diketik manual, total baris = quantity × unitPrice (dihitung otomatis).
+/// Jenis item opportunity (2026-12-02): Hardware (jenis hardware bebas), License (tahunan/lifetime), Warranty,
+/// Services (Local AMI / External AMI), Lainnya.
+enum SalesItemCategory {
+  HARDWARE
+  LICENSE
+  WARRANTY
+  SERVICE
+  OTHER
+}
+
+enum SalesLicenseTerm {
+  YEARLY
+  LIFETIME
+}
+
+/// Services dikerjakan tim AMI sendiri (Local) atau pihak luar (External).
+enum SalesServiceProvider {
+  LOCAL_AMI
+  EXTERNAL_AMI
+}
+
+/// Cara bayar item: FULL = sekali bayar (tanggal opsional), INSTALLMENT = cicil beberapa termin.
+enum SalesPaymentMode {
+  FULL
+  INSTALLMENT
+}
+
+/// Item opportunity: nilai = quantity × unitPrice (harga jual, diketik manual); COGS = quantity × unitCost (harga beli dari
+/// vendor, opsional). Vendor diketik bebas dan menjadi saran untuk isian berikutnya. Item opsional (2026-12-02).
 model SalesOpportunityItem {
-  id            String           @id @default(cuid())
-  opportunityId String
-  opportunity   SalesOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
-  sortOrder     Int
-  description   String
-  quantity      Int
-  unitPrice     BigInt
+  id              String                @id @default(cuid())
+  opportunityId   String
+  opportunity     SalesOpportunity      @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  sortOrder       Int
+  description     String
+  category        SalesItemCategory     @default(OTHER)
+  licenseTerm     SalesLicenseTerm?
+  serviceProvider SalesServiceProvider?
+  hardwareType    String?
+  vendor          String?
+  quantity        Int
+  unitPrice       BigInt
+  unitCost        BigInt?
+  paymentMode     SalesPaymentMode      @default(FULL)
+
+  terms SalesPaymentTerm[]
 
   @@index([opportunityId])
 }
 
-/// Termin pembayaran: per tahun (`quarter` null = setahun penuh) atau per kuartal (1–4) dengan nominal berbeda-beda.
-/// Total termin harus sama dengan nilai opportunity.
+/// Termin pembayaran per item (2026-12-02): tanggal bebas. Item "bayar penuh" punya satu termin (bila tanggalnya diisi),
+/// item cicil beberapa termin yang totalnya = nilai item. `itemId` null = termin lama (per tahun/kuartal) yang tidak bisa
+/// dipasangkan ke satu item saat migrasi.
 model SalesPaymentTerm {
-  id            String           @id @default(cuid())
+  id            String                @id @default(cuid())
   opportunityId String
-  opportunity   SalesOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  opportunity   SalesOpportunity      @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  itemId        String?
+  item          SalesOpportunityItem? @relation(fields: [itemId], references: [id], onDelete: Cascade)
   sortOrder     Int
-  year          Int
-  quarter       Int?
+  dueDate       DateTime              @db.Date
   amount        BigInt
   note          String?
 
   @@index([opportunityId])
+  @@index([itemId])
+  @@index([dueDate])
 }
 
 /// Riwayat stage/status opportunity: dicatat saat dibuat dan setiap stage atau status berubah.

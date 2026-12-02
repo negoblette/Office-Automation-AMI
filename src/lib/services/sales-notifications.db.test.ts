@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { dismissNotification, getNotifications } from "@/lib/services/notifications";
 import { cancelActivity, saveActivity } from "@/lib/services/sales-activity";
-import { currentQuarter } from "@/lib/services/sales-notifications";
 import { saveOpportunity, setOpportunityStatus } from "@/lib/services/sales-opportunity";
 import { opportunityStatusSchema, salesActivitySchema, salesOpportunitySchema } from "@/lib/validators/sales";
 import { testDb } from "@/test/db";
+import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
 
 let u: Record<string, string>;
@@ -59,34 +59,41 @@ describe("Notifikasi Portal Sales (2026-12-01)", () => {
     expect((await salesItems("sinta")).map((i) => i.title)).toEqual(["2 aktivitas sales terlambat"]);
   });
 
-  it("termin opportunity Win yang jatuh di kuartal / tahun berjalan: untuk pemilik, Kepala Divisi Sales & Admin", async () => {
-    expect([currentQuarter("2026-01-31"), currentQuarter("2026-04-01"), currentQuarter("2026-12-07")]).toEqual([1, 2, 4]);
+  it("termin per item opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi: untuk pemilik, Kepala Divisi Sales & Admin", async () => {
     const darwin = await actor("darwin");
-    const create = (name: string, terms: unknown[]) =>
+    const create = (name: string, items: unknown[]) =>
       saveOpportunity(
         testDb,
         darwin,
         null,
-        salesOpportunitySchema.parse({ name, customerId, ownerId: u.sinta, stage: "NEGOTIATION", expectedCloseDate: "2026-11-30", items: [{ description: "Paket", quantity: 1, unitPrice: 400 }], terms }),
+        salesOpportunitySchema.parse({ name, customerId, ownerId: u.sinta, stage: "NEGOTIATION", expectedCloseDate: "2026-11-30", items }),
       );
-    const won = await create("Kontrak Multi Year", [
-      { year: 2026, period: "Q3", amount: 100 },
-      { year: 2026, period: "Q4", amount: 100, note: "Setelah instalasi" },
-      { year: 2027, period: "FULL", amount: 200 },
+    const won = await create("Kontrak Support", [
+      salesItem({
+        description: "Support tahunan",
+        unitPrice: 400,
+        paymentMode: "INSTALLMENT",
+        installments: [
+          { dueDate: "2026-12-01", amount: 100 }, // sudah lewat
+          { dueDate: "2026-12-07", amount: 100, note: "DP" }, // hari ini
+          { dueDate: "2026-12-21", amount: 100 }, // 14 hari lagi
+          { dueDate: "2026-12-22", amount: 100 }, // belum
+        ],
+      }),
+      salesItem({ description: "Server", unitPrice: 900, fullDueDate: "2026-12-10" }),
     ]);
     await setOpportunityStatus(testDb, darwin, won.id, opportunityStatusSchema.parse({ status: "WON", closedDate: "2026-11-30" }));
-    await create("Masih Pending", [{ year: 2026, period: "Q4", amount: 400 }]); // belum Win → tidak diingatkan
+    await create("Masih Pending", [salesItem({ unitPrice: 400, fullDueDate: "2026-12-08" })]); // belum Win → tidak diingatkan
 
     const items = await salesItems("sinta");
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ kind: "payment", tone: "warning", href: `/sales/opportunity/${won.id}`, title: `Termin ${won.number} jatuh kuartal ini` });
-    expect(items[0].detail).toBe("PT Contoh Pelanggan · 2026 · Q4 (Okt–Des) · Rp 100 · Setelah instalasi");
-    expect((await salesItems("darwin")).map((i) => i.kind)).toEqual(["payment"]);
-    expect((await salesItems("ika")).map((i) => i.kind)).toEqual(["payment"]);
+    expect(items.map((i) => [i.title, i.tone])).toEqual([
+      [`Termin ${won.number} jatuh tempo hari ini`, "danger"],
+      [`Termin ${won.number} jatuh tempo 10 Des 2026`, "warning"],
+      [`Termin ${won.number} jatuh tempo 21 Des 2026`, "warning"],
+    ]);
+    expect(items[0]).toMatchObject({ kind: "payment", href: `/sales/opportunity/${won.id}`, detail: "PT Contoh Pelanggan - Kontrak Support · Support tahunan · Rp 100 · DP" });
+    expect(await salesItems("darwin")).toHaveLength(3);
+    expect(await salesItems("ika")).toHaveLength(3);
     expect(await salesItems("andi")).toEqual([]);
-
-    // Tahun berikutnya: termin setahun penuh 2027 muncul sepanjang 2027.
-    const next = await salesItems("sinta", new Date("2027-05-02T09:00:00+07:00"), "2027-05-02");
-    expect(next.map((i) => i.title)).toEqual([`Termin ${won.number} jatuh tahun ini`]);
   });
 });

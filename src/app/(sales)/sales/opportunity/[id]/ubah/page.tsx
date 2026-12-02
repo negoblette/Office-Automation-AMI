@@ -27,7 +27,7 @@ export default async function EditOpportunityPage({ params }: { params: Promise<
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Ubah ${opportunity.number}`}
-        description={opportunity.name}
+        description={opportunity.title}
         breadcrumbs={[
           { label: "Portal Sales", href: "/sales" },
           { label: "Opportunity", href: "/sales/opportunity" },
@@ -41,6 +41,11 @@ export default async function EditOpportunityPage({ params }: { params: Promise<
         draftKey={`opportunity:${opportunity.id}:${user.id}`}
         defaultValues={opportunityDefaults(opportunity)}
         stageLocked={opportunity.status !== "PENDING"}
+        legacyTermsNote={
+          opportunity.legacyTerms.length
+            ? `Opportunity ini punya ${opportunity.legacyTerms.length} termin lama (per tahun/kuartal) yang tidak terhubung ke item. Saat disimpan, termin lama diganti termin per item di bawah — atur ulang cara bayar tiap item.`
+            : undefined
+        }
       />
     </div>
   );

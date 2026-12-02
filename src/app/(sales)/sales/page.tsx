@@ -47,8 +47,8 @@ export default async function SalesDashboardPage() {
     listActivities(prisma, user),
     activityFormOptions(prisma, user),
     pipelineByStage(prisma, user),
-    salesReport(prisma, user, year, month),
-    salesReport(prisma, user, year, 0),
+    salesReport(prisma, user, year, { kind: "month", month }),
+    salesReport(prisma, user, year, { kind: "year" }),
   ]);
   // Kartu target: Win dibandingkan dengan target (tim: hanya Win sales yang punya target).
   const targetScope = (report: typeof monthReport) =>
@@ -136,9 +136,9 @@ export default async function SalesDashboardPage() {
                 <li key={row.id}>
                   <Link href={`/sales/opportunity/${row.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5 hover:bg-panel">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{row.name}</span>
+                      <span className="block truncate font-semibold">{row.title}</span>
                       <span className="text-sm text-muted-foreground">
-                        {row.customer.name} · {SALES_STAGE_LABEL[row.stage]} {row.probability}%
+                        {SALES_STAGE_LABEL[row.stage]} {row.probability}%
                       </span>
                     </span>
                     <span className="text-right">

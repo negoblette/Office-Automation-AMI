@@ -1,8 +1,8 @@
 // Validasi Portal Sales (2026-12-01).
 import { z } from "zod";
-import { SalesActivityType, SalesStage } from "@/generated/prisma/enums";
+import { SalesActivityType, SalesItemCategory, SalesLicenseTerm, SalesPaymentMode, SalesServiceProvider, SalesStage } from "@/generated/prisma/enums";
 import { formatRupiah } from "@/lib/format";
-import { opportunityTotal, TERM_PERIODS } from "@/lib/sales";
+import { opportunityTotal } from "@/lib/sales";
 import { amountSchema, emailSchema, isoDateSchema, optionalField, personNameSchema, textSchema } from "./common";
 import { timeSchema } from "./attendance";
 
@@ -41,22 +41,59 @@ function intSchema(label: string, min: number, max: number) {
   });
 }
 
-const opportunityItemSchema = z.object({
-  description: textSchema("Item", { min: 2, max: 200 }),
-  quantity: intSchema("Qty", 1, 1_000_000),
-  unitPrice: amountSchema,
-});
-
-const paymentTermSchema = z.object({
-  year: intSchema("Tahun", 2000, 2100),
-  period: z.enum(TERM_PERIODS, { error: "Periode wajib dipilih" }),
+const installmentSchema = z.object({
+  dueDate: isoDateSchema,
   amount: amountSchema,
   note: optionalField(textSchema("Keterangan", { max: 200 })),
 });
 
+/**
+ * Item opportunity (2026-12-02): jenis + rinciannya (License tahunan/lifetime wajib, Services Local/External wajib, jenis
+ * hardware opsional), vendor, harga jual & harga beli (COGS) per unit, dan cara bayar — penuh (tanggal opsional) atau cicil
+ * (≥ 1 termin bertanggal, total = nilai item). Rincian yang tidak sesuai jenis/cara bayar dikosongkan.
+ */
+const opportunityItemSchema = z
+  .object({
+    description: textSchema("Item", { min: 2, max: 200 }),
+    category: z.enum(SalesItemCategory, { error: "Jenis wajib dipilih" }),
+    licenseTerm: optionalField(z.enum(SalesLicenseTerm, { error: "Pilih Yearly atau Lifetime" })),
+    serviceProvider: optionalField(z.enum(SalesServiceProvider, { error: "Pilih Local AMI atau External AMI" })),
+    hardwareType: optionalField(textSchema("Jenis hardware", { max: 80 })),
+    vendor: optionalField(textSchema("Distributor / vendor", { max: 120 })),
+    quantity: intSchema("Qty", 1, 1_000_000),
+    unitPrice: amountSchema,
+    unitCost: optionalField(amountSchema),
+    paymentMode: z.enum(SalesPaymentMode, { error: "Cara bayar wajib dipilih" }),
+    fullDueDate: optionalField(isoDateSchema),
+    installments: z.array(installmentSchema).max(36, { error: "Maksimal 36 termin per item" }),
+  })
+  .superRefine((item, ctx) => {
+    if (item.category === "LICENSE" && !item.licenseTerm) ctx.addIssue({ code: "custom", path: ["licenseTerm"], message: "Pilih Yearly atau Lifetime" });
+    if (item.category === "SERVICE" && !item.serviceProvider) ctx.addIssue({ code: "custom", path: ["serviceProvider"], message: "Pilih Local AMI atau External AMI" });
+    if (item.paymentMode === "INSTALLMENT") {
+      if (item.installments.length === 0) {
+        ctx.addIssue({ code: "custom", path: ["installments"], message: "Tambahkan termin cicilan" });
+        return;
+      }
+      const total = item.quantity * item.unitPrice;
+      const sum = item.installments.reduce((acc, term) => acc + term.amount, 0);
+      if (sum !== total) ctx.addIssue({ code: "custom", path: ["installments"], message: `Total cicilan ${formatRupiah(sum)} harus sama dengan nilai item ${formatRupiah(total)}` });
+    }
+  })
+  .transform((item) => ({
+    ...item,
+    licenseTerm: item.category === "LICENSE" ? item.licenseTerm : null,
+    serviceProvider: item.category === "SERVICE" ? item.serviceProvider : null,
+    hardwareType: item.category === "HARDWARE" ? item.hardwareType : null,
+    fullDueDate: item.paymentMode === "FULL" ? item.fullDueDate : null,
+    installments: item.paymentMode === "INSTALLMENT" ? [...item.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)) : [],
+  }));
+export type SalesOpportunityItemInput = z.infer<typeof opportunityItemSchema>;
+
 /** Batas total supaya hitungan tetap aman di JavaScript (Number) — Rp 9 kuadriliun. */
 const MAX_OPPORTUNITY_AMOUNT = Number.MAX_SAFE_INTEGER;
 
+/** Opportunity: item opsional (2026-12-02) — tanpa item nilainya Rp 0. Termin diatur per item. */
 export const salesOpportunitySchema = z
   .object({
     name: textSchema("Nama opportunity", { min: 3, max: 150 }),
@@ -66,39 +103,10 @@ export const salesOpportunitySchema = z
     stage: z.enum(SalesStage, { error: "Stage wajib dipilih" }),
     expectedCloseDate: isoDateSchema,
     notes: optionalField(textSchema("Catatan", { max: 2000 })),
-    items: z.array(opportunityItemSchema).min(1, { error: "Minimal satu item" }).max(50, { error: "Maksimal 50 item" }),
-    /** Opsional; bila diisi totalnya harus sama dengan nilai opportunity. */
-    terms: z.array(paymentTermSchema).max(40, { error: "Maksimal 40 termin" }),
+    items: z.array(opportunityItemSchema).max(50, { error: "Maksimal 50 item" }),
   })
   .superRefine((data, ctx) => {
-    const total = opportunityTotal(data.items);
-    if (total > MAX_OPPORTUNITY_AMOUNT) ctx.addIssue({ code: "custom", path: ["items"], message: "Nilai opportunity terlalu besar" });
-
-    const seen = new Map<string, number>();
-    const yearsWithFull = new Set<number>();
-    const yearsWithQuarter = new Set<number>();
-    data.terms.forEach((term, index) => {
-      const key = `${term.year}-${term.period}`;
-      if (seen.has(key)) ctx.addIssue({ code: "custom", path: ["terms", index, "period"], message: "Periode ini sudah ada di baris lain" });
-      seen.set(key, index);
-      (term.period === "FULL" ? yearsWithFull : yearsWithQuarter).add(term.year);
-    });
-    data.terms.forEach((term, index) => {
-      if (yearsWithFull.has(term.year) && yearsWithQuarter.has(term.year) && term.period === "FULL") {
-        ctx.addIssue({ code: "custom", path: ["terms", index, "period"], message: `Tahun ${term.year} sudah dibagi per kuartal — pilih kuartal, bukan setahun penuh` });
-      }
-    });
-
-    if (data.terms.length > 0) {
-      const termTotal = data.terms.reduce((sum, term) => sum + term.amount, 0);
-      if (termTotal !== total) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["terms"],
-          message: `Total termin ${formatRupiah(termTotal)} harus sama dengan nilai opportunity ${formatRupiah(total)}`,
-        });
-      }
-    }
+    if (opportunityTotal(data.items) > MAX_OPPORTUNITY_AMOUNT) ctx.addIssue({ code: "custom", path: ["items"], message: "Nilai opportunity terlalu besar" });
   });
 export type SalesOpportunityInput = z.infer<typeof salesOpportunitySchema>;
 

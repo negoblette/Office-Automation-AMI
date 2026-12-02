@@ -309,9 +309,15 @@ perusahaan customer (master `Customer` yang ada, tidak dibuat otomatis), pemilik
 `listSalesOwners`; staf Sales hanya miliknya (contact baru otomatis miliknya). Contact ganda (nama/email sama di customer
 yang sama) ditolak dengan menyebut pemiliknya. Hapus = soft delete.
 **Portal Sales — Opportunity (Tahap 3, 2026-12-01):** `SalesOpportunity` (`services/sales-opportunity.ts`,
-`/sales/opportunity`), nomor `OPP/YYYY/MM/NNNN`. Nilai = Σ qty × harga item (dihitung ulang di server, disimpan di `amount`).
-Termin opsional per tahun (`quarter` null) atau per kuartal 1–4, nominal bebas, totalnya wajib = nilai; satu tahun tidak boleh
-campur setahun penuh + kuartal. Stage `SalesStage` dengan win rate tetap di `src/lib/sales.ts` (Prospek 10 → Negosiasi 80);
+`/sales/opportunity`), nomor `OPP/YYYY/MM/NNNN`, nama tampil "<Customer> - <Nama opti>" (`opportunityTitle`; sementara nama
+lengkap customer, nanti bisa kode singkat — yang disimpan hanya nama opti). **Revisi 2026-12-02:** item opsional (tanpa item =
+Rp 0); tiap item punya jenis `SalesItemCategory` (Hardware + jenis hardware bebas / License Yearly-Lifetime wajib / Warranty /
+Services Local-External AMI wajib / Lainnya), vendor (teks bebas, jadi saran `itemSuggestions`), harga jual & harga beli
+(`unitCost`, COGS = qty × harga beli), dan cara bayar `SalesPaymentMode`: penuh (tanggal opsional → satu termin) atau cicil
+(termin bertanggal bebas, total = nilai item). `SalesPaymentTerm` per item (`itemId`, `dueDate`); termin lama per tahun/kuartal
+dikonversi migrasi `20261202090000` (opp satu item → dipasang ke item; lainnya `itemId` null = "termin lama", diganti saat
+disimpan). Bagian Termin Pembayaran = `paymentSchedule` (gabungan semua item, urut tanggal). Nilai & COGS dihitung ulang di
+server (`amount` disimpan). Stage `SalesStage` dengan win rate tetap di `src/lib/sales.ts` (Prospek 10 → Negosiasi 80);
 status Pending/Win(100%)/Lost(0%, alasan wajib), tanggal closing ≤ hari ini. Stage hanya berubah selama Pending (Win/Lost →
 Buka lagi dulu). Setiap pembuatan, pindah stage, dan ganti status dicatat di `SalesOpportunityHistory`. Hak lihat sama dengan
 Contact; contact opportunity harus dari customer yang sama & terlihat oleh sales-nya. Satu pemilik per opportunity; laporan
@@ -325,13 +331,16 @@ Selesai tidak boleh di masa depan. Tampil juga di detail contact & opportunity d
 bulanan), diatur Kepala Divisi Sales & Admin di `/sales/target`. Target efektif (`effectiveTarget`): tahunan, atau Σ bulanan
 bila tahunan kosong; bulan kosong = tahunan ÷ 12 (turunan). `/sales/laporan` (`services/sales-report.ts`): per sales per
 bulan/tahun — Win (nilai opportunity Win menurut tanggal closing), pencapaian target, Win/Lost & keberhasilan = Win ÷ (Win +
-Lost), opp baru, aktivitas selesai, pipeline saat ini; total tim (pencapaian tim hanya dari sales bertarget); grafik Win vs
+Lost), opp baru, aktivitas selesai, pipeline saat ini; total tim (pencapaian tim hanya dari sales bertarget). Revisi 2026-12-02:
+periode bulan/kuartal/tahun (`ReportPeriod`, target kuartal = Σ target efektif 3 bulan), pilih beberapa sales (`?sales=a,b`),
+kartu Pencapaian (bukan Keberhasilan), revenue/COGS/gross profit + margin dari opportunity Win, daftar Win/Lost, COGS per vendor;
+grafik Win vs
 target per bulan (`sales-charts.tsx`, ikuti skill dataviz) dan alasan Lost terbanyak. Dashboard Sales: kartu target bulan &
 tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
 **Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
 aktivitas Rencana milik user yang terlambat (`salesoverdue`) & hari ini (`salestoday:<tanggal>`), aturan hapus seperti antrian
-approval (`seen`); termin opportunity Win yang jatuh di kuartal berjalan / termin setahun penuh tahun berjalan
-(`salesterm:<id>:<periode>`) untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).
+approval (`seen`); termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)
+untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128
 karakter (`lib/password-policy.ts`); akun baru & hasil reset Admin wajib ganti password (`/ganti-password`). Sesi: idle

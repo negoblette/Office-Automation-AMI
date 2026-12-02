@@ -1,6 +1,15 @@
 // Konstanta Portal Sales (2026-12-01) yang dipakai server & browser: stage pipeline, probabilitas (win rate), status,
 // periode termin, dan hitungan nilai opportunity.
-import type { SalesActivityStatus, SalesActivityType, SalesOpportunityStatus, SalesStage } from "@/generated/prisma/enums";
+import type {
+  SalesActivityStatus,
+  SalesActivityType,
+  SalesItemCategory,
+  SalesLicenseTerm,
+  SalesOpportunityStatus,
+  SalesPaymentMode,
+  SalesServiceProvider,
+  SalesStage,
+} from "@/generated/prisma/enums";
 
 /** Urutan stage pipeline; probabilitas naik setiap stage maju (keputusan user 2026-12-01). */
 export const SALES_STAGES = ["PROSPECT", "QUALIFICATION", "PRESENTATION", "PROPOSAL", "NEGOTIATION"] as const satisfies readonly SalesStage[];
@@ -62,29 +71,90 @@ export function opportunityTotal(items: readonly { quantity: unknown; unitPrice:
   }, 0);
 }
 
-/** Periode termin: setahun penuh atau kuartal. Disimpan sebagai `quarter` null / 1–4. */
-export const TERM_PERIODS = ["FULL", "Q1", "Q2", "Q3", "Q4"] as const;
-export type TermPeriod = (typeof TERM_PERIODS)[number];
+/** COGS opportunity = Σ quantity × harga beli (item tanpa harga beli dihitung 0). */
+export function opportunityCogs(items: readonly { quantity: unknown; unitCost: unknown }[]): number {
+  return opportunityTotal(items.map((item) => ({ quantity: item.quantity, unitPrice: item.unitCost })));
+}
 
-export const TERM_PERIOD_LABEL: Record<TermPeriod, string> = {
-  FULL: "Setahun penuh",
-  Q1: "Q1 (Jan–Mar)",
-  Q2: "Q2 (Apr–Jun)",
-  Q3: "Q3 (Jul–Sep)",
-  Q4: "Q4 (Okt–Des)",
+/**
+ * Nama tampilan opportunity: "<Customer> - <Nama opti>" (2026-12-02). Sementara memakai nama lengkap customer; nanti bisa
+ * diganti kode singkat (mis. BDI) tanpa mengubah data karena yang disimpan hanya nama opti.
+ */
+export function opportunityTitle(customerName: string, name: string): string {
+  return `${customerName} - ${name}`;
+}
+
+// ---------------------------------------------------------------------
+// Item: jenis, license, services, cara bayar (2026-12-02)
+// ---------------------------------------------------------------------
+
+export const SALES_ITEM_CATEGORY_LABEL: Record<SalesItemCategory, string> = {
+  HARDWARE: "Hardware",
+  LICENSE: "License",
+  WARRANTY: "Warranty",
+  SERVICE: "Services",
+  OTHER: "Lainnya",
 };
 
-export function periodToQuarter(period: TermPeriod): number | null {
-  return period === "FULL" ? null : Number(period.slice(1));
+export const SALES_LICENSE_TERM_LABEL: Record<SalesLicenseTerm, string> = { YEARLY: "Yearly", LIFETIME: "Lifetime" };
+
+export const SALES_SERVICE_PROVIDER_LABEL: Record<SalesServiceProvider, string> = { LOCAL_AMI: "Local AMI", EXTERNAL_AMI: "External AMI" };
+
+export const SALES_PAYMENT_MODE_LABEL: Record<SalesPaymentMode, string> = { FULL: "Bayar penuh", INSTALLMENT: "Cicil" };
+
+/** Saran jenis hardware (isian tetap bebas). */
+export const HARDWARE_TYPE_SUGGESTIONS = ["Server", "Storage", "Network / Switch", "Firewall", "PC / Laptop", "Printer", "UPS", "Rack", "Aksesoris"] as const;
+
+/** Keterangan jenis item, mis. "License · Yearly", "Services · External AMI", "Hardware · Server". */
+export function itemCategoryLabel(item: {
+  category: SalesItemCategory;
+  licenseTerm?: SalesLicenseTerm | null;
+  serviceProvider?: SalesServiceProvider | null;
+  hardwareType?: string | null;
+}): string {
+  const detail =
+    item.category === "LICENSE" && item.licenseTerm
+      ? SALES_LICENSE_TERM_LABEL[item.licenseTerm]
+      : item.category === "SERVICE" && item.serviceProvider
+        ? SALES_SERVICE_PROVIDER_LABEL[item.serviceProvider]
+        : item.category === "HARDWARE"
+          ? item.hardwareType
+          : null;
+  return detail ? `${SALES_ITEM_CATEGORY_LABEL[item.category]} · ${detail}` : SALES_ITEM_CATEGORY_LABEL[item.category];
 }
 
-export function quarterToPeriod(quarter: number | null): TermPeriod {
-  return quarter === null ? "FULL" : (`Q${quarter}` as TermPeriod);
-}
+export type ScheduleEntry = { dueDate: string; itemLabel: string; amount: number; note: string | null; mode: SalesPaymentMode };
 
-/** "2027 · Q2 (Apr–Jun)" / "2027 · Setahun penuh". */
-export function termLabel(year: number, quarter: number | null): string {
-  return `${year} · ${TERM_PERIOD_LABEL[quarterToPeriod(quarter)]}`;
+/**
+ * Jadwal pembayaran gabungan dari termin semua item, urut tanggal (dipakai form & detail). `unscheduled` = nilai item
+ * bayar penuh yang tanggalnya belum diisi.
+ */
+export function paymentSchedule(
+  items: readonly {
+    description: string;
+    quantity: unknown;
+    unitPrice: unknown;
+    paymentMode: SalesPaymentMode;
+    fullDueDate?: string | null;
+    installments?: readonly { dueDate: string; amount: unknown; note?: string | null }[];
+  }[],
+): { entries: ScheduleEntry[]; unscheduled: number } {
+  const entries: ScheduleEntry[] = [];
+  let unscheduled = 0;
+  items.forEach((item, index) => {
+    const itemLabel = item.description?.trim() || `Item ${index + 1}`;
+    const total = opportunityTotal([item]);
+    if (item.paymentMode === "FULL") {
+      if (item.fullDueDate) entries.push({ dueDate: item.fullDueDate, itemLabel, amount: total, note: null, mode: "FULL" });
+      else unscheduled += total;
+      return;
+    }
+    for (const term of item.installments ?? []) {
+      if (term.dueDate) entries.push({ dueDate: term.dueDate, itemLabel, amount: Number(term.amount) || 0, note: term.note ?? null, mode: "INSTALLMENT" });
+    }
+  });
+  entries.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.itemLabel.localeCompare(b.itemLabel, "id"));
+  return { entries, unscheduled };
 }
 
 // ---------------------------------------------------------------------

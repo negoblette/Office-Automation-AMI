@@ -1,13 +1,29 @@
 // Nilai awal form opportunity (dipakai halaman server & form client).
 import type { z } from "zod";
-import { quarterToPeriod } from "@/lib/sales";
 import type { OpportunityDetail } from "@/lib/services/sales-opportunity";
 import type { salesOpportunitySchema } from "@/lib/validators/sales";
 
 type Input = z.input<typeof salesOpportunitySchema>;
+type ItemInput = Input["items"][number];
 
-export const emptyItem = () => ({ description: "", quantity: "1", unitPrice: null as unknown as number });
+export const emptyInstallment = () => ({ dueDate: "", amount: null as unknown as number, note: "" });
 
+export const emptyItem = (): ItemInput => ({
+  description: "",
+  category: "HARDWARE",
+  licenseTerm: "",
+  serviceProvider: "",
+  hardwareType: "",
+  vendor: "",
+  quantity: "1",
+  unitPrice: null as unknown as number,
+  unitCost: null,
+  paymentMode: "FULL",
+  fullDueDate: "",
+  installments: [],
+});
+
+/** Opportunity baru: item opsional (2026-12-02), jadi mulai tanpa item. */
 export function newOpportunityDefaults(options: { customerId?: string; contactId?: string; ownerId?: string }): Input {
   return {
     name: "",
@@ -17,8 +33,7 @@ export function newOpportunityDefaults(options: { customerId?: string; contactId
     stage: "PROSPECT",
     expectedCloseDate: "",
     notes: "",
-    items: [emptyItem()],
-    terms: [],
+    items: [],
   };
 }
 
@@ -31,7 +46,19 @@ export function opportunityDefaults(opportunity: OpportunityDetail): Input {
     stage: opportunity.stage,
     expectedCloseDate: opportunity.expectedCloseDate,
     notes: opportunity.notes ?? "",
-    items: opportunity.items.map((item) => ({ description: item.description, quantity: String(item.quantity), unitPrice: item.unitPrice })),
-    terms: opportunity.terms.map((term) => ({ year: String(term.year), period: quarterToPeriod(term.quarter), amount: term.amount, note: term.note ?? "" })),
+    items: opportunity.items.map((item) => ({
+      description: item.description,
+      category: item.category,
+      licenseTerm: item.licenseTerm ?? "",
+      serviceProvider: item.serviceProvider ?? "",
+      hardwareType: item.hardwareType ?? "",
+      vendor: item.vendor ?? "",
+      quantity: String(item.quantity),
+      unitPrice: item.unitPrice,
+      unitCost: item.unitCost,
+      paymentMode: item.paymentMode,
+      fullDueDate: item.paymentMode === "FULL" ? (item.terms[0]?.dueDate ?? "") : "",
+      installments: item.paymentMode === "INSTALLMENT" ? item.terms.map((term) => ({ dueDate: term.dueDate, amount: term.amount, note: term.note ?? "" })) : [],
+    })),
   };
 }

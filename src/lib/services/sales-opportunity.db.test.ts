@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { opportunityTotal, weightedAmount, winProbability } from "@/lib/sales";
+import { itemCategoryLabel, opportunityTotal, paymentSchedule, weightedAmount, winProbability } from "@/lib/sales";
 import { ServiceError } from "@/lib/services/errors";
 import { saveContact } from "@/lib/services/sales-contact";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/lib/services/sales-opportunity";
 import { opportunityStatusSchema, salesContactSchema, salesOpportunitySchema } from "@/lib/validators/sales";
 import { createTestEmployee, testDb } from "@/test/db";
+import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
 
 let u: Record<string, string>;
@@ -32,10 +33,9 @@ const input = (values: Record<string, unknown> = {}) =>
     expectedCloseDate: "2027-03-31",
     notes: "",
     items: [
-      { description: "Server rack 2U", quantity: "2", unitPrice: 50_000_000 },
-      { description: "Lisensi tahunan", quantity: 10, unitPrice: "1.500.000" },
+      salesItem({ description: "Server rack 2U", category: "HARDWARE", hardwareType: "Server", vendor: "PT Distribusi", quantity: "2", unitPrice: 50_000_000, unitCost: 40_000_000 }),
+      salesItem({ description: "Lisensi tahunan", category: "LICENSE", licenseTerm: "YEARLY", quantity: 10, unitPrice: "1.500.000" }),
     ],
-    terms: [],
     ...values,
   });
 
@@ -72,62 +72,85 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     expect(opportunityTotal([{ quantity: "3", unitPrice: 1000 }, { quantity: "", unitPrice: 5 }])).toBe(3000);
   });
 
-  it("termin per tahun / kuartal: total harus sama dengan nilai, periode tidak boleh ganda atau dicampur", () => {
-    const base = { name: "Multi year", customerId: "c", stage: "PROSPECT", expectedCloseDate: "2027-01-31", items: [{ description: "Kontrak", quantity: 1, unitPrice: 300 }] };
-    // Multi year per tahun.
-    expect(salesOpportunitySchema.safeParse({ ...base, terms: [{ year: 2027, period: "FULL", amount: 100 }, { year: 2028, period: "FULL", amount: 200 }] }).success).toBe(true);
-    // Bertahap per kuartal, nominal berbeda.
-    expect(
-      salesOpportunitySchema.safeParse({
-        ...base,
-        terms: [
-          { year: 2027, period: "Q1", amount: 50 },
-          { year: 2027, period: "Q2", amount: 100 },
-          { year: 2027, period: "Q4", amount: 150 },
-        ],
-      }).success,
-    ).toBe(true);
+  it("item: jenis & rinciannya, vendor, harga beli (COGS); item opsional; nama tampil \"Customer - Nama\"", async () => {
+    const sinta = await actor("sinta");
+    const saved = await saveOpportunity(testDb, sinta, null, input());
+    const detail = (await getOpportunity(testDb, sinta, saved.id))!;
+    expect(detail.title).toBe("PT Contoh Pelanggan - Pengadaan Server 2027");
+    expect(detail.items.map((i) => [itemCategoryLabel(i), i.vendor, i.cogs])).toEqual([
+      ["Hardware · Server", "PT Distribusi", 80_000_000],
+      ["License · Yearly", null, null],
+    ]);
+    expect(detail.cogs).toBe(80_000_000);
 
-    const mismatch = salesOpportunitySchema.safeParse({ ...base, terms: [{ year: 2027, period: "FULL", amount: 100 }] });
-    expect(mismatch.success).toBe(false);
-    expect(mismatch.error!.issues[0].message).toContain("harus sama dengan nilai opportunity");
+    // License wajib Yearly/Lifetime, Services wajib Local/External; rincian jenis lain dikosongkan.
+    const item = (values: Record<string, unknown>) => salesOpportunitySchema.safeParse({ ...input(), items: [salesItem(values)] });
+    expect(item({ category: "LICENSE" }).success).toBe(false);
+    expect(item({ category: "SERVICE" }).success).toBe(false);
+    const service = item({ category: "SERVICE", serviceProvider: "EXTERNAL_AMI", licenseTerm: "LIFETIME", hardwareType: "Server" });
+    expect(service.data?.items[0]).toMatchObject({ serviceProvider: "EXTERNAL_AMI", licenseTerm: null, hardwareType: null });
+    expect(item({ quantity: "0" }).success).toBe(false);
 
-    const duplicate = salesOpportunitySchema.safeParse({ ...base, terms: [{ year: 2027, period: "Q1", amount: 150 }, { year: 2027, period: "Q1", amount: 150 }] });
-    expect(duplicate.error!.issues.some((i) => i.message === "Periode ini sudah ada di baris lain")).toBe(true);
+    // Tanpa item boleh → nilai Rp 0.
+    const empty = await saveOpportunity(testDb, sinta, null, input({ name: "Masih penjajakan", items: [] }));
+    expect(Number(empty.amount)).toBe(0);
 
-    const mixed = salesOpportunitySchema.safeParse({ ...base, terms: [{ year: 2027, period: "FULL", amount: 150 }, { year: 2027, period: "Q2", amount: 150 }] });
-    expect(mixed.error!.issues.some((i) => i.message.includes("sudah dibagi per kuartal"))).toBe(true);
-
-    expect(salesOpportunitySchema.safeParse({ ...base, items: [] }).success).toBe(false);
-    expect(salesOpportunitySchema.safeParse({ ...base, items: [{ description: "X barang", quantity: "0", unitPrice: 5 }], terms: [] }).success).toBe(false);
+    const options = await opportunityFormOptions(testDb, sinta);
+    expect(options.vendors).toEqual(["PT Distribusi"]);
+    expect(options.hardwareTypes).toContain("Server");
   });
 
-  it("termin tersimpan urut per tahun lalu kuartal; ubah mengganti item & termin", async () => {
+  it("termin per item: bayar penuh (tanggal opsional) atau cicil dengan tanggal bebas, total cicilan = nilai item", async () => {
     const sinta = await actor("sinta");
+    const cicil = (installments: unknown[]) =>
+      salesItem({ description: "Kontrak support", quantity: 1, unitPrice: 300, paymentMode: "INSTALLMENT", installments });
+    const parse = (items: unknown[]) => salesOpportunitySchema.safeParse({ ...input(), items });
+
+    expect(parse([cicil([{ dueDate: "2027-01-15", amount: 100 }, { dueDate: "2027-06-20", amount: 200 }])]).success).toBe(true);
+    const mismatch = parse([cicil([{ dueDate: "2027-01-15", amount: 100 }])]);
+    expect(mismatch.error!.issues[0].message).toContain("harus sama dengan nilai item");
+    expect(parse([cicil([])]).error!.issues[0].message).toBe("Tambahkan termin cicilan");
+
     const saved = await saveOpportunity(
       testDb,
       sinta,
       null,
       input({
-        terms: [
-          { year: 2028, period: "FULL", amount: 15_000_000 },
-          { year: 2027, period: "Q3", amount: 60_000_000 },
-          { year: 2027, period: "Q1", amount: 40_000_000 },
+        items: [
+          salesItem({ description: "Server", quantity: 1, unitPrice: 500, paymentMode: "FULL", fullDueDate: "2027-02-01" }),
+          cicil([
+            { dueDate: "2027-09-30", amount: 200, note: "Pelunasan" },
+            { dueDate: "2027-03-31", amount: 100, note: "DP" },
+          ]),
+          salesItem({ description: "Kabel", quantity: 2, unitPrice: 50 }), // bayar penuh tanpa tanggal
         ],
       }),
     );
     let detail = (await getOpportunity(testDb, sinta, saved.id))!;
-    expect(detail.terms.map((t) => [t.year, t.quarter, t.amount])).toEqual([
-      [2027, 1, 40_000_000],
-      [2027, 3, 60_000_000],
-      [2028, null, 15_000_000],
+    expect(detail.amount).toBe(900);
+    expect(detail.items.map((i) => i.terms.map((t) => [t.dueDate, t.amount, t.note]))).toEqual([
+      [["2027-02-01", 500, null]],
+      [
+        ["2027-03-31", 100, "DP"],
+        ["2027-09-30", 200, "Pelunasan"],
+      ],
+      [],
     ]);
+    const schedule = paymentSchedule(
+      detail.items.map((i) => ({ ...i, fullDueDate: i.paymentMode === "FULL" ? (i.terms[0]?.dueDate ?? null) : null, installments: i.terms })),
+    );
+    expect(schedule.entries.map((e) => [e.dueDate, e.itemLabel, e.amount])).toEqual([
+      ["2027-02-01", "Server", 500],
+      ["2027-03-31", "Kontrak support", 100],
+      ["2027-09-30", "Kontrak support", 200],
+    ]);
+    expect(schedule.unscheduled).toBe(100);
 
-    await saveOpportunity(testDb, sinta, saved.id, input({ items: [{ description: "Server rack 2U", quantity: 1, unitPrice: 80_000_000 }], terms: [] }));
+    // Ubah: item & termin ditulis ulang.
+    await saveOpportunity(testDb, sinta, saved.id, input({ items: [salesItem({ description: "Server", quantity: 1, unitPrice: 800 })] }));
     detail = (await getOpportunity(testDb, sinta, saved.id))!;
-    expect(detail.amount).toBe(80_000_000);
+    expect(detail.amount).toBe(800);
     expect(detail.items).toHaveLength(1);
-    expect(detail.terms).toEqual([]);
     expect(await testDb.salesPaymentTerm.count()).toBe(0);
   });
 

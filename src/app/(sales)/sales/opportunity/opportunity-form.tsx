@@ -1,11 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CalendarRange, Loader2, Plus, Trash2 } from "lucide-react";
+import { Divide, Loader2, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWatch } from "react-hook-form";
 import type { z } from "zod";
+import { AutocompleteInput } from "@/components/form/autocomplete-input";
 import { DateInputField, FormSection, SelectInputField, TextareaField, TextInputField } from "@/components/form/fields";
 import { FormAlert } from "@/components/form/form-actions";
 import { fieldDescriptionId, FormField } from "@/components/form/form-field";
@@ -15,28 +16,47 @@ import { DraftNotice, useFormDraft, useUnsavedChangesGuard } from "@/components/
 import { useActionSubmit } from "@/components/form/use-action-submit";
 import { useFeedback } from "@/components/shared/feedback";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatRupiah } from "@/lib/format";
-import { opportunityTotal, SALES_STAGE_LABEL, SALES_STAGE_PROBABILITY, SALES_STAGES, TERM_PERIOD_LABEL, TERM_PERIODS } from "@/lib/sales";
+import type { SalesItemCategory, SalesPaymentMode } from "@/generated/prisma/enums";
+import { formatDate, formatRupiah } from "@/lib/format";
+import {
+  opportunityCogs,
+  opportunityTitle,
+  opportunityTotal,
+  paymentSchedule,
+  SALES_ITEM_CATEGORY_LABEL,
+  SALES_LICENSE_TERM_LABEL,
+  SALES_PAYMENT_MODE_LABEL,
+  SALES_SERVICE_PROVIDER_LABEL,
+  SALES_STAGE_LABEL,
+  SALES_STAGE_PROBABILITY,
+  SALES_STAGES,
+} from "@/lib/sales";
 import type { OpportunityFormOptions } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
 import { salesOpportunitySchema } from "@/lib/validators/sales";
 import { saveOpportunityAction } from "./actions";
-import { emptyItem } from "./form-defaults";
+import { emptyInstallment, emptyItem } from "./form-defaults";
 
 type Input = z.input<typeof salesOpportunitySchema>;
 type Output = z.output<typeof salesOpportunitySchema>;
+type ItemInput = Input["items"][number];
 const NO_CONTACT = "__none__";
 const MAX_ITEMS = 50;
-const MAX_TERMS = 40;
+const MAX_INSTALLMENTS = 36;
 
 const stageOptions = SALES_STAGES.map((stage) => ({ value: stage, label: `${SALES_STAGE_LABEL[stage]} · ${SALES_STAGE_PROBABILITY[stage]}%` }));
-const periodOptions = TERM_PERIODS.map((period) => ({ value: period, label: TERM_PERIOD_LABEL[period] }));
+const toOptions = <T extends string>(labels: Record<T, string>) => (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
+const categoryOptions = toOptions(SALES_ITEM_CATEGORY_LABEL);
+const licenseOptions = toOptions(SALES_LICENSE_TERM_LABEL);
+const serviceOptions = toOptions(SALES_SERVICE_PROVIDER_LABEL);
 
-const emptyTerm = (year: number) => ({ year: String(year), period: "FULL" as const, amount: null as unknown as number, note: "" });
+/** Nilai item yang sedang diisi (qty × harga jual), 0 bila belum valid. */
+const itemTotal = (item: ItemInput | undefined) => (item ? opportunityTotal([item]) : 0);
 
 /**
- * Form opportunity (Tahap 3): data utama, item (qty × harga dihitung otomatis), dan termin pembayaran opsional per tahun
- * atau per kuartal (nominal boleh berbeda; totalnya harus sama dengan nilai opportunity).
+ * Form opportunity (Tahap 3, revisi 2026-12-02): data utama, item opsional (jenis, vendor, harga jual & beli/COGS) dengan
+ * cara bayar per item — bayar penuh (tanggal opsional) atau cicil (tanggal bebas). Bagian Termin Pembayaran merangkum
+ * jadwal semua item.
  */
 export function OpportunityForm({
   opportunityId,
@@ -44,6 +64,7 @@ export function OpportunityForm({
   options,
   draftKey,
   stageLocked = false,
+  legacyTermsNote,
 }: {
   opportunityId: string | null;
   defaultValues: Input;
@@ -51,6 +72,8 @@ export function OpportunityForm({
   draftKey: string;
   /** Opportunity Win/Lost: stage dikunci sampai dibuka lagi. */
   stageLocked?: boolean;
+  /** Ada termin lama (sebelum termin per item) yang akan diganti saat disimpan. */
+  legacyTermsNote?: string;
 }) {
   const router = useRouter();
   const { notify } = useFeedback();
@@ -60,11 +83,9 @@ export function OpportunityForm({
   const draft = useFormDraft(form, draftKey);
 
   const customerId = useWatch({ control: form.control, name: "customerId" });
+  const name = useWatch({ control: form.control, name: "name" });
+  const customerName = options.customers.find((c) => c.value === customerId)?.label;
   const contacts = options.contacts.filter((contact) => contact.customerId === customerId);
-  const items = useWatch({ control: form.control, name: "items" }) ?? [];
-  const total = opportunityTotal(items);
-  const termsError = form.formState.errors.terms?.root?.message ?? form.formState.errors.terms?.message;
-  const itemsError = form.formState.errors.items?.root?.message ?? form.formState.errors.items?.message;
 
   const onSubmit = form.handleSubmit((values) =>
     submit(
@@ -82,10 +103,18 @@ export function OpportunityForm({
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
         {draft.pendingDraft && <DraftNotice savedAt={draft.pendingDraft.savedAt} onRestore={draft.restore} onDiscard={draft.discard} />}
         <FormAlert message={serverError} />
+        {legacyTermsNote && <FormAlert message={legacyTermsNote} />}
 
         <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
           <FormSection title="Informasi Opportunity">
-            <TextInputField name="name" label="Nama opportunity" required placeholder="mis. Pengadaan Server Data Center 2027" className="sm:col-span-2" />
+            <TextInputField
+              name="name"
+              label="Nama opportunity"
+              required
+              placeholder="mis. Pengadaan Server Data Center 2027"
+              className="sm:col-span-2"
+              hint={customerName ? `Tampil sebagai "${opportunityTitle(customerName, name?.trim() || "…")}"` : "Tampil sebagai \"Customer - Nama opportunity\""}
+            />
             <FormField label="Customer" htmlFor="customerId" required error={form.formState.errors.customerId?.message} hint="Customer belum ada? Tambahkan lewat menu Contact → Tambah Customer.">
               <Controller
                 control={form.control}
@@ -141,8 +170,8 @@ export function OpportunityForm({
           </FormSection>
         </section>
 
-        <ItemsSection itemsError={itemsError} total={total} />
-        <TermsSection termsError={termsError} total={total} />
+        <ItemsSection options={options} />
+        <ScheduleSection />
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Link href={opportunityId ? `/sales/opportunity/${opportunityId}` : "/sales/opportunity"} className={buttonVariants({ variant: "outline", size: "lg" })}>
@@ -162,158 +191,321 @@ function useTypedForm() {
   return useFormContext<Input, unknown, Output>();
 }
 
-/** Item: deskripsi, qty, harga satuan → total baris & nilai opportunity dihitung otomatis. */
-function ItemsSection({ itemsError, total }: { itemsError?: string; total: number }) {
+/** Error field bersarang ("items.0.installments") dari formState. */
+function useNestedError(path: string): string | undefined {
+  const { formState } = useTypedForm();
+  const node = path.split(".").reduce<unknown>((current, key) => (current as Record<string, unknown> | undefined)?.[key], formState.errors) as
+    | { message?: string; root?: { message?: string } }
+    | undefined;
+  return node?.message ?? node?.root?.message;
+}
+
+function MoneyField({ name, label, required, hint }: { name: string; label: string; required?: boolean; hint?: string }) {
+  const form = useTypedForm();
+  const error = useNestedError(name);
+  return (
+    <FormField label={label} htmlFor={name} required={required} error={error} hint={hint}>
+      <Controller
+        control={form.control}
+        name={name as `items.${number}.unitPrice`}
+        render={({ field }) => (
+          <RupiahInput
+            id={name}
+            value={field.value as number | null}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            aria-required={required || undefined}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={fieldDescriptionId(name)}
+          />
+        )}
+      />
+    </FormField>
+  );
+}
+
+function SuggestField({ name, label, suggestions, placeholder }: { name: string; label: string; suggestions: readonly string[]; placeholder?: string }) {
+  const form = useTypedForm();
+  const error = useNestedError(name);
+  return (
+    <FormField label={label} htmlFor={name} error={error}>
+      <Controller
+        control={form.control}
+        name={name as `items.${number}.vendor`}
+        render={({ field }) => (
+          <AutocompleteInput
+            id={name}
+            value={(field.value as string) ?? ""}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            inputRef={field.ref}
+            suggestions={suggestions}
+            placeholder={placeholder}
+            emptyText="Belum pernah dipakai — tetap bisa disimpan"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={fieldDescriptionId(name)}
+          />
+        )}
+      />
+    </FormField>
+  );
+}
+
+function ItemsSection({ options }: { options: OpportunityFormOptions }) {
   const form = useTypedForm();
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
   const items = useWatch({ control: form.control, name: "items" }) ?? [];
+  const total = opportunityTotal(items);
+  const cogs = opportunityCogs(items);
+  const itemsError = useNestedError("items");
 
   return (
-    <section className="rounded-2xl bg-card shadow-card">
-      <div className="border-b border-border p-5 sm:px-6">
-        <h2 className="text-[21px] font-semibold">Item</h2>
-        <p className="text-sm text-muted-foreground">Nominal diketik manual; total = qty × harga satuan.</p>
-        {itemsError && <p className="mt-2 text-sm font-semibold text-danger">{itemsError}</p>}
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-[21px] font-semibold">Item</h2>
+          <p className="text-sm text-muted-foreground">Opsional. Total = qty × harga jual; COGS = qty × harga beli dari vendor.</p>
+          {itemsError && <p className="mt-1 text-sm font-semibold text-danger">{itemsError}</p>}
+        </div>
       </div>
-      <div className="flex flex-col divide-y divide-border">
-        {fields.map((field, index) => {
-          const errors = form.formState.errors.items?.[index];
-          const line = items[index];
-          const lineTotal = opportunityTotal(line ? [line] : []);
-          return (
-            <div key={field.id} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-4 p-5 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,10rem)_auto] sm:px-6 xl:grid-cols-[minmax(0,1fr)_6rem_11rem_10rem_auto] xl:items-start">
-              <TextInputField name={`items.${index}.description`} label={`Item ${index + 1}`} required placeholder="mis. Lisensi Microsoft 365 E3 (1 tahun)" className="col-span-full xl:col-span-1" />
-              <TextInputField name={`items.${index}.quantity`} label="Qty" required inputMode="numeric" />
-              <FormField label="Harga satuan" htmlFor={`items.${index}.unitPrice`} required error={errors?.unitPrice?.message}>
-                <Controller
-                  control={form.control}
-                  name={`items.${index}.unitPrice`}
-                  render={({ field: priceField }) => (
-                    <RupiahInput
-                      id={`items.${index}.unitPrice`}
-                      value={priceField.value as number | null}
-                      onChange={priceField.onChange}
-                      onBlur={priceField.onBlur}
-                      aria-required
-                      aria-invalid={errors?.unitPrice ? true : undefined}
-                      aria-describedby={fieldDescriptionId(`items.${index}.unitPrice`)}
-                    />
-                  )}
-                />
-              </FormField>
-              <div className="col-span-full flex flex-col gap-1.5 sm:col-span-1">
-                <span className="text-sm font-semibold text-ink-2">Total</span>
-                <span className="flex h-11 items-center font-semibold tabular-nums">{formatRupiah(lineTotal)}</span>
-              </div>
-              <div className="col-span-full flex items-end sm:col-span-1 sm:h-full sm:pt-7">
-                <Button type="button" variant="ghost" size="icon-sm" aria-label={`Hapus item ${index + 1}`} disabled={fields.length === 1} onClick={() => remove(index)}>
-                  <Trash2 />
-                </Button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-5 sm:px-6">
+
+      {fields.length === 0 && <p className="rounded-2xl bg-card px-5 py-6 text-sm text-muted-foreground shadow-card">Belum ada item. Nilai opportunity Rp 0 sampai item ditambahkan.</p>}
+      {fields.map((field, index) => (
+        <ItemCard key={field.id} index={index} options={options} onRemove={() => remove(index)} />
+      ))}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card p-5 shadow-card sm:px-6">
         <Button type="button" variant="outline" size="sm" disabled={fields.length >= MAX_ITEMS} onClick={() => append(emptyItem())}>
           <Plus aria-hidden /> Tambah Item
         </Button>
-        <p className="text-sm text-muted-foreground">
-          Nilai opportunity <span className="ml-2 text-lg font-bold text-foreground tabular-nums">{formatRupiah(total)}</span>
-        </p>
+        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground">Nilai opportunity</dt>
+            <dd className="text-lg font-bold tabular-nums">{formatRupiah(total)}</dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground">COGS</dt>
+            <dd className="font-semibold tabular-nums">{formatRupiah(cogs)}</dd>
+          </div>
+          <div className="flex items-baseline gap-2">
+            <dt className="text-muted-foreground">Gross profit</dt>
+            <dd className={cn("font-semibold tabular-nums", total - cogs < 0 && "text-danger")}>{formatRupiah(total - cogs)}</dd>
+          </div>
+        </dl>
       </div>
     </section>
   );
 }
 
-/** Termin pembayaran: per tahun atau per kuartal (nominal boleh berbeda), opsional. */
-function TermsSection({ termsError, total }: { termsError?: string; total: number }) {
+function PaymentModeToggle({ index }: { index: number }) {
   const form = useTypedForm();
-  const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: "terms" });
-  const terms = useWatch({ control: form.control, name: "terms" }) ?? [];
-  const termTotal = terms.reduce((sum, term) => sum + (Number(term?.amount) || 0), 0);
-  const difference = total - termTotal;
-  const lastYear = Number(terms.at(-1)?.year) || new Date().getFullYear();
+  return (
+    <Controller
+      control={form.control}
+      name={`items.${index}.paymentMode`}
+      render={({ field }) => (
+        <div role="radiogroup" aria-label={`Cara bayar item ${index + 1}`} className="inline-flex w-fit rounded-lg bg-muted p-1">
+          {(Object.keys(SALES_PAYMENT_MODE_LABEL) as SalesPaymentMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={field.value === mode}
+              onClick={() => {
+                field.onChange(mode);
+                // Pindah ke cicil tanpa termin → siapkan dua termin kosong.
+                if (mode === "INSTALLMENT" && !(form.getValues(`items.${index}.installments`) ?? []).length) {
+                  form.setValue(`items.${index}.installments`, [emptyInstallment(), emptyInstallment()]);
+                }
+              }}
+              className={cn("rounded-md px-4 py-1.5 text-sm font-medium", field.value === mode ? "bg-background shadow-sm" : "text-muted-foreground")}
+            >
+              {SALES_PAYMENT_MODE_LABEL[mode]}
+            </button>
+          ))}
+        </div>
+      )}
+    />
+  );
+}
 
-  /** Bagi nilai opportunity rata ke 4 kuartal satu tahun (sisa pembulatan di Q4) — bisa diubah setelahnya. */
-  const splitQuarterly = () => {
-    const year = Number(terms.at(-1)?.year) || new Date().getFullYear();
-    const base = Math.floor(total / 4);
+function ItemCard({ index, options, onRemove }: { index: number; options: OpportunityFormOptions; onRemove: () => void }) {
+  const form = useTypedForm();
+  const base = `items.${index}` as const;
+  const item = useWatch({ control: form.control, name: base });
+  const category = item?.category as SalesItemCategory | undefined;
+  const total = itemTotal(item);
+  const cogs = item ? opportunityCogs([item]) : 0;
+
+  return (
+    <section className="rounded-2xl bg-card shadow-card" aria-label={`Item ${index + 1}`}>
+      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 sm:px-6">
+        <h3 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">Item {index + 1}</h3>
+        <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
+          <Trash2 aria-hidden /> Hapus item
+        </Button>
+      </div>
+      <div className="flex flex-col gap-4 p-5 sm:px-6">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <TextInputField name={`${base}.description`} label="Nama barang / jasa" required placeholder="mis. Lisensi Microsoft 365 E3" />
+          <SelectInputField name={`${base}.category`} label="Jenis" required options={categoryOptions} />
+          {category === "LICENSE" && <SelectInputField name={`${base}.licenseTerm`} label="License" required options={licenseOptions} placeholder="Yearly / Lifetime" />}
+          {category === "SERVICE" && <SelectInputField name={`${base}.serviceProvider`} label="Services" required options={serviceOptions} placeholder="Local / External AMI" />}
+          {category === "HARDWARE" && <SuggestField name={`${base}.hardwareType`} label="Jenis hardware" suggestions={options.hardwareTypes} placeholder="mis. Server" />}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_6rem_minmax(0,1fr)_minmax(0,1fr)]">
+          <SuggestField name={`${base}.vendor`} label="Distributor / vendor" suggestions={options.vendors} placeholder="mis. PT Distribusi Utama" />
+          <TextInputField name={`${base}.quantity`} label="Qty" required inputMode="numeric" />
+          <MoneyField name={`${base}.unitPrice`} label="Harga jual / unit" required />
+          <MoneyField name={`${base}.unitCost`} label="Harga beli / unit (COGS)" hint="Dari vendor; opsional" />
+        </div>
+        <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+          <span>
+            Total <span className="font-semibold text-foreground tabular-nums">{formatRupiah(total)}</span>
+          </span>
+          <span>
+            COGS <span className="font-semibold text-foreground tabular-nums">{formatRupiah(cogs)}</span>
+          </span>
+          <span>
+            GP <span className={cn("font-semibold tabular-nums", total - cogs < 0 ? "text-danger" : "text-foreground")}>{formatRupiah(total - cogs)}</span>
+          </span>
+        </p>
+
+        <div className="flex flex-col gap-3 rounded-xl bg-panel/60 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-semibold">Pembayaran</span>
+            <PaymentModeToggle index={index} />
+          </div>
+          {item?.paymentMode === "INSTALLMENT" ? (
+            <Installments index={index} total={total} />
+          ) : (
+            <DateInputField name={`${base}.fullDueDate`} label="Tanggal bayar" hint="Opsional; bila diisi muncul di Termin Pembayaran." className="max-w-56" />
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Termin cicilan satu item: tanggal bebas + nominal + keterangan; total wajib = nilai item. */
+function Installments({ index, total }: { index: number; total: number }) {
+  const form = useTypedForm();
+  const name = `items.${index}.installments` as const;
+  const { fields, append, remove, replace } = useFieldArray({ control: form.control, name });
+  const rows = useWatch({ control: form.control, name }) ?? [];
+  const sum = rows.reduce((acc, row) => acc + (Number(row?.amount) || 0), 0);
+  const difference = total - sum;
+  const error = useNestedError(name);
+
+  /** Bagi nilai item rata ke termin yang ada (sisa pembulatan di termin terakhir); tanggal & keterangan tetap. */
+  const splitEvenly = () => {
+    const count = Math.max(rows.length, 1);
+    const part = Math.floor(total / count);
     replace(
-      (["Q1", "Q2", "Q3", "Q4"] as const).map((period, index) => ({
-        year: String(year),
-        period,
-        amount: (index === 3 ? total - base * 3 : base) as unknown as number,
-        note: "",
+      Array.from({ length: count }, (_, i) => ({
+        dueDate: (rows[i]?.dueDate as string) ?? "",
+        note: (rows[i]?.note as string) ?? "",
+        amount: (i === count - 1 ? total - part * (count - 1) : part) as unknown as number,
       })),
     );
   };
 
   return (
-    <section className="rounded-2xl bg-card shadow-card">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border p-5 sm:px-6">
-        <div>
-          <h2 className="text-[21px] font-semibold">Termin Pembayaran</h2>
-          <p className="text-sm text-muted-foreground">Opsional. Multi year: satu baris per tahun, atau bagi per kuartal dengan nominal berbeda.</p>
+    <div className="flex flex-col gap-3">
+      {error && <p className="text-sm font-semibold text-danger">{error}</p>}
+      {fields.map((field, termIndex) => (
+        <div key={field.id} className="grid gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-start">
+          <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} required />
+          <MoneyField name={`${name}.${termIndex}.amount`} label="Nominal" required />
+          <TextInputField name={`${name}.${termIndex}.note`} label="Keterangan" placeholder="mis. DP 30% / setelah instalasi" />
+          <div className="flex items-end sm:h-full sm:pt-7">
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Hapus termin ${termIndex + 1}`} disabled={fields.length === 1} onClick={() => remove(termIndex)}>
+              <Trash2 />
+            </Button>
+          </div>
         </div>
-        <Button type="button" variant="outline" size="sm" disabled={total <= 0} onClick={splitQuarterly}>
-          <CalendarRange aria-hidden /> Bagi rata per kuartal
-        </Button>
+      ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={fields.length >= MAX_INSTALLMENTS} onClick={() => append(emptyInstallment())}>
+            <Plus aria-hidden /> Tambah Termin
+          </Button>
+          <Button type="button" variant="outline" size="sm" disabled={total <= 0} onClick={splitEvenly}>
+            <Divide aria-hidden /> Bagi rata
+          </Button>
+        </div>
+        <p className="text-sm">
+          <span className="text-muted-foreground">Total cicilan </span>
+          <span className="font-semibold tabular-nums">{formatRupiah(sum)}</span>
+          {difference === 0 ? (
+            <span className="ml-2 text-muted-foreground">sesuai nilai item</span>
+          ) : (
+            <span className="ml-2 font-semibold text-danger tabular-nums">
+              {difference > 0 ? "kurang" : "lebih"} {formatRupiah(Math.abs(difference))}
+            </span>
+          )}
+        </p>
       </div>
-      {termsError && <p className="px-5 pt-4 text-sm font-semibold text-danger sm:px-6">{termsError}</p>}
-      {fields.length === 0 ? (
-        <p className="p-5 text-sm text-muted-foreground sm:px-6">Belum ada termin. Pembayaran dianggap sekali bayar.</p>
+    </div>
+  );
+}
+
+/** Rangkuman jadwal pembayaran semua item (urut tanggal), langsung mengikuti isian item. */
+function ScheduleSection() {
+  const form = useTypedForm();
+  const items = useWatch({ control: form.control, name: "items" }) ?? [];
+  const { entries, unscheduled } = paymentSchedule(
+    items.map((item) => ({
+      description: item?.description ?? "",
+      quantity: item?.quantity,
+      unitPrice: item?.unitPrice,
+      paymentMode: (item?.paymentMode ?? "FULL") as SalesPaymentMode,
+      fullDueDate: (item?.fullDueDate as string) || null,
+      installments: ((item?.installments ?? []) as { dueDate: string; amount: unknown; note?: unknown }[]).map((term) => ({
+        dueDate: term.dueDate,
+        amount: term.amount,
+        note: (term.note as string) || null,
+      })),
+    })),
+  );
+  const scheduled = entries.reduce((sum, entry) => sum + entry.amount, 0);
+
+  return (
+    <section className="rounded-2xl bg-card shadow-card">
+      <div className="border-b border-border p-5 sm:px-6">
+        <h2 className="text-[21px] font-semibold">Termin Pembayaran</h2>
+        <p className="text-sm text-muted-foreground">Diatur per item (bayar penuh atau cicil). Daftar ini otomatis mengikuti isian item.</p>
+      </div>
+      {entries.length === 0 ? (
+        <p className="p-5 text-sm text-muted-foreground sm:px-6">Belum ada termin bertanggal.</p>
       ) : (
-        <div className="flex flex-col divide-y divide-border">
-          {fields.map((field, index) => {
-            const errors = form.formState.errors.terms?.[index];
-            return (
-              <div key={field.id} className="grid gap-4 p-5 sm:grid-cols-[7rem_minmax(0,1fr)_minmax(0,1fr)] sm:px-6 xl:grid-cols-[7rem_12rem_11rem_minmax(0,1fr)_auto] xl:items-start">
-                <TextInputField name={`terms.${index}.year`} label="Tahun" required inputMode="numeric" />
-                <SelectInputField name={`terms.${index}.period`} label="Periode" required options={periodOptions} />
-                <FormField label="Nominal" htmlFor={`terms.${index}.amount`} required error={errors?.amount?.message}>
-                  <Controller
-                    control={form.control}
-                    name={`terms.${index}.amount`}
-                    render={({ field: amountField }) => (
-                      <RupiahInput
-                        id={`terms.${index}.amount`}
-                        value={amountField.value as number | null}
-                        onChange={amountField.onChange}
-                        onBlur={amountField.onBlur}
-                        aria-required
-                        aria-invalid={errors?.amount ? true : undefined}
-                        aria-describedby={fieldDescriptionId(`terms.${index}.amount`)}
-                      />
-                    )}
-                  />
-                </FormField>
-                <TextInputField name={`terms.${index}.note`} label="Keterangan" placeholder="mis. DP 30% / setelah instalasi" className="sm:col-span-2 xl:col-span-1" />
-                <div className="flex items-end xl:h-full xl:pt-7">
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label={`Hapus termin ${index + 1}`} onClick={() => remove(index)}>
-                    <Trash2 />
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <ul className="divide-y divide-border">
+          {entries.map((entry, index) => (
+            <li key={`${entry.dueDate}-${entry.itemLabel}-${index}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 sm:px-6">
+              <span className="w-32 font-medium tabular-nums">{formatDate(`${entry.dueDate}T00:00:00Z`, "short")}</span>
+              <span className="min-w-0 flex-1">
+                {entry.itemLabel}
+                <span className="text-sm text-muted-foreground">
+                  {" "}
+                  · {SALES_PAYMENT_MODE_LABEL[entry.mode]}
+                  {entry.note ? ` · ${entry.note}` : ""}
+                </span>
+              </span>
+              <span className="font-semibold tabular-nums">{formatRupiah(entry.amount)}</span>
+            </li>
+          ))}
+        </ul>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-5 sm:px-6">
-        <Button type="button" variant="outline" size="sm" disabled={fields.length >= MAX_TERMS} onClick={() => append(emptyTerm(fields.length ? lastYear + 1 : lastYear))}>
-          <Plus aria-hidden /> Tambah Termin
-        </Button>
-        {fields.length > 0 && (
-          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            <div className="flex gap-2">
-              <dt className="text-muted-foreground">Total termin</dt>
-              <dd className="font-semibold tabular-nums">{formatRupiah(termTotal)}</dd>
-            </div>
-            <div className="flex gap-2">
-              <dt className="text-muted-foreground">{difference === 0 ? "Sesuai nilai opportunity" : difference > 0 ? "Kurang" : "Lebih"}</dt>
-              {difference !== 0 && <dd className={cn("font-semibold tabular-nums", "text-danger")}>{formatRupiah(Math.abs(difference))}</dd>}
-            </div>
-          </dl>
+      <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 border-t border-border p-5 text-sm sm:px-6">
+        <span>
+          <span className="text-muted-foreground">Terjadwal </span>
+          <span className="font-semibold tabular-nums">{formatRupiah(scheduled)}</span>
+        </span>
+        {unscheduled > 0 && (
+          <span>
+            <span className="text-muted-foreground">Bayar penuh tanpa tanggal </span>
+            <span className="font-semibold tabular-nums">{formatRupiah(unscheduled)}</span>
+          </span>
         )}
       </div>
     </section>

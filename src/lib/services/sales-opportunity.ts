@@ -1,11 +1,13 @@
 // Opportunity Portal Sales (Tahap 3, 2026-12-01): peluang penjualan ke customer (master yang sudah ada).
-// - Nilai = Σ qty × harga item (dihitung ulang di server, bukan dari browser).
-// - Termin pembayaran per tahun atau per kuartal (nominal boleh berbeda), totalnya = nilai opportunity.
+// - Nama tampilan "<Customer> - <Nama opti>" (`opportunityTitle`, 2026-12-02).
+// - Item opsional (2026-12-02): jenis, vendor, harga jual & harga beli (COGS). Nilai = Σ qty × harga jual, COGS = Σ qty ×
+//   harga beli (dihitung ulang di server, bukan dari browser).
+// - Termin pembayaran per item (2026-12-02): bayar penuh (tanggal opsional) atau cicil dengan tanggal bebas.
 // - Stage pipeline dengan probabilitas (`src/lib/sales.ts`); status Pending / Win / Lost; riwayat setiap perubahan.
 // - Hak lihat & ubah sama dengan Contact: staf Sales miliknya, Kepala Divisi Sales & Admin semua (`seesAllSales`).
 import type { Prisma, PrismaClient, SalesOpportunityStatus, SalesStage } from "@/generated/prisma/client";
 import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
-import { opportunityTotal, periodToQuarter, weightedAmount, winProbability } from "@/lib/sales";
+import { HARDWARE_TYPE_SUGGESTIONS, opportunityTitle, opportunityTotal, weightedAmount, winProbability } from "@/lib/sales";
 import type { OpportunityStatusInput, SalesOpportunityInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
@@ -46,6 +48,8 @@ function toListRow(row: Prisma.SalesOpportunityGetPayload<{ select: typeof listS
     id: row.id,
     number: row.number,
     name: row.name,
+    /** "<Customer> - <Nama opti>". */
+    title: opportunityTitle(row.customer.name, row.name),
     stage: row.stage,
     status: row.status,
     amount,
@@ -103,8 +107,25 @@ export async function getOpportunity(db: Db, viewer: Actor, opportunityId: strin
       contactId: true,
       customerId: true,
       createdBy: personSelect,
-      items: { orderBy: { sortOrder: "asc" }, select: { id: true, description: true, quantity: true, unitPrice: true } },
-      terms: { orderBy: { sortOrder: "asc" }, select: { id: true, year: true, quarter: true, amount: true, note: true } },
+      items: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          id: true,
+          description: true,
+          category: true,
+          licenseTerm: true,
+          serviceProvider: true,
+          hardwareType: true,
+          vendor: true,
+          quantity: true,
+          unitPrice: true,
+          unitCost: true,
+          paymentMode: true,
+          terms: { orderBy: { dueDate: "asc" }, select: { id: true, dueDate: true, amount: true, note: true } },
+        },
+      },
+      // Termin lama (per tahun/kuartal sebelum 2026-12-02) yang tidak terhubung ke item.
+      terms: { where: { itemId: null }, orderBy: { dueDate: "asc" }, select: { id: true, dueDate: true, amount: true, note: true } },
       history: {
         orderBy: { createdAt: "desc" },
         select: { id: true, stage: true, status: true, amount: true, note: true, createdAt: true, changedBy: personSelect },
@@ -120,8 +141,20 @@ export async function getOpportunity(db: Db, viewer: Actor, opportunityId: strin
     lostReason: row.lostReason,
     createdAt: row.createdAt,
     createdByName: personName(row.createdBy),
-    items: row.items.map((item) => ({ ...item, unitPrice: Number(item.unitPrice), total: item.quantity * Number(item.unitPrice) })),
-    terms: row.terms.map((term) => ({ ...term, amount: Number(term.amount) })),
+    items: row.items.map((item) => {
+      const unitPrice = Number(item.unitPrice);
+      const unitCost = item.unitCost === null ? null : Number(item.unitCost);
+      return {
+        ...item,
+        unitPrice,
+        unitCost,
+        total: item.quantity * unitPrice,
+        cogs: unitCost === null ? null : item.quantity * unitCost,
+        terms: item.terms.map((term) => ({ ...term, dueDate: toJakartaIsoDate(term.dueDate), amount: Number(term.amount) })),
+      };
+    }),
+    cogs: row.items.reduce((sum, item) => sum + (item.unitCost === null ? 0 : item.quantity * Number(item.unitCost)), 0),
+    legacyTerms: row.terms.map((term) => ({ ...term, dueDate: toJakartaIsoDate(term.dueDate), amount: Number(term.amount) })),
     history: row.history.map((entry) => ({ ...entry, amount: Number(entry.amount), changedByName: personName(entry.changedBy) })),
   };
 }
@@ -179,31 +212,45 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
       ? await tx.salesOpportunity.update({ where: { id: before.id }, data })
       : await tx.salesOpportunity.create({ data: { ...data, number: await nextDocumentNumber(tx, "OPP"), createdById: actor.id } });
 
+    // Item & termin ditulis ulang (termin lama tanpa item ikut terhapus — formnya sudah per item).
     if (before) {
-      await tx.salesOpportunityItem.deleteMany({ where: { opportunityId: after.id } });
       await tx.salesPaymentTerm.deleteMany({ where: { opportunityId: after.id } });
+      await tx.salesOpportunityItem.deleteMany({ where: { opportunityId: after.id } });
     }
-    await tx.salesOpportunityItem.createMany({
-      data: input.items.map((item, index) => ({
-        opportunityId: after.id,
-        sortOrder: index,
-        description: item.description,
-        quantity: item.quantity,
-        unitPrice: BigInt(item.unitPrice),
-      })),
-    });
-    // Termin diurutkan per tahun lalu kuartal (setahun penuh lebih dulu).
-    const terms = [...input.terms].sort((a, b) => a.year - b.year || (periodToQuarter(a.period) ?? 0) - (periodToQuarter(b.period) ?? 0));
-    await tx.salesPaymentTerm.createMany({
-      data: terms.map((term, index) => ({
-        opportunityId: after.id,
-        sortOrder: index,
-        year: term.year,
-        quarter: periodToQuarter(term.period),
-        amount: BigInt(term.amount),
-        note: term.note,
-      })),
-    });
+    for (const [index, item] of input.items.entries()) {
+      const total = item.quantity * item.unitPrice;
+      const terms =
+        item.paymentMode === "FULL"
+          ? item.fullDueDate
+            ? [{ dueDate: item.fullDueDate, amount: total, note: null }]
+            : []
+          : item.installments;
+      await tx.salesOpportunityItem.create({
+        data: {
+          opportunityId: after.id,
+          sortOrder: index,
+          description: item.description,
+          category: item.category,
+          licenseTerm: item.licenseTerm,
+          serviceProvider: item.serviceProvider,
+          hardwareType: item.hardwareType,
+          vendor: item.vendor,
+          quantity: item.quantity,
+          unitPrice: BigInt(item.unitPrice),
+          unitCost: item.unitCost === null ? null : BigInt(item.unitCost),
+          paymentMode: item.paymentMode,
+          terms: {
+            create: terms.map((term, termIndex) => ({
+              opportunityId: after.id,
+              sortOrder: termIndex,
+              dueDate: fromIsoDate(term.dueDate),
+              amount: BigInt(term.amount),
+              note: term.note,
+            })),
+          },
+        },
+      });
+    }
 
     if (!before) await recordHistory(tx, actor.id, after, "Opportunity dibuat");
     else if (before.stage !== after.stage) await recordHistory(tx, actor.id, after);
@@ -214,7 +261,7 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
       entity: "SalesOpportunity",
       entityId: after.id,
       before,
-      after: { ...after, items: input.items, terms: input.terms },
+      after: { ...after, items: input.items },
     });
     return after;
   });
@@ -276,6 +323,33 @@ export async function opportunityFormOptions(db: Db, viewer: Actor) {
     customers: customers.map((c) => ({ value: c.id, label: c.name })),
     contacts: contacts.map((c) => ({ value: c.id, label: c.position ? `${c.fullName} — ${c.position}` : c.fullName, customerId: c.customerId })),
     owners,
+    ...(await itemSuggestions(db)),
+  };
+}
+
+/**
+ * Saran isian item: vendor & jenis hardware yang pernah dipakai (semua opportunity — nama vendor bukan data rahasia) +
+ * jenis hardware bawaan. Vendor "terdata" dari isian (2026-12-02), tanpa master terpisah.
+ */
+export async function itemSuggestions(db: Db) {
+  const [vendors, hardware] = await Promise.all([
+    db.salesOpportunityItem.findMany({
+      where: { vendor: { not: null }, opportunity: { deletedAt: null } },
+      distinct: ["vendor"],
+      select: { vendor: true },
+      take: 500,
+    }),
+    db.salesOpportunityItem.findMany({
+      where: { hardwareType: { not: null }, opportunity: { deletedAt: null } },
+      distinct: ["hardwareType"],
+      select: { hardwareType: true },
+      take: 200,
+    }),
+  ]);
+  const unique = (values: string[]) => [...new Map(values.map((v) => [v.toLowerCase(), v])).values()].sort((a, b) => a.localeCompare(b, "id"));
+  return {
+    vendors: unique(vendors.map((v) => v.vendor!)),
+    hardwareTypes: unique([...HARDWARE_TYPE_SUGGESTIONS, ...hardware.map((h) => h.hardwareType!)]),
   };
 }
 
