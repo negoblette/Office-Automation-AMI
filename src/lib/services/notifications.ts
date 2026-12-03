@@ -106,12 +106,13 @@ async function noOperationalWarning(db: PrismaClient, user: NotificationUser): P
 
 /**
  * Tindak lanjut (2026-11-20): peminjaman yang unitnya kembali Rusak / Tidak lengkap & belum diselesaikan. Untuk PIC
- * internal AMI (karyawan PIC = karyawan user) & Operational — sama dengan penerima emailnya. Tampil sampai selesai; kunci
- * memuat minggu ke-n sejak barang tiba, jadi yang dihapus muncul lagi tiap 7 hari.
+ * internal AMI (karyawan PIC = karyawan user), Operational, dan semua Admin (2026-12-03, permintaan user). Email tetap ke
+ * PIC & Operational.
+ * Tampil sampai selesai; kunci memuat minggu ke-n sejak barang tiba, jadi yang dihapus muncul lagi tiap 7 hari.
  */
 async function loanFollowUpItems(db: PrismaClient, user: NotificationUser, todayIso: string): Promise<NotificationItem[]> {
   if (!inventoryEnabled({ isSuperAdmin: Boolean(user.isSuperAdmin) })) return [];
-  const seesAll = (await getOperationalUserIds(db)).includes(user.id);
+  const seesAll = user.role === "ADMIN" || (await getOperationalUserIds(db)).includes(user.id);
   if (!seesAll && !user.employeeId) return [];
   const loans = await db.demoLoan.findMany({
     where: { status: "FOLLOW_UP", ...(seesAll ? {} : { picId: user.employeeId! }) },

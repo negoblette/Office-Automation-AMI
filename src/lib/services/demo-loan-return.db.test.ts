@@ -9,6 +9,7 @@ import { listMyApprovalQueue } from "@/lib/services/approval-queries";
 import { createAsset } from "@/lib/services/asset";
 import { markDemoLoanDelivered, resolveLoanFollowUp, returnDemoLoan, scheduleLoanPickup, setItemSender, submitDemoLoan } from "@/lib/services/demo-loan";
 import { saveOperationalUsers } from "@/lib/services/inventory-access";
+import { getNotifications } from "@/lib/services/notifications";
 import { createRack } from "@/lib/services/storage-rack";
 import { assetSchema } from "@/lib/validators/asset";
 import { demoLoanSchema, resolveFollowUpSchema, returnDemoLoanSchema } from "@/lib/validators/demo-loan";
@@ -107,6 +108,13 @@ describe("pengembalian: tindak lanjut sebelum verifikasi engineer (revisi 2026-1
     // Email tindak lanjut pertama ke PIC (Sinta) & Operational (Devi).
     const emails = await buildLoanFollowUpEmails(testDb, loanId);
     expect(emails.map((email) => email.subject)).toEqual([expect.stringContaining("[Tindak Lanjut]"), expect.stringContaining("[Tindak Lanjut]")]);
+    // Notifikasi lonceng: PIC (Sinta), Operational (Devi), dan semua Admin (2026-12-03).
+    const followUpTitles = async (key: string) =>
+      (await getNotifications(testDb, await actor(key), TODAY)).filter((item) => item.key.startsWith("loanfollowup:")).map((item) => item.title);
+    const expected = [`Peminjaman ${(await testDb.demoLoan.findUniqueOrThrow({ where: { id: loanId } })).number} perlu tindak lanjut`];
+    for (const key of ["sinta", "devi", "ika", "rudy", "leonard"]) expect(await followUpTitles(key)).toEqual(expected);
+    expect(await followUpTitles("andi")).toEqual([]); // bukan Admin, PIC, maupun Operational
+    expect(await followUpTitles("yosep")).toEqual([]); // Approver bukan Admin
     // Semua unit tertahan sampai verifikasi disetujui — juga unit yang kembali Baik.
     await expect(submit("andi", [units[0]])).rejects.toThrow("MUE00YP");
 

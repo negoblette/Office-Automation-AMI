@@ -6,6 +6,7 @@ import { opportunityStatusSchema, salesActivitySchema, salesOpportunitySchema } 
 import { testDb } from "@/test/db";
 import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
+import { NOTIFICATION_KEY } from "@/lib/validators/notification";
 
 let u: Record<string, string>;
 let customerId: string;
@@ -44,6 +45,8 @@ describe("Notifikasi Portal Sales (2026-12-01)", () => {
       ["salestoday:2026-12-07", "1 aktivitas sales hari ini", "info"],
     ]);
     expect(items[1].detail).toBe("Demo siang");
+    // Kunci harus dikenal validator supaya notifikasi bisa dibuka / dihapus dari lonceng.
+    for (const item of items) expect(item.key).toMatch(NOTIFICATION_KEY);
     // Kepala Divisi tidak dibanjiri notifikasi aktivitas milik orang lain.
     expect(await salesItems("darwin")).toEqual([]);
   });
@@ -92,6 +95,7 @@ describe("Notifikasi Portal Sales (2026-12-01)", () => {
       [`Termin ${won.number} jatuh tempo 21 Des 2026`, "warning"],
     ]);
     expect(items[0]).toMatchObject({ kind: "payment", href: `/sales/opportunity/${won.id}`, detail: "PT Contoh Pelanggan - Kontrak Support · Support tahunan · Rp 100 · DP" });
+    for (const item of items) expect(item.key).toMatch(NOTIFICATION_KEY);
     expect(await salesItems("darwin")).toHaveLength(3);
     expect(await salesItems("ika")).toHaveLength(3);
     expect(await salesItems("andi")).toEqual([]);
