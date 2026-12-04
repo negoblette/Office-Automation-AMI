@@ -5,8 +5,8 @@ import { z } from "zod";
 import { type ActionResult, toActionError } from "@/lib/actions";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
-import { changeOpportunityStage, deleteOpportunity, saveOpportunity, setOpportunityInvoice, setOpportunityStatus } from "@/lib/services/sales-opportunity";
-import { opportunityInvoiceSchema, opportunityStageSchema, opportunityStatusSchema, salesOpportunitySchema } from "@/lib/validators/sales";
+import { changeOpportunityStage, deleteOpportunity, saveOpportunity, setInvoiceUnit, setOpportunityStatus } from "@/lib/services/sales-opportunity";
+import { invoiceUnitSchema, opportunityStageSchema, opportunityStatusSchema, salesOpportunitySchema } from "@/lib/validators/sales";
 
 const id = z.string().min(1);
 
@@ -57,11 +57,11 @@ export async function deleteOpportunityAction(opportunityId: string): Promise<Ac
   });
 }
 
-/** Pending Invoice (2026-12-04): tandai opportunity Win sudah di-invoice (masuk revenue) atau batalkan tandanya. */
-export async function setOpportunityInvoiceAction(opportunityId: string, values: unknown): Promise<ActionResult<undefined>> {
+/** Pending Invoice per tagihan (2026-12-04): tandai satu termin / item tanpa termin sudah di-invoice (masuk revenue) atau batalkan. */
+export async function setInvoiceUnitAction(values: unknown): Promise<ActionResult<undefined>> {
   const user = await requireSalesPortal();
   return run(async () => {
-    await setOpportunityInvoice(prisma, user, id.parse(opportunityId), opportunityInvoiceSchema.parse(values));
+    await setInvoiceUnit(prisma, user, invoiceUnitSchema.parse(values));
     return undefined;
   });
 }

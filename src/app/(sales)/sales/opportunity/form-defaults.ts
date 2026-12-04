@@ -33,6 +33,8 @@ export function newOpportunityDefaults(options: { customerId?: string; contactId
     contactId: options.contactId ?? "",
     ownerId: options.ownerId ?? "",
     stage: "PROSPECT",
+    // Wajib dipilih (2026-12-04); kosong sampai user memilih.
+    salesProcess: "" as Input["salesProcess"],
     expectedCloseDate: "",
     salesOrderNo: "",
     notes: "",
@@ -47,6 +49,8 @@ export function opportunityDefaults(opportunity: OpportunityDetail): Input {
     contactId: opportunity.contactId ?? "",
     ownerId: opportunity.ownerId,
     stage: opportunity.stage,
+    // Data lama tanpa sales process → wajib dipilih saat disimpan.
+    salesProcess: opportunity.salesProcess ?? ("" as Input["salesProcess"]),
     expectedCloseDate: opportunity.expectedCloseDate,
     salesOrderNo: opportunity.salesOrderNo ?? "",
     notes: opportunity.notes ?? "",

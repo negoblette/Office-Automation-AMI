@@ -326,11 +326,20 @@ per sales menyusul di Tahap 5.
 perusahaan master Customer (`vendorId`, migrasi `20261204090000` memindahkan vendor teks lama ke master); dipilih sebagai
 customer/vendor → otomatis diberi label Customer/Vendor. Cara bayar item opsional (`paymentMode` null = belum diatur), tanggal
 termin cicilan opsional. Opportunity: nomor SO opsional, tombol Duplikat (`/sales/opportunity/baru?dari=`), item bisa digeser
-(form). **Pending Invoice** (`/sales/invoice`): opportunity Win dicentang "sudah di-invoice" (`invoicedAt`,
-`setOpportunityInvoice`); yang sudah di-invoice tidak bisa Buka lagi sebelum tandanya dibatalkan. **Revenue** laporan = hanya
-opportunity yang sudah di-invoice, diakui per tanggal termin (sisa tanpa tanggal → tanggal invoice), COGS item dibagi sebanding
-(`revenueRecognition`, `src/lib/sales.ts`) — pembayaran 2027 masuk revenue 2027; tabel Revenue per Tahun. Nilai Win & pencapaian
-target tetap menurut tanggal closing; "Keberhasilan" diganti "% Win".
+(form). "Keberhasilan" diganti "% Win".
+**Revisi Sales #3 (2026-12-04) — invoice per tagihan & sales process:** **Pending Invoice** (`/sales/invoice`) mendaftar
+TAGIHAN opportunity Win: setiap termin item (`SalesPaymentTerm.invoicedAt`), atau item tanpa termin = satu tagihan seluruh
+nilainya (`SalesOpportunityItem.invoicedAt`); dicentang per tagihan dengan tanggal invoice ≤ hari ini (`listInvoiceUnits`,
+`setInvoiceUnit`, tercatat di riwayat). Migrasi `20261204120000` memindahkan `invoicedAt` lama di opportunity ke semua termin &
+item tanpa termin. **Revenue** = tagihan yang sudah di-invoice, diakui di TANGGAL INVOICE tagihan itu, COGS item dibagi
+sebanding nilai termin (`billingUnits` + `revenueRecognition`, `src/lib/sales.ts`) — termin 2027 baru jadi revenue saat
+di-invoice; tabel Revenue per Tahun. Ubah opportunity menulis ulang item, tanda invoice dipindah ke baris baru dengan kunci nama
+item + tanggal + nominal; tagihan yang sudah di-invoice tidak bisa diubah/dihapus, dan Buka lagi / Hapus opportunity diblok
+selama masih ada tagihan ter-invoice (baris opportunity dikunci `FOR UPDATE`). Pengingat termin melewati termin ter-invoice.
+Laporan: "Nilai Win" = nilai kontrak menurut tanggal closing (dasar pencapaian target, bukan revenue) + tabel Nilai Win per
+tahun jatuh tempo termin (`amountByDueYear`) + per Sales Process; daftar Win/Lost menampilkan pembagian per tahun & progres
+invoice. `SalesOpportunity.salesProcess` (`SalesProcess`: New Customer / New Solution / Expansion / Renewal, `SALES_PROCESS_LABEL`)
+wajib di form opportunity & duplikat; data lama boleh null.
 **Label perusahaan (2026-12-04):** `Customer.roles` (`CompanyRole[]`: Customer/Distributor/Vendor/Principal, minimal satu) diisi
 di dialog Tambah/Ubah Perusahaan & tampil di Customer & Project.
 **Ringkasan isian belum lengkap (2026-12-04):** `FormErrorSummary` (`components/form/form-error-summary.tsx`) tampil setelah

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Fragment } from "react";
 import { PrintLetterhead } from "@/components/print/letterhead";
 import { PrintToolbar } from "@/components/print/print-button";
 import { requireUser } from "@/lib/auth/guards";
@@ -6,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { parseExportIds } from "@/lib/export-ids";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { divisionLabels } from "@/lib/services/division";
-import { getHealthPrintData, HEALTH_MONTH, healthExportGroups, healthMonthlyGroups } from "@/lib/services/health-queries";
+import { getHealthPrintData, HEALTH_MONTH, healthExportGroups, healthMonthlyGroups, type HealthPrintRow } from "@/lib/services/health-queries";
 
 export const metadata: Metadata = { title: "Rekap Klaim Kesehatan" };
 
@@ -15,6 +16,61 @@ const STATUS_LABEL = { PENDING: "Menunggu", APPROVED: "Disetujui", REJECTED: "Di
 const monthLabel = (month: string) =>
   new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
 const EMPLOYEE_ID = /^[\w-]{1,64}$/;
+const shortDate = (iso: string) => formatDate(`${iso}T00:00:00Z`, "short");
+const payoutLabel = (payout: HealthPrintRow["payout"]) =>
+  payout ? `${new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${payout.month}-01T00:00:00Z`))}${payout.paid ? " · dibayar" : ""}` : "—";
+
+/** Baris klaim urut tanggal, dikelompokkan per tanggal (sama dengan detail klaim di aplikasi). Klaim lama tanpa baris → satu baris. */
+function groupByDate(row: HealthPrintRow): [string, HealthPrintRow["items"]][] {
+  const items = row.items.length ? row.items : [{ id: row.id, date: row.claimDate, category: row.category, note: row.note, amount: row.amount }];
+  const groups = new Map<string, HealthPrintRow["items"]>();
+  for (const item of [...items].sort((a, b) => a.date.localeCompare(b.date))) groups.set(item.date, [...(groups.get(item.date) ?? []), item]);
+  return [...groups.entries()];
+}
+
+/** Satu klaim: kepala (nomor, status, pembayaran, catatan), baris per tanggal + subtotal, total diajukan & disetujui. */
+function ClaimRows({ row }: { row: HealthPrintRow }) {
+  return (
+    <tbody>
+      <tr className="border-b border-black bg-black/[0.06] break-inside-avoid break-after-avoid">
+        <td colSpan={4} className="px-1.5 py-1.5">
+          <span className="font-semibold">{row.number}</span> · {STATUS_LABEL[row.status]} · Pembayaran: {payoutLabel(row.payout)}
+          {row.claimNote && <span className="block text-[11px]">Catatan: {row.claimNote}</span>}
+        </td>
+      </tr>
+      {groupByDate(row).map(([day, items]) => (
+        <Fragment key={day}>
+          {items.map((item) => (
+            <tr key={item.id} className="border-b border-black/20 align-top break-inside-avoid">
+              <td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap">{shortDate(item.date)}</td>
+              <td className="py-1.5 pr-2">{item.category}</td>
+              <td className="py-1.5 pr-2 whitespace-pre-line">{item.note || "—"}</td>
+              <td className="py-1.5 pr-1.5 text-right whitespace-nowrap tabular-nums">{formatRupiah(item.amount)}</td>
+            </tr>
+          ))}
+          <tr className="border-b border-black/20 break-inside-avoid">
+            <td colSpan={3} className="py-1 pr-2 text-right">
+              Subtotal {shortDate(day)}
+            </td>
+            <td className="py-1 pr-1.5 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(items.reduce((sum, item) => sum + item.amount, 0))}</td>
+          </tr>
+        </Fragment>
+      ))}
+      <tr className="break-inside-avoid">
+        <td colSpan={3} className="pt-1.5 pr-2 text-right font-semibold">
+          Total diajukan
+        </td>
+        <td className="pt-1.5 pr-1.5 text-right font-bold whitespace-nowrap tabular-nums">{formatRupiah(row.amount)}</td>
+      </tr>
+      <tr className="break-inside-avoid">
+        <td colSpan={3} className="pr-2 pb-4 text-right font-semibold">
+          Disetujui
+        </td>
+        <td className="pr-1.5 pb-4 text-right font-bold whitespace-nowrap tabular-nums">{row.approvedAmount === null ? "—" : formatRupiah(row.approvedAmount)}</td>
+      </tr>
+    </tbody>
+  );
+}
 
 /**
  * Ekspor PDF klaim kesehatan, dua cara:
@@ -115,44 +171,30 @@ export default async function CetakKesehatanPage({ searchParams }: { searchParam
               </p>
             </PrintLetterhead>
 
-            {/* Tanpa kartu plafon / terpakai / menunggu approval / sisa plafon (permintaan user 2026-11-23). */}
+            {/* Tanpa kartu plafon / terpakai / menunggu approval / sisa plafon (permintaan user 2026-11-23).
+                Rincian per baris klaim (2026-12-04, permintaan user): seperti detail klaim di aplikasi, bukan satu baris per klaim. */}
             <table className="w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-black text-left">
-                  {["Tanggal", "No. Klaim", "Kategori", "Keterangan", "Status", "Pembayaran", "Diajukan", "Disetujui"].map((h) => (
-                    <th key={h} className={`py-1.5 pr-2 font-semibold ${h === "Diajukan" || h === "Disetujui" ? "text-right" : ""}`}>
+                  {["Tanggal", "Kategori", "Keterangan", "Nominal"].map((h) => (
+                    <th key={h} className={`py-1.5 font-semibold ${h === "Nominal" ? "pr-1.5 text-right" : h === "Tanggal" ? "pr-2 pl-1.5" : "pr-2"}`}>
                       {h}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} className="border-b border-black/20 align-top break-inside-avoid">
-                    <td className="py-1.5 pr-2 whitespace-nowrap">{formatDate(`${r.claimDate}T00:00:00Z`, "short")}</td>
-                    <td className="py-1.5 pr-2 whitespace-nowrap">{r.number}</td>
-                    <td className="py-1.5 pr-2">{r.category}</td>
-                    <td className="py-1.5 pr-2">{r.note ?? "—"}</td>
-                    <td className="py-1.5 pr-2">{STATUS_LABEL[r.status]}</td>
-                    <td className="py-1.5 pr-2 whitespace-nowrap">
-                      {r.payout
-                        ? `${new Intl.DateTimeFormat("id-ID", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${r.payout.month}-01T00:00:00Z`))}${r.payout.paid ? " · dibayar" : ""}`
-                        : "—"}
-                    </td>
-                    <td className="py-1.5 pr-2 text-right whitespace-nowrap tabular-nums">{formatRupiah(r.amount)}</td>
-                    <td className="py-1.5 text-right whitespace-nowrap tabular-nums">{r.approvedAmount === null ? "—" : formatRupiah(r.approvedAmount)}</td>
-                  </tr>
-                ))}
-              </tbody>
+              {rows.map((r) => (
+                <ClaimRows key={r.id} row={r} />
+              ))}
               {/* Total disetujui hanya di rekap bulanan (permintaan user 2026-11-23); ekspor klaim pilihan tanpa total.
                   Bukan <tfoot>: tfoot diulang Chrome di bawah setiap lembar — total cukup sekali di akhir (2026-11-20). */}
               {month && (
                 <tbody className="text-sm break-inside-avoid">
-                  <tr>
-                    <td colSpan={7} className="pt-3 pr-2 text-right font-bold">
+                  <tr className="border-t border-black">
+                    <td colSpan={3} className="pt-3 pr-2 text-right font-bold">
                       Total disetujui (klaim {monthLabel(month)})
                     </td>
-                    <td className="pt-3 text-right font-bold whitespace-nowrap tabular-nums">{formatRupiah(approvedSelected)}</td>
+                    <td className="pt-3 pr-1.5 text-right font-bold whitespace-nowrap tabular-nums">{formatRupiah(approvedSelected)}</td>
                   </tr>
                 </tbody>
               )}

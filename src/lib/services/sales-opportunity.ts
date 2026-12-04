@@ -3,14 +3,15 @@
 // - Item opsional (2026-12-02): jenis, vendor, harga jual & harga beli (COGS). Nilai = Σ qty × harga jual, COGS = Σ qty ×
 //   harga beli (dihitung ulang di server, bukan dari browser).
 // - Termin pembayaran per item (2026-12-02): bayar penuh (tanggal opsional) atau cicil dengan tanggal bebas.
-// - Revisi 2026-12-04: SKU, vendor dari master Customer, cara bayar & tanggal termin opsional, nomor SO, Pending Invoice
-//   (opportunity Win → tandai sudah di-invoice; revenue diakui per tanggal termin, lihat `revenueRecognition`).
+// - Revisi 2026-12-04: SKU, vendor dari master Customer, cara bayar & tanggal termin opsional, nomor SO, Pending Invoice.
+// - Revisi #3 2026-12-04: invoice PER TAGIHAN — tiap termin (atau item tanpa termin) opportunity Win ditandai di-invoice
+//   sendiri (`setInvoiceUnit`); revenue = tagihan yang sudah di-invoice (`revenueRecognition`). Sales process wajib di form.
 // - Stage pipeline dengan probabilitas (`src/lib/sales.ts`); status Pending / Win / Lost; riwayat setiap perubahan.
 // - Hak lihat & ubah sama dengan Contact: staf Sales miliknya, Kepala Divisi Sales & Admin semua (`seesAllSales`).
 import type { CompanyRole, Prisma, PrismaClient, SalesOpportunityStatus, SalesStage } from "@/generated/prisma/client";
 import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import { COMPANY_ROLE_LABEL, HARDWARE_TYPE_SUGGESTIONS, opportunityTitle, opportunityTotal, SUPPLIER_ROLES, weightedAmount, winProbability } from "@/lib/sales";
-import type { OpportunityInvoiceInput, OpportunityStatusInput, SalesOpportunityInput } from "@/lib/validators/sales";
+import type { InvoiceUnitInput, OpportunityStatusInput, SalesOpportunityInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
 import { ServiceError } from "./errors";
@@ -38,7 +39,7 @@ const listSelect = {
   expectedCloseDate: true,
   closedDate: true,
   salesOrderNo: true,
-  invoicedAt: true,
+  salesProcess: true,
   ownerId: true,
   updatedAt: true,
   customer: { select: { id: true, name: true } },
@@ -62,7 +63,7 @@ function toListRow(row: Prisma.SalesOpportunityGetPayload<{ select: typeof listS
     expectedCloseDate: toJakartaIsoDate(row.expectedCloseDate),
     closedDate: row.closedDate ? toJakartaIsoDate(row.closedDate) : null,
     salesOrderNo: row.salesOrderNo,
-    invoicedAt: row.invoicedAt ? toJakartaIsoDate(row.invoicedAt) : null,
+    salesProcess: row.salesProcess,
     ownerId: row.ownerId,
     ownerName: personName(row.owner),
     customer: row.customer,
@@ -128,7 +129,8 @@ export async function getOpportunity(db: Db, viewer: Actor, opportunityId: strin
           unitPrice: true,
           unitCost: true,
           paymentMode: true,
-          terms: { orderBy: { dueDate: "asc" }, select: { id: true, dueDate: true, amount: true, note: true } },
+          invoicedAt: true,
+          terms: { orderBy: { sortOrder: "asc" }, select: { id: true, dueDate: true, amount: true, note: true, invoicedAt: true } },
         },
       },
       // Termin lama (per tahun/kuartal sebelum 2026-12-02) yang tidak terhubung ke item.
@@ -157,7 +159,8 @@ export async function getOpportunity(db: Db, viewer: Actor, opportunityId: strin
         unitCost,
         total: item.quantity * unitPrice,
         cogs: unitCost === null ? null : item.quantity * unitCost,
-        terms: item.terms.map((term) => ({ ...term, dueDate: term.dueDate ? toJakartaIsoDate(term.dueDate) : null, amount: Number(term.amount) })),
+        invoicedAt: isoOrNull(item.invoicedAt),
+        terms: item.terms.map((term) => ({ ...term, dueDate: isoOrNull(term.dueDate), amount: Number(term.amount), invoicedAt: isoOrNull(term.invoicedAt) })),
       };
     }),
     cogs: row.items.reduce((sum, item) => sum + (item.unitCost === null ? 0 : item.quantity * Number(item.unitCost)), 0),
@@ -167,6 +170,28 @@ export async function getOpportunity(db: Db, viewer: Actor, opportunityId: strin
 }
 
 export type OpportunityDetail = NonNullable<Awaited<ReturnType<typeof getOpportunity>>>;
+
+const isoOrNull = (date: Date | null) => (date ? toJakartaIsoDate(date) : null);
+
+/** Kunci baris opportunity (simpan / ganti status / tanda invoice tidak saling menimpa). */
+async function lockOpportunity(tx: Prisma.TransactionClient, opportunityId: string) {
+  await tx.$queryRaw`SELECT id FROM "SalesOpportunity" WHERE id = ${opportunityId} FOR UPDATE`;
+}
+
+/** Jumlah tagihan (termin / item tanpa termin) opportunity yang sudah ditandai di-invoice. */
+async function invoicedUnitCount(tx: Prisma.TransactionClient, opportunityId: string): Promise<number> {
+  const [terms, items] = await Promise.all([
+    tx.salesPaymentTerm.count({ where: { opportunityId, itemId: { not: null }, invoicedAt: { not: null } } }),
+    tx.salesOpportunityItem.count({ where: { opportunityId, invoicedAt: { not: null } } }),
+  ]);
+  return terms + items;
+}
+
+const INVOICED_LOCK_MESSAGE = "Opportunity ini punya tagihan yang sudah di-invoice. Batalkan tandanya dulu di menu Pending Invoice.";
+
+/** Identitas tagihan untuk mempertahankan tanda invoice saat item ditulis ulang (nama item + tanggal + nominal). */
+const termKey = (description: string, dueDate: string | null, amount: number) => `term|${description.trim().toLowerCase()}|${dueDate ?? ""}|${amount}`;
+const itemKey = (description: string, total: number) => `item|${description.trim().toLowerCase()}|${total}`;
 
 async function findEditable(tx: Prisma.TransactionClient, actor: Actor, opportunityId: string) {
   const opportunity = await tx.salesOpportunity.findFirst({ where: { id: opportunityId, ...(await visibleOpportunityWhere(tx, actor)) } });
@@ -187,6 +212,7 @@ async function recordHistory(
 
 export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunityId: string | null, input: SalesOpportunityInput) {
   return db.$transaction(async (tx) => {
+    if (opportunityId) await lockOpportunity(tx, opportunityId);
     const before = opportunityId ? await findEditable(tx, actor, opportunityId) : null;
     // Stage hanya berubah selama Pending; opportunity yang sudah Win/Lost dibuka lagi dulu.
     if (before && before.status !== "PENDING" && before.stage !== input.stage) {
@@ -222,17 +248,43 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
       amount,
       expectedCloseDate: fromIsoDate(input.expectedCloseDate),
       salesOrderNo: input.salesOrderNo,
+      salesProcess: input.salesProcess,
       notes: input.notes,
     };
     const after = before
       ? await tx.salesOpportunity.update({ where: { id: before.id }, data })
       : await tx.salesOpportunity.create({ data: { ...data, number: await nextDocumentNumber(tx, "OPP"), createdById: actor.id } });
 
+    // Tanda invoice yang sudah ada (per termin / item tanpa termin) dipindahkan ke baris barunya setelah ditulis ulang.
+    const invoiced = before
+      ? [
+          ...(
+            await tx.salesPaymentTerm.findMany({
+              where: { opportunityId: before.id, itemId: { not: null }, invoicedAt: { not: null } },
+              select: { dueDate: true, amount: true, invoicedAt: true, invoicedById: true, item: { select: { description: true } } },
+            })
+          ).map((t) => ({
+            key: termKey(t.item!.description, isoOrNull(t.dueDate), Number(t.amount)),
+            label: `${t.item!.description} (${t.dueDate ? toJakartaIsoDate(t.dueDate) : "tanpa tanggal"})`,
+            invoicedAt: t.invoicedAt!,
+            invoicedById: t.invoicedById,
+          })),
+          ...(
+            await tx.salesOpportunityItem.findMany({
+              where: { opportunityId: before.id, invoicedAt: { not: null } },
+              select: { description: true, quantity: true, unitPrice: true, invoicedAt: true, invoicedById: true },
+            })
+          ).map((i) => ({ key: itemKey(i.description, i.quantity * Number(i.unitPrice)), label: i.description, invoicedAt: i.invoicedAt!, invoicedById: i.invoicedById })),
+        ]
+      : [];
+
     // Item & termin ditulis ulang (termin lama tanpa item ikut terhapus — formnya sudah per item).
     if (before) {
       await tx.salesPaymentTerm.deleteMany({ where: { opportunityId: after.id } });
       await tx.salesOpportunityItem.deleteMany({ where: { opportunityId: after.id } });
     }
+    const created = new Map<string, { kind: "term" | "item"; id: string }[]>();
+    const remember = (key: string, unit: { kind: "term" | "item"; id: string }) => created.set(key, [...(created.get(key) ?? []), unit]);
     for (const [index, item] of input.items.entries()) {
       const total = item.quantity * item.unitPrice;
       // Bayar penuh bertanggal → satu termin; cicil → terminnya (tanggal boleh kosong); belum diatur → tanpa termin.
@@ -244,7 +296,7 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
           : item.paymentMode === "INSTALLMENT"
             ? item.installments
             : [];
-      await tx.salesOpportunityItem.create({
+      const row = await tx.salesOpportunityItem.create({
         data: {
           opportunityId: after.id,
           sortOrder: index,
@@ -269,7 +321,22 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
             })),
           },
         },
+        select: { id: true, terms: { select: { id: true, dueDate: true, amount: true } } },
       });
+      if (!row.terms.length) remember(itemKey(item.description, total), { kind: "item", id: row.id });
+      for (const term of row.terms) remember(termKey(item.description, isoOrNull(term.dueDate), Number(term.amount)), { kind: "term", id: term.id });
+    }
+    for (const unit of invoiced) {
+      const target = created.get(unit.key)?.shift();
+      if (!target) {
+        throw new ServiceError(
+          `Tagihan "${unit.label}" sudah di-invoice — nama item, tanggal, dan nominalnya tidak bisa diubah atau dihapus. Batalkan tanda invoice-nya dulu di menu Pending Invoice.`,
+          "items",
+        );
+      }
+      const data = { invoicedAt: unit.invoicedAt, invoicedById: unit.invoicedById };
+      if (target.kind === "term") await tx.salesPaymentTerm.update({ where: { id: target.id }, data });
+      else await tx.salesOpportunityItem.update({ where: { id: target.id }, data });
     }
 
     if (!before) await recordHistory(tx, actor.id, after, "Opportunity dibuat");
@@ -303,10 +370,11 @@ export async function changeOpportunityStage(db: PrismaClient, actor: Actor, opp
 /** Win / Lost (tanggal closing tidak boleh di masa depan) atau buka lagi ke Pending. */
 export async function setOpportunityStatus(db: PrismaClient, actor: Actor, opportunityId: string, input: OpportunityStatusInput) {
   return db.$transaction(async (tx) => {
+    await lockOpportunity(tx, opportunityId);
     const before = await findEditable(tx, actor, opportunityId);
     if (before.status === input.status) throw new ServiceError(`Opportunity sudah berstatus ${input.status === "WON" ? "Win" : input.status === "LOST" ? "Lost" : "Pending"}`);
     if (input.status !== "PENDING" && input.closedDate > toJakartaIsoDate()) throw new ServiceError("Tanggal closing tidak boleh di masa depan", "closedDate");
-    if (before.invoicedAt) throw new ServiceError("Opportunity sudah di-invoice. Batalkan tanda invoice dulu di menu Pending Invoice.");
+    if (await invoicedUnitCount(tx, before.id)) throw new ServiceError(INVOICED_LOCK_MESSAGE);
 
     const data =
       input.status === "PENDING"
@@ -322,7 +390,9 @@ export async function setOpportunityStatus(db: PrismaClient, actor: Actor, oppor
 
 export async function deleteOpportunity(db: PrismaClient, actor: Actor, opportunityId: string) {
   return db.$transaction(async (tx) => {
+    await lockOpportunity(tx, opportunityId);
     const before = await findEditable(tx, actor, opportunityId);
+    if (await invoicedUnitCount(tx, before.id)) throw new ServiceError(INVOICED_LOCK_MESSAGE);
     await tx.salesOpportunity.update({ where: { id: before.id }, data: { deletedAt: new Date() } });
     await logAudit(tx, { actorId: actor.id, action: "DELETE", entity: "SalesOpportunity", entityId: before.id, before });
   });
@@ -387,25 +457,151 @@ async function ensureCompanyRole(tx: Prisma.TransactionClient, company: { id: st
 }
 
 // ---------------------------------------------------------------------
-// Pending Invoice (2026-12-04)
+// Pending Invoice per tagihan (2026-12-04, revisi #3)
 // ---------------------------------------------------------------------
 
 /**
- * Tandai opportunity Win sudah di-invoice (tanggal invoice ≤ hari ini) atau batalkan tandanya. Yang sudah di-invoice
- * dihitung sebagai revenue di laporan (per tanggal termin; sisanya per tanggal invoice). Tercatat di riwayat & audit.
+ * Daftar tagihan opportunity Win yang terlihat: setiap termin item, dan item tanpa termin (seluruh nilainya). Dipakai menu
+ * Pending Invoice (belum / sudah di-invoice). Termin lama tanpa item (sebelum 2026-12-02) tidak ikut.
  */
-export async function setOpportunityInvoice(db: PrismaClient, actor: Actor, opportunityId: string, input: OpportunityInvoiceInput) {
-  return db.$transaction(async (tx) => {
-    const before = await findEditable(tx, actor, opportunityId);
-    if (before.status !== "WON") throw new ServiceError("Hanya opportunity Win yang bisa ditandai sudah di-invoice");
-    if (input.invoiced && input.invoiceDate > toJakartaIsoDate()) throw new ServiceError("Tanggal invoice tidak boleh di masa depan", "invoiceDate");
-    if (input.invoiced === Boolean(before.invoicedAt)) throw new ServiceError(input.invoiced ? "Opportunity sudah ditandai di-invoice" : "Opportunity belum di-invoice");
-    const after = await tx.salesOpportunity.update({
-      where: { id: before.id },
-      data: input.invoiced ? { invoicedAt: fromIsoDate(input.invoiceDate), invoicedById: actor.id } : { invoicedAt: null, invoicedById: null },
+export type InvoiceUnitRow = {
+  kind: "term" | "item";
+  id: string;
+  opportunityId: string;
+  number: string;
+  title: string;
+  salesOrderNo: string | null;
+  ownerName: string;
+  closedDate: string | null;
+  itemLabel: string;
+  /** "Termin 1/3", "Bayar penuh", "Seluruh nilai item". */
+  termLabel: string;
+  note: string | null;
+  dueDate: string | null;
+  amount: number;
+  invoicedAt: string | null;
+  invoicedByName: string | null;
+};
+
+export async function listInvoiceUnits(db: Db, viewer: Actor): Promise<InvoiceUnitRow[]> {
+  const rows = await db.salesOpportunity.findMany({
+    where: { ...(await visibleOpportunityWhere(db, viewer)), status: "WON" },
+    orderBy: { closedDate: "desc" },
+    select: {
+      id: true,
+      number: true,
+      name: true,
+      closedDate: true,
+      salesOrderNo: true,
+      customer: { select: { name: true } },
+      owner: personSelect,
+      items: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          id: true,
+          description: true,
+          quantity: true,
+          unitPrice: true,
+          paymentMode: true,
+          invoicedAt: true,
+          invoicedBy: personSelect,
+          terms: {
+            orderBy: { sortOrder: "asc" },
+            select: { id: true, dueDate: true, amount: true, note: true, invoicedAt: true, invoicedBy: personSelect },
+          },
+        },
+      },
+    },
+  });
+  return rows.flatMap((opp) => {
+    const base = {
+      opportunityId: opp.id,
+      number: opp.number,
+      title: opportunityTitle(opp.customer.name, opp.name),
+      salesOrderNo: opp.salesOrderNo,
+      ownerName: personName(opp.owner),
+      closedDate: isoOrNull(opp.closedDate),
+    };
+    return opp.items.flatMap((item): InvoiceUnitRow[] => {
+      const termCount = item.terms.length;
+      if (!termCount) {
+        const amount = item.quantity * Number(item.unitPrice);
+        if (amount <= 0) return [];
+        return [
+          {
+            ...base,
+            kind: "item",
+            id: item.id,
+            itemLabel: item.description,
+            termLabel: item.paymentMode === "FULL" ? "Bayar penuh" : "Seluruh nilai item",
+            note: null,
+            dueDate: null,
+            amount,
+            invoicedAt: isoOrNull(item.invoicedAt),
+            invoicedByName: item.invoicedBy ? personName(item.invoicedBy) : null,
+          },
+        ];
+      }
+      return item.terms.map((term, index) => ({
+        ...base,
+        kind: "term",
+        id: term.id,
+        itemLabel: item.description,
+        termLabel: item.paymentMode === "FULL" ? "Bayar penuh" : `Termin ${index + 1}/${termCount}`,
+        note: term.note,
+        dueDate: isoOrNull(term.dueDate),
+        amount: Number(term.amount),
+        invoicedAt: isoOrNull(term.invoicedAt),
+        invoicedByName: term.invoicedBy ? personName(term.invoicedBy) : null,
+      }));
     });
-    await recordHistory(tx, actor.id, after, input.invoiced ? `Sudah di-invoice (${input.invoiceDate})` : "Tanda invoice dibatalkan");
-    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "SalesOpportunity", entityId: after.id, before, after });
+  });
+}
+
+/**
+ * Tandai satu tagihan (termin / item tanpa termin) opportunity Win sudah di-invoice (tanggal ≤ hari ini) atau batalkan
+ * tandanya. Yang sudah di-invoice dihitung revenue di tanggal invoice-nya. Tercatat di riwayat opportunity & audit.
+ */
+export async function setInvoiceUnit(db: PrismaClient, actor: Actor, input: InvoiceUnitInput) {
+  return db.$transaction(async (tx) => {
+    const find = () =>
+      input.kind === "term"
+        ? tx.salesPaymentTerm.findUnique({
+            where: { id: input.id },
+            select: { opportunityId: true, itemId: true, dueDate: true, amount: true, invoicedAt: true, item: { select: { description: true } } },
+          })
+        : tx.salesOpportunityItem.findUnique({
+            where: { id: input.id },
+            select: { opportunityId: true, description: true, invoicedAt: true, _count: { select: { terms: true } } },
+          });
+    const first = await find();
+    if (!first) throw new ServiceError("Tagihan tidak ditemukan. Muat ulang halaman.");
+    await lockOpportunity(tx, first.opportunityId);
+    const unit = await find(); // dibaca ulang setelah dikunci (bisa saja baru ditulis ulang oleh Ubah opportunity)
+    if (!unit) throw new ServiceError("Tagihan tidak ditemukan. Muat ulang halaman.");
+    const opportunity = await findEditable(tx, actor, unit.opportunityId);
+    if (opportunity.status !== "WON") throw new ServiceError("Hanya tagihan opportunity Win yang bisa ditandai sudah di-invoice");
+    if ("itemId" in unit && !unit.itemId) throw new ServiceError("Termin lama tanpa item tidak bisa di-invoice. Ubah opportunity untuk mengatur termin per item.");
+    if ("_count" in unit && unit._count.terms > 0) throw new ServiceError("Item ini punya termin — tandai invoice per termin.");
+    if (input.invoiced && input.invoiceDate > toJakartaIsoDate()) throw new ServiceError("Tanggal invoice tidak boleh di masa depan", "invoiceDate");
+    if (input.invoiced === Boolean(unit.invoicedAt)) throw new ServiceError(input.invoiced ? "Tagihan ini sudah ditandai di-invoice" : "Tagihan ini belum di-invoice");
+
+    const data = input.invoiced ? { invoicedAt: fromIsoDate(input.invoiceDate), invoicedById: actor.id } : { invoicedAt: null, invoicedById: null };
+    const after =
+      input.kind === "term" ? await tx.salesPaymentTerm.update({ where: { id: input.id }, data }) : await tx.salesOpportunityItem.update({ where: { id: input.id }, data });
+    const label =
+      "item" in unit
+        ? `${unit.item?.description ?? "Termin"} ${unit.dueDate ? toJakartaIsoDate(unit.dueDate) : "tanpa tanggal"} (Rp ${Number(unit.amount).toLocaleString("id-ID")})`
+        : unit.description;
+    await recordHistory(tx, actor.id, opportunity, input.invoiced ? `Tagihan di-invoice ${input.invoiceDate}: ${label}` : `Tanda invoice dibatalkan: ${label}`);
+    await logAudit(tx, {
+      actorId: actor.id,
+      action: "UPDATE",
+      entity: input.kind === "term" ? "SalesPaymentTerm" : "SalesOpportunityItem",
+      entityId: input.id,
+      before: unit,
+      after,
+    });
     return after;
   });
 }

@@ -7,7 +7,7 @@ import { TableScroll } from "@/components/shared/table-scroll";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
-import { MONTH_LONG } from "@/lib/sales";
+import { MONTH_LONG, SALES_PROCESS_LABEL } from "@/lib/sales";
 import { type ReportPeriod, type ReportRow, reportYears, salesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
 import { MonthlyWinChart } from "../sales-charts";
@@ -124,7 +124,7 @@ export default async function SalesReportPage({
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label={`Win · ${periodLabel}`} value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`${scope.wonCount} Win · ${scope.lostCount} Lost`} />
+        <StatCard label={`Nilai Win · ${periodLabel}`} value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`Nilai kontrak · ${scope.wonCount} Win · ${scope.lostCount} Lost`} />
         <StatCard label="Target" value={scope.target === null ? "Belum ada" : formatRupiah(scope.target)} icon={Goal} footer={scope.target === null ? "Atur di menu Target" : scope.targetDerived ? "Termasuk target turunan" : periodLabel} />
         <StatCard label="Pencapaian" value={percent(scope.achievement)} icon={Percent} footer={scope.target === null ? "Belum ada target" : "Win ÷ target"} />
         <StatCard label={`Revenue · ${periodLabel}`} value={formatRupiah(scope.revenue)} icon={Coins} footer={`GP ${formatRupiah(scope.grossProfit)} · margin ${marginText(scope.margin)}`} />
@@ -159,18 +159,94 @@ export default async function SalesReportPage({
         </table>
       </TableScroll>
       <p className="-mt-3 text-sm text-muted-foreground">
-        Nilai Win = nilai opportunity Win menurut tanggal closing (dasar pencapaian target). % Win = Win ÷ (Win + Lost) di periode ini. Target &quot;turunan&quot; = dari target
-        tahunan ÷ 12 atau jumlah target bulanan. Pencapaian total hanya menghitung Win sales yang punya target.
+        Nilai Win = nilai kontrak opportunity Win menurut tanggal closing (dasar pencapaian target) — termasuk termin yang jatuh tempo tahun berikutnya; itu bukan
+        revenue. % Win = Win ÷ (Win + Lost) di periode ini. Target &quot;turunan&quot; = dari target tahunan ÷ 12 atau jumlah target bulanan. Pencapaian total hanya
+        menghitung Win sales yang punya target.
       </p>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <TableScroll as="section" label={`Nilai Win menurut tahun jatuh tempo ${periodLabel}`} className="rounded-2xl bg-card shadow-card">
+          <table className="w-full min-w-[420px] text-sm">
+            <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">
+              Nilai Win per Tahun Jatuh Tempo · {periodLabel}
+              <span className="block text-sm font-normal text-muted-foreground">
+                Kontrak yang Win di periode ini dibagi menurut tanggal termin pembayarannya. Masuk revenue setelah termin di-invoice.
+              </span>
+            </caption>
+            {report.wonByDueYear.length === 0 ? (
+              <tbody>
+                <tr>
+                  <td className="px-4 pb-4 text-muted-foreground">Tidak ada opportunity Win di periode ini.</td>
+                </tr>
+              </tbody>
+            ) : (
+              <>
+                <thead className="bg-muted/60 text-left">
+                  <tr>
+                    <th className={cn(TH, "px-4")}>Jatuh tempo</th>
+                    <th className={cn(TH, "text-right")}>Nilai</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {report.wonByDueYear.map((entry) => (
+                    <tr key={entry.year ?? "none"}>
+                      <th scope="row" className={cn("px-4 py-3 text-left font-semibold", entry.year === null && "font-normal text-muted-foreground")}>
+                        {entry.year ?? "Tanpa tanggal / belum dijadwalkan"}
+                      </th>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(entry.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </>
+            )}
+          </table>
+        </TableScroll>
+
+        <TableScroll as="section" label={`Win dan Lost per sales process ${periodLabel}`} className="rounded-2xl bg-card shadow-card">
+          <table className="w-full min-w-[420px] text-sm">
+            <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">Per Sales Process · {periodLabel}</caption>
+            {report.byProcess.length === 0 ? (
+              <tbody>
+                <tr>
+                  <td className="px-4 pb-4 text-muted-foreground">Tidak ada opportunity Win / Lost di periode ini.</td>
+                </tr>
+              </tbody>
+            ) : (
+              <>
+                <thead className="bg-muted/60 text-left">
+                  <tr>
+                    <th className={cn(TH, "px-4")}>Sales process</th>
+                    <th className={cn(TH, "text-right")}>Nilai Win</th>
+                    <th className={cn(TH, "text-right")}>Win</th>
+                    <th className={cn(TH, "text-right")}>Lost</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {report.byProcess.map((entry) => (
+                    <tr key={entry.process ?? "none"}>
+                      <th scope="row" className={cn("px-4 py-3 text-left font-semibold", entry.process === null && "font-normal text-muted-foreground")}>
+                        {entry.process ? SALES_PROCESS_LABEL[entry.process] : "Belum diisi"}
+                      </th>
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(entry.wonAmount)}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{entry.wonCount}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{entry.lostCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </>
+            )}
+          </table>
+        </TableScroll>
+      </div>
 
       <TableScroll as="section" label={`Revenue, COGS, dan gross profit ${periodLabel}`} className="rounded-2xl bg-card shadow-card">
         <table className="w-full min-w-[640px] text-sm">
           <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">
             Revenue, COGS & Gross Profit · {periodLabel}
             <span className="block text-sm font-normal text-muted-foreground">
-              Hanya opportunity Win yang sudah di-invoice, diakui per tanggal termin pembayaran (termin tanpa tanggal → tanggal invoice).
+              Hanya termin opportunity Win yang sudah di-invoice, diakui di tanggal invoice-nya (termin 2027 baru masuk saat di-invoice).
               COGS = qty × harga beli item, ikut dibagi per termin.
-              {report.pendingInvoice.count > 0 && ` Belum di-invoice: ${report.pendingInvoice.count} opportunity (${formatRupiah(report.pendingInvoice.amount)}).`}
+              {report.pendingInvoice.count > 0 && ` Belum di-invoice: ${report.pendingInvoice.count} tagihan (${formatRupiah(report.pendingInvoice.amount)}).`}
             </span>
           </caption>
           <thead className="bg-muted/60 text-left">
@@ -196,13 +272,13 @@ export default async function SalesReportPage({
           <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">
             Revenue per Tahun
             <span className="block text-sm font-normal text-muted-foreground">
-              {selectedNames ? `Sales: ${selectedNames}. ` : ""}Kontrak multi year terbagi menurut tahun termin pembayarannya.
+              {selectedNames ? `Sales: ${selectedNames}. ` : ""}Kontrak multi year terbagi menurut tanggal invoice tiap termin.
             </span>
           </caption>
           {report.revenueByYear.length === 0 ? (
             <tbody>
               <tr>
-                <td className="px-4 pb-4 text-muted-foreground">Belum ada revenue — tandai opportunity Win yang sudah di-invoice di menu Pending Invoice.</td>
+                <td className="px-4 pb-4 text-muted-foreground">Belum ada revenue — tandai termin yang sudah di-invoice di menu Pending Invoice.</td>
               </tr>
             </tbody>
           ) : (

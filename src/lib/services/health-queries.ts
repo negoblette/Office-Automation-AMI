@@ -328,6 +328,10 @@ export type HealthPrintRow = {
   status: RequestStatus;
   /** Bulan pembayaran (YYYY-MM) & sudah dibayar? */
   payout: { month: string; paid: boolean } | null;
+  /** Catatan klaim (bukan catatan baris). */
+  claimNote: string | null;
+  /** Baris klaim (2026-12-04: PDF menampilkan rincian per baris seperti detail klaim di aplikasi). */
+  items: { id: string; date: string; category: string; note: string | null; amount: number }[];
 };
 
 /**
@@ -359,6 +363,8 @@ export async function getHealthPrintData(db: PrismaClient, employeeId: string, y
     approvedAmount: c.approvedAmount === null ? null : Number(c.approvedAmount),
     status: c.status,
     payout: c.payouts[0] ? { month: toJakartaIsoDate(c.payouts[0].periodMonth).slice(0, 7), paid: c.payouts[0].paidAt !== null } : null,
+    claimNote: c.note,
+    items: c.items.map((item) => ({ id: item.id, date: toJakartaIsoDate(item.date), category: item.category.name, note: item.note, amount: Number(item.amount) })),
   }));
   // Sama dengan ringkasan kesehatan: disetujui memakai nominal disetujui, menunggu memakai nominal diajukan.
   const approved = rows.filter((r) => r.status === "APPROVED").reduce((n, r) => n + (r.approvedAmount ?? r.amount), 0);

@@ -10,12 +10,13 @@ import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import {
+  amountByDueYear,
   itemCategoryLabel,
   OPPORTUNITY_STATUS_LABEL,
   OPPORTUNITY_STATUS_VARIANT,
   PAYMENT_MODE_UNSET_LABEL,
-  paymentSchedule,
   SALES_PAYMENT_MODE_LABEL,
+  SALES_PROCESS_LABEL,
   SALES_STAGE_LABEL,
 } from "@/lib/sales";
 import { activityFormOptions, listActivities } from "@/lib/services/sales-activity";
@@ -44,17 +45,34 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
   const { id } = await params;
   const opportunity = await getOpportunity(prisma, user, id);
   if (!opportunity) notFound();
-  const schedule = paymentSchedule(
-    opportunity.items.map((item) => ({
-      description: item.description,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      paymentMode: item.paymentMode,
-      fullDueDate: item.paymentMode === "FULL" ? (item.terms[0]?.dueDate ?? null) : null,
-      installments: item.paymentMode === "INSTALLMENT" ? item.terms : [],
-    })),
-  );
-  const scheduled = schedule.entries.reduce((sum, entry) => sum + entry.amount, 0);
+  // Tagihan (invoice per termin, 2026-12-04): setiap termin item; item tanpa termin = satu tagihan seluruh nilainya.
+  const bills = opportunity.items
+    .flatMap((item) =>
+      item.terms.length
+        ? item.terms.map((term, index) => ({
+            key: term.id,
+            dueDate: term.dueDate,
+            itemLabel: item.description,
+            detail: [item.paymentMode === "FULL" ? "Bayar penuh" : `Termin ${index + 1}/${item.terms.length}`, term.note].filter(Boolean).join(" · "),
+            amount: term.amount,
+            invoicedAt: term.invoicedAt,
+          }))
+        : item.total > 0
+          ? [
+              {
+                key: item.id,
+                dueDate: null,
+                itemLabel: item.description,
+                detail: item.paymentMode ? `${SALES_PAYMENT_MODE_LABEL[item.paymentMode]} · belum dijadwalkan` : `Cara bayar ${PAYMENT_MODE_UNSET_LABEL.toLowerCase()}`,
+                amount: item.total,
+                invoicedAt: item.invoicedAt,
+              },
+            ]
+          : [],
+    )
+    .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
+  const billsByYear = amountByDueYear(bills);
+  const invoicedBills = bills.filter((bill) => bill.invoicedAt);
   const grossProfit = opportunity.amount - opportunity.cogs;
   const margin = opportunity.amount > 0 ? Math.round((grossProfit / opportunity.amount) * 1000) / 10 : null;
   const [activities, activityOptions] = await Promise.all([listActivities(prisma, user, { opportunityId: opportunity.id }), activityFormOptions(prisma, user)]);
@@ -141,15 +159,16 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
           <Info label="Sales pemilik">{opportunity.ownerName}</Info>
           <Info label="Perkiraan closing">{isoDate(opportunity.expectedCloseDate)}</Info>
           <Info label="Tanggal closing">{opportunity.closedDate ? isoDate(opportunity.closedDate) : "—"}</Info>
+          <Info label="Sales process">{opportunity.salesProcess ? SALES_PROCESS_LABEL[opportunity.salesProcess] : "—"}</Info>
           <Info label="Nomor SO">{opportunity.salesOrderNo ?? "—"}</Info>
           <Info label="Invoice">
-            {opportunity.status !== "WON" ? (
+            {opportunity.status !== "WON" || bills.length === 0 ? (
               "—"
-            ) : opportunity.invoicedAt ? (
-              `Sudah di-invoice ${isoDate(opportunity.invoicedAt)}`
+            ) : invoicedBills.length === bills.length ? (
+              `Semua tagihan sudah di-invoice (${bills.length})`
             ) : (
               <Link href="/sales/invoice" className="text-warning hover:underline">
-                Belum di-invoice (Pending Invoice)
+                {invoicedBills.length}/{bills.length} tagihan sudah di-invoice
               </Link>
             )}
           </Info>
@@ -231,9 +250,17 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
       </TableScroll>
 
       <TableScroll as="section" label="Termin pembayaran" className="rounded-2xl bg-card shadow-card">
-        <table className="w-full min-w-[560px] text-sm">
-          <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">Termin Pembayaran</caption>
-          {schedule.entries.length === 0 && opportunity.legacyTerms.length === 0 ? (
+        <table className="w-full min-w-[720px] text-sm">
+          <caption className="px-4 pt-4 pb-2 text-left">
+            <span className="block text-[19px] font-semibold">Termin Pembayaran & Invoice</span>
+            {billsByYear.length > 0 && (
+              <span className="mt-1 block text-sm font-normal text-muted-foreground">
+                Menurut tahun jatuh tempo:{" "}
+                {billsByYear.map((entry) => `${entry.year ?? "Tanpa tanggal"} ${formatRupiah(entry.amount)}`).join(" · ")}
+              </span>
+            )}
+          </caption>
+          {bills.length === 0 && opportunity.legacyTerms.length === 0 ? (
             <tbody>
               <tr>
                 <td className="px-4 pb-4 text-muted-foreground">Belum ada termin.</td>
@@ -243,22 +270,31 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
             <>
               <thead className="bg-muted/60">
                 <tr>
-                  <th className={TH}>Tanggal</th>
+                  <th className={TH}>Jatuh tempo</th>
                   <th className={TH}>Item</th>
                   <th className={TH}>Keterangan</th>
                   <th className={cn(TH, "text-right")}>Nominal</th>
+                  <th className={TH}>Invoice</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {schedule.entries.map((entry, index) => (
-                  <tr key={`${entry.dueDate}-${index}`}>
-                    <td className="px-4 py-3 font-medium whitespace-nowrap">{entry.dueDate ? isoDate(entry.dueDate) : "Tanpa tanggal"}</td>
-                    <td className="px-4 py-3">{entry.itemLabel}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {SALES_PAYMENT_MODE_LABEL[entry.mode]}
-                      {entry.note ? ` · ${entry.note}` : ""}
+                {bills.map((bill) => (
+                  <tr key={bill.key}>
+                    <td className="px-4 py-3 font-medium whitespace-nowrap">{bill.dueDate ? isoDate(bill.dueDate) : <span className="text-muted-foreground">Tanpa tanggal</span>}</td>
+                    <td className="px-4 py-3">{bill.itemLabel}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{bill.detail}</td>
+                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(bill.amount)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {bill.invoicedAt ? (
+                        <span className="text-success">Sudah · {isoDate(bill.invoicedAt)}</span>
+                      ) : opportunity.status === "WON" ? (
+                        <Link href="/sales/invoice" className="text-warning hover:underline">
+                          Belum di-invoice
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(entry.amount)}</td>
                   </tr>
                 ))}
                 {opportunity.legacyTerms.map((term) => (
@@ -267,18 +303,24 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                     <td className="px-4 py-3 text-muted-foreground">Seluruh opportunity (termin lama)</td>
                     <td className="px-4 py-3 text-muted-foreground">{term.note ?? "—"}</td>
                     <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(term.amount)}</td>
+                    <td className="px-4 py-3 text-muted-foreground">—</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="border-t border-border">
                   <th scope="row" colSpan={3} className="px-4 py-3 text-right font-semibold">
-                    Terjadwal
-                    {schedule.unscheduled > 0 && opportunity.legacyTerms.length === 0 && <span className="block text-xs font-normal text-muted-foreground">Belum dijadwalkan: {formatRupiah(schedule.unscheduled)}</span>}
+                    Total
+                    {opportunity.status === "WON" && bills.length > 0 && (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        Sudah di-invoice: {formatRupiah(invoicedBills.reduce((sum, bill) => sum + bill.amount, 0))}
+                      </span>
+                    )}
                   </th>
                   <td className="px-4 py-3 text-right text-base font-bold whitespace-nowrap tabular-nums">
-                    {formatRupiah(scheduled + opportunity.legacyTerms.reduce((sum, term) => sum + term.amount, 0))}
+                    {formatRupiah(bills.reduce((sum, bill) => sum + bill.amount, 0) + opportunity.legacyTerms.reduce((sum, term) => sum + term.amount, 0))}
                   </td>
+                  <td />
                 </tr>
               </tfoot>
             </>

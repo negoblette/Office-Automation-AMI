@@ -101,13 +101,13 @@ describe("Aktivitas Portal Sales (Tahap 4, 2026-12-01)", () => {
       testDb,
       sinta,
       null,
-      salesOpportunitySchema.parse({ name: "Server 2027", customerId, stage: "PROSPECT", expectedCloseDate: "2027-01-31", items: [salesItem({ description: "Server" })] }),
+      salesOpportunitySchema.parse({ name: "Server 2027", customerId, stage: "PROSPECT", salesProcess: "NEW_CUSTOMER", expectedCloseDate: "2027-01-31", items: [salesItem({ description: "Server" })] }),
     );
     const darwinOpp = await saveOpportunity(
       testDb,
       darwin,
       null,
-      salesOpportunitySchema.parse({ name: "Milik Darwin", customerId, ownerId: darwin.id, stage: "PROSPECT", expectedCloseDate: "2027-01-31", items: [salesItem({ description: "Server" })] }),
+      salesOpportunitySchema.parse({ name: "Milik Darwin", customerId, ownerId: darwin.id, stage: "PROSPECT", salesProcess: "NEW_CUSTOMER", expectedCloseDate: "2027-01-31", items: [salesItem({ description: "Server" })] }),
     );
 
     const linked = await saveActivity(testDb, sinta, null, input({ contactId: contact.id, opportunityId: opportunity.id }), NOW);

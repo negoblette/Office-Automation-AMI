@@ -9,11 +9,12 @@ import {
   listOpportunities,
   opportunityFormOptions,
   saveOpportunity,
-  setOpportunityInvoice,
+  listInvoiceUnits,
+  setInvoiceUnit,
   setOpportunityStatus,
   summarizeOpportunities,
 } from "@/lib/services/sales-opportunity";
-import { opportunityInvoiceSchema, opportunityStatusSchema, salesContactSchema, salesOpportunitySchema } from "@/lib/validators/sales";
+import { invoiceUnitSchema, opportunityStatusSchema, salesContactSchema, salesOpportunitySchema } from "@/lib/validators/sales";
 import { createTestEmployee, testDb } from "@/test/db";
 import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
@@ -32,6 +33,7 @@ const input = (values: Record<string, unknown> = {}) =>
     contactId: "",
     ownerId: "",
     stage: "PROSPECT",
+    salesProcess: "NEW_CUSTOMER",
     expectedCloseDate: "2027-03-31",
     notes: "",
     items: [
@@ -295,25 +297,61 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     ]);
   });
 
-  it("Pending Invoice: hanya opportunity Win; tanggal ≤ hari ini; sudah di-invoice → tidak bisa dibuka lagi sebelum tandanya dibatalkan", async () => {
+  it("sales process wajib dipilih dan tersimpan", async () => {
+    expect(() => input({ salesProcess: "" })).toThrow("Sales process wajib dipilih");
     const sinta = await actor("sinta");
-    const { id } = await saveOpportunity(testDb, sinta, null, input());
-    await expect(setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: true, invoiceDate: "2026-11-30" }))).rejects.toThrow(
-      "Hanya opportunity Win",
-    );
-    await setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "WON", closedDate: "2026-11-20" }));
-    await expect(setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: true, invoiceDate: "2999-01-01" }))).rejects.toThrow(
-      "tidak boleh di masa depan",
-    );
-    await setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: true, invoiceDate: "2026-11-30" }));
-    let detail = (await getOpportunity(testDb, sinta, id))!;
-    expect(detail.invoicedAt).toBe("2026-11-30");
-    expect(detail.history[0].note).toBe("Sudah di-invoice (2026-11-30)");
+    const { id } = await saveOpportunity(testDb, sinta, null, input({ salesProcess: "RENEWAL" }));
+    expect((await getOpportunity(testDb, sinta, id))!.salesProcess).toBe("RENEWAL");
+  });
 
-    await expect(setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "PENDING" }))).rejects.toThrow("Batalkan tanda invoice dulu");
-    await setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: false }));
+  it("Pending Invoice per termin: hanya Win; tanggal ≤ hari ini; tanda bertahan saat diubah; terkunci sampai dibatalkan", async () => {
+    const sinta = await actor("sinta");
+    const items = (firstTerm = 40, secondTerm = 60) => [
+      salesItem({ description: "Lisensi 2 tahun", unitPrice: 100, paymentMode: "INSTALLMENT", installments: [{ dueDate: "2026-11-25", amount: firstTerm, note: "Tahun 1" }, { dueDate: "2027-06-01", amount: secondTerm, note: "" }] }),
+      salesItem({ description: "Instalasi", unitPrice: 15, paymentMode: "" }),
+    ];
+    const { id } = await saveOpportunity(testDb, sinta, null, input({ items: items() }));
+    expect(await listInvoiceUnits(testDb, sinta)).toEqual([]);
+    const termIds = (await testDb.salesPaymentTerm.findMany({ where: { opportunityId: id }, orderBy: { dueDate: "asc" }, select: { id: true } })).map((t) => t.id);
+    const mark = (unit: { kind: string; id: string }, invoiceDate?: string) =>
+      setInvoiceUnit(testDb, sinta, invoiceUnitSchema.parse(invoiceDate ? { ...unit, invoiced: true, invoiceDate } : { ...unit, invoiced: false }));
+    await expect(mark({ kind: "term", id: termIds[0] }, "2026-11-30")).rejects.toThrow("Hanya tagihan opportunity Win");
+
+    await setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "WON", closedDate: "2026-11-20" }));
+    const units = await listInvoiceUnits(testDb, sinta);
+    expect(units.map((unit) => [unit.kind, unit.itemLabel, unit.termLabel, unit.dueDate, unit.amount, unit.invoicedAt])).toEqual([
+      ["term", "Lisensi 2 tahun", "Termin 1/2", "2026-11-25", 40, null],
+      ["term", "Lisensi 2 tahun", "Termin 2/2", "2027-06-01", 60, null],
+      ["item", "Instalasi", "Seluruh nilai item", null, 15, null],
+    ]);
+    const itemWithTerms = await testDb.salesOpportunityItem.findFirstOrThrow({ where: { opportunityId: id, description: "Lisensi 2 tahun" } });
+    await expect(mark({ kind: "item", id: itemWithTerms.id }, "2026-11-30")).rejects.toThrow("tandai invoice per termin");
+    await expect(mark({ kind: "term", id: termIds[0] }, "2999-01-01")).rejects.toThrow("tidak boleh di masa depan");
+
+    await mark({ kind: "term", id: termIds[0] }, "2026-11-30");
+    await mark({ kind: "item", id: units[2].id }, "2026-12-01");
+    await expect(mark({ kind: "term", id: termIds[0] }, "2026-11-30")).rejects.toThrow("sudah ditandai");
+    let detail = (await getOpportunity(testDb, sinta, id))!;
+    expect(detail.items.map((item) => [item.invoicedAt, item.terms.map((t) => t.invoicedAt)])).toEqual([
+      [null, ["2026-11-30", null]],
+      ["2026-12-01", []],
+    ]);
+    expect(detail.history.slice(0, 2).map((h) => h.note)).toEqual(["Tagihan di-invoice 2026-12-01: Instalasi", "Tagihan di-invoice 2026-11-30: Lisensi 2 tahun 2026-11-25 (Rp 40)"]);
+
+    // Ubah opportunity (item & termin ditulis ulang) → tanda invoice tetap di termin/item yang sama.
+    await saveOpportunity(testDb, sinta, id, input({ items: items(), notes: "Catatan baru", stage: "PROSPECT" }));
     detail = (await getOpportunity(testDb, sinta, id))!;
-    expect(detail.invoicedAt).toBeNull();
+    expect(detail.items.map((item) => [item.invoicedAt, item.terms.map((t) => t.invoicedAt)])).toEqual([
+      [null, ["2026-11-30", null]],
+      ["2026-12-01", []],
+    ]);
+    // Termin yang sudah di-invoice tidak boleh diubah nominalnya.
+    await expect(saveOpportunity(testDb, sinta, id, input({ items: items(50, 50) }))).rejects.toThrow('Tagihan "Lisensi 2 tahun (2026-11-25)" sudah di-invoice');
+
+    await expect(setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "PENDING" }))).rejects.toThrow("Batalkan tandanya dulu");
+    await expect(deleteOpportunity(testDb, sinta, id)).rejects.toThrow("Batalkan tandanya dulu");
+    await mark({ kind: "term", id: (await listInvoiceUnits(testDb, sinta))[0].id });
+    await mark({ kind: "item", id: (await listInvoiceUnits(testDb, sinta))[2].id });
     await expect(setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "PENDING" }))).resolves.toBeTruthy();
   });
 });

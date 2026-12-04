@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { formatDate, formatRupiah } from "@/lib/format";
-import { MONTH_SHORT } from "@/lib/sales";
+import type { SalesProcess } from "@/generated/prisma/enums";
+import { formatCompactRupiah, MONTH_SHORT, SALES_PROCESS_LABEL } from "@/lib/sales";
 import { cn } from "@/lib/utils";
 
 type PeriodKind = "tahun" | "kuartal" | "bulan";
@@ -168,7 +169,11 @@ type ClosedDeal = {
   amount: number;
   cogs: number | null;
   grossProfit: number | null;
-  invoicedAt: string | null;
+  salesProcess: SalesProcess | null;
+  /** Nilai kontrak Win dibagi menurut tahun jatuh tempo termin (null = tanpa tanggal). */
+  byDueYear: { year: number | null; amount: number }[];
+  /** Tagihan yang sudah di-invoice / semua tagihan (Win saja). */
+  invoiceProgress: { done: number; total: number } | null;
   lostReason: string | null;
 };
 
@@ -217,7 +222,7 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                 <th className={TH}>Opportunity</th>
                 <th className={TH}>Sales</th>
                 <th className={TH}>Status</th>
-                <th className={cn(TH, "text-right")}>Nilai</th>
+                <th className={cn(TH, "text-right")}>Nilai kontrak</th>
                 <th className={cn(TH, "text-right")}>COGS</th>
                 <th className={cn(TH, "text-right")}>Gross profit</th>
                 <th className={TH}>Alasan Lost</th>
@@ -231,16 +236,30 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                     <a href={`/sales/opportunity/${deal.id}`} className="font-semibold hover:underline">
                       {deal.title}
                     </a>
-                    <span className="block font-mono text-xs text-muted-foreground">{deal.number}</span>
+                    <span className="block font-mono text-xs text-muted-foreground">
+                      {deal.number}
+                      {deal.salesProcess && <span className="font-sans"> · {SALES_PROCESS_LABEL[deal.salesProcess]}</span>}
+                    </span>
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">{deal.ownerName}</td>
                   <td className="px-3 py-3">
                     <StatusBadge variant={deal.status === "WON" ? "success" : "danger"}>{deal.status === "WON" ? "Win" : "Lost"}</StatusBadge>
-                    {deal.status === "WON" && (
-                      <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">{deal.invoicedAt ? "Sudah invoice" : "Belum invoice"}</span>
+                    {deal.invoiceProgress && deal.invoiceProgress.total > 0 && (
+                      <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">
+                        Invoice {deal.invoiceProgress.done}/{deal.invoiceProgress.total} termin
+                      </span>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(deal.amount)}</td>
+                  <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                    {formatRupiah(deal.amount)}
+                    {/* Kontrak multi year: tampilkan pembagian per tahun jatuh tempo (mis. 2026 / 2027). */}
+                    {(deal.byDueYear.length > 1 || (deal.byDueYear[0] && deal.byDueYear[0].year !== Number(deal.closedDate.slice(0, 4)))) &&
+                      deal.byDueYear.map((entry) => (
+                        <span key={entry.year ?? "none"} className="block text-xs text-muted-foreground">
+                          {entry.year ?? "Tanpa tanggal"}: {formatCompactRupiah(entry.amount)}
+                        </span>
+                      ))}
+                  </td>
                   <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{deal.cogs === null ? "—" : formatRupiah(deal.cogs)}</td>
                   <td className={cn("px-3 py-3 text-right whitespace-nowrap tabular-nums", (deal.grossProfit ?? 0) < 0 && "text-danger")}>
                     {deal.grossProfit === null ? "—" : formatRupiah(deal.grossProfit)}

@@ -1,6 +1,6 @@
 // Validasi Portal Sales (2026-12-01).
 import { z } from "zod";
-import { SalesActivityType, SalesItemCategory, SalesLicenseTerm, SalesPaymentMode, SalesServiceProvider, SalesStage } from "@/generated/prisma/enums";
+import { SalesActivityType, SalesItemCategory, SalesLicenseTerm, SalesPaymentMode, SalesProcess, SalesServiceProvider, SalesStage } from "@/generated/prisma/enums";
 import { formatRupiah } from "@/lib/format";
 import { opportunityTotal } from "@/lib/sales";
 import { amountSchema, emailSchema, isoDateSchema, optionalField, personNameSchema, textSchema } from "./common";
@@ -102,6 +102,8 @@ export const salesOpportunitySchema = z
     contactId: optionalField(z.string().min(1)),
     ownerId: optionalField(z.string().min(1)),
     stage: z.enum(SalesStage, { error: "Stage wajib dipilih" }),
+    /** Sales process (2026-12-04): New Customer / New Solution / Expansion / Renewal. */
+    salesProcess: z.enum(SalesProcess, { error: "Sales process wajib dipilih" }),
     expectedCloseDate: isoDateSchema,
     /** Nomor Sales Order (opsional, 2026-12-04). */
     salesOrderNo: optionalField(textSchema("Nomor SO", { max: 60 })),
@@ -168,9 +170,13 @@ export type SalesTargetInput = z.infer<typeof salesTargetSchema>;
 // Pending Invoice (2026-12-04)
 // ---------------------------------------------------------------------
 
-/** Tandai opportunity Win sudah di-invoice (tanggal invoice wajib) atau batalkan tandanya. */
-export const opportunityInvoiceSchema = z.discriminatedUnion("invoiced", [
-  z.object({ invoiced: z.literal(true), invoiceDate: isoDateSchema }),
-  z.object({ invoiced: z.literal(false) }),
+/**
+ * Invoice per tagihan (2026-12-04, revisi #3): satu termin (`kind: "term"`) atau satu item yang belum punya termin
+ * (`kind: "item"`, seluruh nilai item). Dicentang = sudah di-invoice (tanggal invoice wajib) atau batalkan tandanya.
+ */
+const invoiceUnitRef = { kind: z.enum(["term", "item"], { error: "Jenis tagihan tidak dikenal" }), id: z.string().min(1, { error: "Tagihan tidak dikenal" }) };
+export const invoiceUnitSchema = z.discriminatedUnion("invoiced", [
+  z.object({ ...invoiceUnitRef, invoiced: z.literal(true), invoiceDate: isoDateSchema }),
+  z.object({ ...invoiceUnitRef, invoiced: z.literal(false) }),
 ]);
-export type OpportunityInvoiceInput = z.infer<typeof opportunityInvoiceSchema>;
+export type InvoiceUnitInput = z.infer<typeof invoiceUnitSchema>;

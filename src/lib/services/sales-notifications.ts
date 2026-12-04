@@ -4,7 +4,8 @@
 //   aktivitas baru yang belum ada saat dihapus. Kunci "hari ini" memuat tanggal, jadi besok muncul lagi.
 // - Termin pembayaran (per item sejak 2026-12-02, tanggal bebas): termin opportunity Win yang jatuh tempo hari ini s.d.
 //   14 hari lagi, untuk sales pemilik serta Kepala Divisi Sales & Admin (`seesAllSales`) — pengingat penagihan. Kunci memuat
-//   tanggal jatuh tempo; status bayar belum dicatat, jadi termin yang sudah lewat tidak diingatkan lagi.
+//   tanggal jatuh tempo; status bayar belum dicatat, jadi termin yang sudah lewat tidak diingatkan lagi. Termin yang sudah
+//   ditandai di-invoice (Pending Invoice per termin, 2026-12-04) tidak diingatkan.
 import type { PrismaClient, Role } from "@/generated/prisma/client";
 import { jakartaDateTime } from "@/lib/attendance";
 import { formatDate, fromIsoDate, formatRupiah } from "@/lib/format";
@@ -63,6 +64,7 @@ async function termItems(db: PrismaClient, user: SalesNotificationUser, todayIso
   const terms = await db.salesPaymentTerm.findMany({
     where: {
       dueDate: { gte: fromIsoDate(todayIso), lte: fromIsoDate(addDays(todayIso, TERM_REMINDER_DAYS)) },
+      invoicedAt: null,
       opportunity: { status: "WON", deletedAt: null, ...(seeAll ? {} : { ownerId: user.id }) },
     },
     orderBy: [{ dueDate: "asc" }, { amount: "desc" }],

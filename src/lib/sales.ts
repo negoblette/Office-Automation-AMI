@@ -8,6 +8,7 @@ import type {
   SalesLicenseTerm,
   SalesOpportunityStatus,
   SalesPaymentMode,
+  SalesProcess,
   SalesServiceProvider,
   SalesStage,
 } from "@/generated/prisma/enums";
@@ -30,6 +31,14 @@ export const SALES_STAGE_PROBABILITY: Record<SalesStage, number> = {
   PRESENTATION: 40,
   PROPOSAL: 60,
   NEGOTIATION: 80,
+};
+
+/** Sales process opportunity (2026-12-04, istilah user). */
+export const SALES_PROCESS_LABEL: Record<SalesProcess, string> = {
+  NEW_CUSTOMER: "New Customer",
+  NEW_SOLUTION: "New Solution",
+  EXPANSION: "Expansion",
+  RENEWAL: "Renewal",
 };
 
 /** Istilah user: Pending / Win / Lost. */
@@ -169,32 +178,47 @@ export function paymentSchedule(
   return { entries, unscheduled };
 }
 
+export type BillingUnit = { dueDate: string | null; amount: number; cogs: number; invoicedAt: string | null };
+
 /**
- * Pengakuan revenue opportunity yang sudah di-invoice (2026-12-04, keputusan user: "pembayaran tahun 2027 jangan masuk
- * revenue 2026"): termin bertanggal diakui di tanggal terminnya; bagian yang belum terjadwal (cara bayar belum diatur,
- * bayar penuh / cicilan tanpa tanggal) diakui di tanggal invoice. COGS item ikut dibagi sebanding nilai terminnya.
+ * Tagihan sebuah item (invoice per termin, 2026-12-04 revisi #3): setiap termin = satu tagihan; item tanpa termin (cara bayar
+ * belum diatur / bayar penuh tanpa tanggal / cicil belum dijadwalkan) = satu tagihan seluruh nilai item. COGS item dibagi
+ * sebanding nilai terminnya (sisa pembulatan di termin terakhir).
  */
-export function revenueRecognition(
-  items: readonly { quantity: number; unitPrice: number; unitCost: number | null; terms: readonly { dueDate: string | null; amount: number }[] }[],
-  invoiceDate: string,
-): { date: string; revenue: number; cogs: number }[] {
-  const parts: { date: string; revenue: number; cogs: number }[] = [];
-  for (const item of items) {
-    const total = item.quantity * item.unitPrice;
-    const cogs = item.unitCost === null ? 0 : item.quantity * item.unitCost;
-    if (total <= 0) continue;
-    let recognized = 0;
-    let cogsRecognized = 0;
-    for (const term of item.terms) {
-      if (!term.dueDate || term.amount <= 0) continue;
-      const share = Math.round((cogs * term.amount) / total);
-      parts.push({ date: term.dueDate, revenue: term.amount, cogs: share });
-      recognized += term.amount;
-      cogsRecognized += share;
-    }
-    if (total - recognized > 0) parts.push({ date: invoiceDate, revenue: total - recognized, cogs: cogs - cogsRecognized });
+export function billingUnits(item: {
+  quantity: number;
+  unitPrice: number;
+  unitCost: number | null;
+  invoicedAt: string | null;
+  terms: readonly { dueDate: string | null; amount: number; invoicedAt: string | null }[];
+}): BillingUnit[] {
+  const total = item.quantity * item.unitPrice;
+  const cogs = item.unitCost === null ? 0 : item.quantity * item.unitCost;
+  if (!item.terms.length) return total > 0 ? [{ dueDate: null, amount: total, cogs, invoicedAt: item.invoicedAt }] : [];
+  let cogsLeft = cogs;
+  return item.terms.map((term, index) => {
+    const share = index === item.terms.length - 1 ? cogsLeft : total > 0 ? Math.round((cogs * term.amount) / total) : 0;
+    cogsLeft -= share;
+    return { dueDate: term.dueDate, amount: term.amount, cogs: share, invoicedAt: term.invoicedAt };
+  });
+}
+
+/**
+ * Pengakuan revenue (2026-12-04 revisi #3): hanya tagihan (termin / item tanpa termin) yang sudah di-invoice, diakui di
+ * tanggal invoice tagihan itu — termin 2027 baru jadi revenue 2027 saat di-invoice. COGS ikut tagihannya.
+ */
+export function revenueRecognition(units: readonly BillingUnit[]): { date: string; revenue: number; cogs: number }[] {
+  return units.filter((unit) => unit.invoicedAt !== null).map((unit) => ({ date: unit.invoicedAt!, revenue: unit.amount, cogs: unit.cogs }));
+}
+
+/** Pembagian nilai menurut tahun jatuh tempo tagihan ("Tanpa tanggal" = `year` null, di akhir). */
+export function amountByDueYear(units: readonly { dueDate: string | null; amount: number }[]): { year: number | null; amount: number }[] {
+  const years = new Map<number | null, number>();
+  for (const unit of units) {
+    const year = unit.dueDate ? Number(unit.dueDate.slice(0, 4)) : null;
+    years.set(year, (years.get(year) ?? 0) + unit.amount);
   }
-  return parts;
+  return [...years.entries()].map(([year, amount]) => ({ year, amount })).sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
 }
 
 // ---------------------------------------------------------------------

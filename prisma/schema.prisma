@@ -230,7 +230,8 @@ model User {
   salesOpportunitiesOwned  SalesOpportunity[]   @relation("SalesOpportunityOwner")
   salesOpportunitiesCreated SalesOpportunity[]  @relation("SalesOpportunityCreator")
   salesOpportunityChanges  SalesOpportunityHistory[]
-  salesOpportunitiesInvoiced SalesOpportunity[]  @relation("SalesOpportunityInvoicer")
+  salesTermsInvoiced       SalesPaymentTerm[]     @relation("SalesTermInvoicer")
+  salesItemsInvoiced       SalesOpportunityItem[] @relation("SalesItemInvoicer")
   salesActivitiesOwned     SalesActivity[]      @relation("SalesActivityOwner")
   salesActivitiesCreated   SalesActivity[]      @relation("SalesActivityCreator")
   salesTargets             SalesTarget[]        @relation("SalesTargetOwner")
@@ -1548,10 +1549,8 @@ model SalesOpportunity {
   notes             String?
   /// Nomor Sales Order (opsional, 2026-12-04).
   salesOrderNo      String?
-  /// Tanggal invoice dibuat (Pending Invoice, 2026-12-04): terisi = sudah di-invoice → dihitung revenue.
-  invoicedAt        DateTime?              @db.Date
-  invoicedById      String?
-  invoicedBy        User?                  @relation("SalesOpportunityInvoicer", fields: [invoicedById], references: [id])
+  /// Sales process (2026-12-04): New Customer / New Solution / Expansion / Renewal. Wajib di form; data lama boleh kosong.
+  salesProcess      SalesProcess?
   createdById       String
   createdBy         User                   @relation("SalesOpportunityCreator", fields: [createdById], references: [id])
   createdAt         DateTime               @default(now())
@@ -1565,7 +1564,6 @@ model SalesOpportunity {
 
   @@index([ownerId, deletedAt])
   @@index([status, closedDate])
-  @@index([status, invoicedAt])
   @@index([customerId])
   @@index([contactId])
 }
@@ -1589,6 +1587,14 @@ enum SalesLicenseTerm {
 enum SalesServiceProvider {
   LOCAL_AMI
   EXTERNAL_AMI
+}
+
+/// Sales process opportunity (2026-12-04).
+enum SalesProcess {
+  NEW_CUSTOMER
+  NEW_SOLUTION
+  EXPANSION
+  RENEWAL
 }
 
 /// Cara bayar item: FULL = sekali bayar (tanggal opsional), INSTALLMENT = cicil beberapa termin.
@@ -1619,6 +1625,10 @@ model SalesOpportunityItem {
   unitCost        BigInt?
   /// null = cara bayar belum diatur (2026-12-04).
   paymentMode     SalesPaymentMode?
+  /// Invoice untuk item yang belum punya termin (seluruh nilai item sebagai satu tagihan), 2026-12-04.
+  invoicedAt      DateTime?             @db.Date
+  invoicedById    String?
+  invoicedBy      User?                 @relation("SalesItemInvoicer", fields: [invoicedById], references: [id])
 
   terms SalesPaymentTerm[]
 
@@ -1639,6 +1649,10 @@ model SalesPaymentTerm {
   dueDate       DateTime?             @db.Date
   amount        BigInt
   note          String?
+  /// Invoice per termin (Pending Invoice, 2026-12-04): terisi = sudah di-invoice → dihitung revenue.
+  invoicedAt    DateTime?             @db.Date
+  invoicedById  String?
+  invoicedBy    User?                 @relation("SalesTermInvoicer", fields: [invoicedById], references: [id])
 
   @@index([opportunityId])
   @@index([itemId])

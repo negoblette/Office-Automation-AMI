@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { dismissNotification, getNotifications } from "@/lib/services/notifications";
 import { cancelActivity, saveActivity } from "@/lib/services/sales-activity";
-import { saveOpportunity, setOpportunityStatus } from "@/lib/services/sales-opportunity";
-import { opportunityStatusSchema, salesActivitySchema, salesOpportunitySchema } from "@/lib/validators/sales";
+import { saveOpportunity, setInvoiceUnit, setOpportunityStatus } from "@/lib/services/sales-opportunity";
+import { invoiceUnitSchema, opportunityStatusSchema, salesActivitySchema, salesOpportunitySchema } from "@/lib/validators/sales";
 import { testDb } from "@/test/db";
 import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
@@ -69,7 +69,7 @@ describe("Notifikasi Portal Sales (2026-12-01)", () => {
         testDb,
         darwin,
         null,
-        salesOpportunitySchema.parse({ name, customerId, ownerId: u.sinta, stage: "NEGOTIATION", expectedCloseDate: "2026-11-30", items }),
+        salesOpportunitySchema.parse({ name, customerId, ownerId: u.sinta, stage: "NEGOTIATION", salesProcess: "NEW_CUSTOMER", expectedCloseDate: "2026-11-30", items }),
       );
     const won = await create("Kontrak Support", [
       salesItem({
@@ -99,5 +99,10 @@ describe("Notifikasi Portal Sales (2026-12-01)", () => {
     expect(await salesItems("darwin")).toHaveLength(3);
     expect(await salesItems("ika")).toHaveLength(3);
     expect(await salesItems("andi")).toEqual([]);
+
+    // Termin yang sudah ditandai di-invoice (Pending Invoice per termin) tidak diingatkan lagi.
+    const server = await testDb.salesPaymentTerm.findFirstOrThrow({ where: { opportunityId: won.id, item: { description: "Server" } } });
+    await setInvoiceUnit(testDb, darwin, invoiceUnitSchema.parse({ kind: "term", id: server.id, invoiced: true, invoiceDate: "2026-12-03" }));
+    expect((await salesItems("sinta")).map((i) => i.title)).toEqual([`Termin ${won.number} jatuh tempo hari ini`, `Termin ${won.number} jatuh tempo 21 Des 2026`]);
   });
 });

@@ -8,10 +8,13 @@
 // - Revisi 2026-12-04: revenue hanya dari opportunity Win yang SUDAH di-invoice, diakui per tanggal termin (sisanya per tanggal
 //   invoice) — pembayaran 2027 masuk revenue 2027 (`revenueRecognition`); rekap revenue per tahun. Nilai Win & pencapaian
 //   target tetap menurut tanggal closing.
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+// - Revisi #3 2026-12-04: invoice per tagihan (termin / item tanpa termin) — revenue = tagihan yang sudah di-invoice, diakui
+//   di tanggal invoice-nya. Nilai Win (nilai kontrak) tetap menurut tanggal closing, ditambah pembagian menurut tahun jatuh
+//   tempo termin (supaya terlihat bagian 2027 dari kontrak yang closing 2026) dan rekap per sales process.
+import type { Prisma, PrismaClient, SalesProcess } from "@/generated/prisma/client";
 import { jakartaDateTime } from "@/lib/attendance";
 import { toJakartaIsoDate } from "@/lib/format";
-import { opportunityTitle, revenueRecognition, SALES_STAGES, weightedAmount } from "@/lib/sales";
+import { amountByDueYear, billingUnits, opportunityTitle, revenueRecognition, SALES_STAGES, weightedAmount } from "@/lib/sales";
 import type { SalesTargetInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
@@ -122,7 +125,7 @@ export type ReportRow = {
   name: string;
   target: number | null;
   targetDerived: boolean;
-  /** Nilai Win = revenue (menurut tanggal closing). */
+  /** Nilai Win = nilai kontrak opportunity Win menurut tanggal closing (bukan revenue). */
   wonAmount: number;
   wonCount: number;
   lostCount: number;
@@ -130,9 +133,9 @@ export type ReportRow = {
   winRate: number | null;
   /** Pencapaian target (%); null bila tidak ada target. */
   achievement: number | null;
-  /** Revenue diakui di periode: opportunity Win yang sudah di-invoice, per tanggal termin (sisanya tanggal invoice). */
+  /** Revenue diakui di periode: tagihan (termin / item tanpa termin) yang sudah di-invoice, menurut tanggal invoice. */
   revenue: number;
-  /** COGS yang diakui bersama revenue itu (COGS item dibagi sebanding termin). */
+  /** COGS yang diakui bersama revenue itu (COGS item dibagi sebanding nilai terminnya). */
   cogs: number;
   grossProfit: number;
   /** Margin gross profit (%), satu desimal; null bila revenue 0. */
@@ -175,15 +178,17 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
         closedDate: true,
         createdAt: true,
         lostReason: true,
-        invoicedAt: true,
+        salesProcess: true,
         customer: { select: { name: true } },
         items: {
+          orderBy: { sortOrder: "asc" },
           select: {
             quantity: true,
             unitPrice: true,
             unitCost: true,
+            invoicedAt: true,
             vendor: { select: { name: true } },
-            terms: { select: { dueDate: true, amount: true } },
+            terms: { orderBy: { sortOrder: "asc" }, select: { dueDate: true, amount: true, invoicedAt: true } },
           },
         },
       },
@@ -202,28 +207,25 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   const deals = opportunities.map((o) => {
     const amount = Number(o.amount);
     const cogs = o.items.reduce((sum, item) => sum + (item.unitCost === null ? 0 : item.quantity * Number(item.unitCost)), 0);
-    const invoiced = o.status === "WON" && o.invoicedAt ? toJakartaIsoDate(o.invoicedAt) : null;
-    // Pengakuan revenue per item (vendor ikut, untuk rekap COGS per vendor).
-    const recognized = invoiced
-      ? o.items.flatMap((item) =>
-          revenueRecognition(
-            [
-              {
-                quantity: item.quantity,
-                unitPrice: Number(item.unitPrice),
-                unitCost: item.unitCost === null ? null : Number(item.unitCost),
-                terms: item.terms.map((t) => ({ dueDate: t.dueDate ? toJakartaIsoDate(t.dueDate) : null, amount: Number(t.amount) })),
-              },
-            ],
-            invoiced,
-          ).map((part) => ({ ...part, vendor: item.vendor?.name ?? null })),
-        )
-      : [];
+    const iso = (date: Date | null) => (date ? toJakartaIsoDate(date) : null);
+    // Tagihan per item (vendor ikut, untuk rekap COGS per vendor); revenue hanya tagihan yang sudah di-invoice.
+    const itemUnits = o.items.map((item) => ({
+      vendor: item.vendor?.name ?? null,
+      units: billingUnits({
+        quantity: item.quantity,
+        unitPrice: Number(item.unitPrice),
+        unitCost: item.unitCost === null ? null : Number(item.unitCost),
+        invoicedAt: iso(item.invoicedAt),
+        terms: item.terms.map((t) => ({ dueDate: iso(t.dueDate), amount: Number(t.amount), invoicedAt: iso(t.invoicedAt) })),
+      }),
+    }));
+    const units = itemUnits.flatMap((entry) => entry.units);
+    const recognized = o.status === "WON" ? itemUnits.flatMap((entry) => revenueRecognition(entry.units).map((part) => ({ ...part, vendor: entry.vendor }))) : [];
     return {
       ...o,
       amount,
       cogs,
-      invoiced,
+      units,
       recognized,
       closed: o.closedDate ? toJakartaIsoDate(o.closedDate) : null,
       created: toJakartaIsoDate(o.createdAt),
@@ -312,7 +314,10 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
       amount: o.amount,
       cogs: o.status === "WON" ? o.cogs : null,
       grossProfit: o.status === "WON" ? o.amount - o.cogs : null,
-      invoicedAt: o.invoiced,
+      salesProcess: o.salesProcess,
+      // Nilai kontrak dibagi menurut tahun jatuh tempo termin (mis. kontrak 2026 dengan termin 2027).
+      byDueYear: o.status === "WON" ? amountByDueYear(o.units) : [],
+      invoiceProgress: o.status === "WON" ? { done: o.units.filter((u) => u.invoicedAt).length, total: o.units.length } : null,
       lostReason: o.lostReason,
     }))
     .sort((a, b) => b.closedDate.localeCompare(a.closedDate) || b.amount - a.amount);
@@ -341,8 +346,24 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     .sort((a, b) => a.year - b.year)
     .map((entry) => ({ ...entry, grossProfit: entry.revenue - entry.cogs, margin: marginOf(entry.revenue - entry.cogs, entry.revenue) }));
 
-  // Win yang belum di-invoice (belum masuk revenue).
-  const pendingInvoice = deals.filter((o) => o.status === "WON" && !o.invoiced);
+  // Tagihan opportunity Win yang belum di-invoice (belum masuk revenue), semua periode.
+  const pendingUnits = deals.filter((o) => o.status === "WON").flatMap((o) => o.units.filter((u) => !u.invoicedAt));
+
+  // Nilai Win di periode menurut tahun jatuh tempo termin.
+  const wonInPeriod = closedInPeriod.filter((o) => o.status === "WON");
+  const wonByDueYear = amountByDueYear(wonInPeriod.flatMap((o) => o.units));
+
+  // Win / Lost per sales process di periode (null = belum diisi, data lama).
+  const processes = new Map<SalesProcess | null, { process: SalesProcess | null; wonCount: number; wonAmount: number; lostCount: number }>();
+  for (const o of closedInPeriod) {
+    const entry = processes.get(o.salesProcess) ?? { process: o.salesProcess, wonCount: 0, wonAmount: 0, lostCount: 0 };
+    if (o.status === "WON") {
+      entry.wonCount += 1;
+      entry.wonAmount += o.amount;
+    } else entry.lostCount += 1;
+    processes.set(o.salesProcess, entry);
+  }
+  const byProcess = [...processes.values()].sort((a, b) => b.wonAmount - a.wonAmount || b.wonCount - a.wonCount);
 
   // Alasan Lost terbanyak di periode (evaluasi).
   const reasons = new Map<string, number>();
@@ -358,7 +379,9 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     closedDeals,
     vendorCogs,
     revenueByYear,
-    pendingInvoice: { count: pendingInvoice.length, amount: pendingInvoice.reduce((sum, o) => sum + o.amount, 0) },
+    wonByDueYear,
+    byProcess,
+    pendingInvoice: { count: pendingUnits.length, amount: pendingUnits.reduce((sum, u) => sum + u.amount, 0) },
     lostReasons,
     seesAll: seeAll,
     people,

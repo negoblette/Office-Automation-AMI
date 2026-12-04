@@ -29,6 +29,7 @@ import {
   SALES_ITEM_CATEGORY_LABEL,
   SALES_LICENSE_TERM_LABEL,
   SALES_PAYMENT_MODE_LABEL,
+  SALES_PROCESS_LABEL,
   SALES_SERVICE_PROVIDER_LABEL,
   SALES_STAGE_LABEL,
   SALES_STAGE_PROBABILITY,
@@ -52,6 +53,7 @@ const toOptions = <T extends string>(labels: Record<T, string>) => (Object.keys(
 const categoryOptions = toOptions(SALES_ITEM_CATEGORY_LABEL);
 const licenseOptions = toOptions(SALES_LICENSE_TERM_LABEL);
 const serviceOptions = toOptions(SALES_SERVICE_PROVIDER_LABEL);
+const processOptions = toOptions(SALES_PROCESS_LABEL);
 
 /** Nilai item yang sedang diisi (qty × harga jual), 0 bila belum valid. */
 const itemTotal = (item: ItemInput | undefined) => (item ? opportunityTotal([item]) : 0);
@@ -188,6 +190,7 @@ export function OpportunityForm({
               disabled={stageLocked}
               hint={stageLocked ? "Opportunity sudah Win/Lost — buka lagi dulu untuk mengubah stage." : "Win rate naik setiap stage maju."}
             />
+            <SelectInputField name="salesProcess" label="Sales process" required options={processOptions} placeholder="Pilih sales process…" />
             <DateInputField name="expectedCloseDate" label="Perkiraan closing" required />
             <TextInputField name="salesOrderNo" label="Nomor SO" placeholder="Opsional" autoComplete="off" />
             {options.owners && <SelectInputField name="ownerId" label="Sales pemilik" required options={options.owners} />}
