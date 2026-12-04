@@ -246,7 +246,7 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                     <StatusBadge variant={deal.status === "WON" ? "success" : "danger"}>{deal.status === "WON" ? "Win" : "Lost"}</StatusBadge>
                     {deal.invoiceProgress && deal.invoiceProgress.total > 0 && (
                       <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">
-                        Invoice {deal.invoiceProgress.done}/{deal.invoiceProgress.total} termin
+                        Invoice {deal.invoiceProgress.done}/{deal.invoiceProgress.total} tagihan
                       </span>
                     )}
                   </td>
