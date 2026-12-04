@@ -3,7 +3,7 @@ import { z } from "zod";
 import { SalesActivityType, SalesItemCategory, SalesLicenseTerm, SalesPaymentMode, SalesProcess, SalesServiceProvider, SalesStage } from "@/generated/prisma/enums";
 import { formatRupiah } from "@/lib/format";
 import { opportunityTotal } from "@/lib/sales";
-import { amountSchema, emailSchema, isoDateSchema, optionalField, personNameSchema, textSchema } from "./common";
+import { amountSchema, emailSchema, isoDateSchema, optionalField, parseRupiah, personNameSchema, textSchema } from "./common";
 import { timeSchema } from "./attendance";
 
 /** Telepon kantor / HP contact: bebas format (021-…, +62 8…, ext.), hanya angka dan tanda baca telepon. */
@@ -41,10 +41,24 @@ function intSchema(label: string, min: number, max: number) {
   });
 }
 
-/** Termin cicilan: tanggal boleh kosong (2026-12-04, diisi nanti), nominal wajib. */
+/** Nominal rupiah ≥ 0 (boleh 0), mis. COGS termin yang tidak menanggung biaya vendor. */
+const nonNegativeAmountSchema = z.union([z.string(), z.number()]).transform((value, ctx) => {
+  const amount = parseRupiah(value);
+  if (amount === null || amount < 0) {
+    ctx.addIssue({ code: "custom", message: "Nominal harus angka bulat tanpa desimal" });
+    return z.NEVER;
+  }
+  return amount;
+});
+
+/**
+ * Termin cicilan: tanggal boleh kosong (2026-12-04, diisi nanti), nominal wajib. COGS termin opsional (2026-12-04, mis.
+ * vendor minta bayar penuh di muka): kosong = COGS item dibagi sebanding nominal termin (`termCogsSplit`).
+ */
 const installmentSchema = z.object({
   dueDate: optionalField(isoDateSchema),
   amount: amountSchema,
+  cogs: optionalField(nonNegativeAmountSchema),
   note: optionalField(textSchema("Keterangan", { max: 200 })),
 });
 
@@ -78,6 +92,21 @@ const opportunityItemSchema = z
       const total = item.quantity * item.unitPrice;
       const sum = item.installments.reduce((acc, term) => acc + term.amount, 0);
       if (sum !== total) ctx.addIssue({ code: "custom", path: ["installments"], message: `Total cicilan ${formatRupiah(sum)} harus sama dengan nilai item ${formatRupiah(total)}` });
+      // COGS per termin (opsional): tidak boleh melebihi COGS item; bila semua termin diisi, totalnya = COGS item.
+      const filled = item.installments.filter((term) => term.cogs !== null);
+      if (filled.length) {
+        if (item.unitCost === null) {
+          ctx.addIssue({ code: "custom", path: ["unitCost"], message: "Isi harga beli dulu untuk mengatur COGS per termin" });
+        } else {
+          const cogs = item.quantity * item.unitCost;
+          const cogsSum = filled.reduce((acc, term) => acc + (term.cogs ?? 0), 0);
+          if (cogsSum > cogs) {
+            ctx.addIssue({ code: "custom", path: ["installments"], message: `Total COGS termin ${formatRupiah(cogsSum)} melebihi COGS item ${formatRupiah(cogs)}` });
+          } else if (filled.length === item.installments.length && cogsSum !== cogs) {
+            ctx.addIssue({ code: "custom", path: ["installments"], message: `Total COGS termin ${formatRupiah(cogsSum)} harus sama dengan COGS item ${formatRupiah(cogs)}` });
+          }
+        }
+      }
     }
   })
   .transform((item) => ({

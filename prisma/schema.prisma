@@ -1648,6 +1648,8 @@ model SalesPaymentTerm {
   /// Boleh kosong (2026-12-04): termin cicilan yang tanggalnya belum ditentukan.
   dueDate       DateTime?             @db.Date
   amount        BigInt
+  /// COGS termin ini (2026-12-04, mis. vendor minta bayar penuh di muka); null = dibagi sebanding nominal termin.
+  cogsAmount    BigInt?
   note          String?
   /// Invoice per termin (Pending Invoice, 2026-12-04): terisi = sudah di-invoice → dihitung revenue.
   invoicedAt    DateTime?             @db.Date

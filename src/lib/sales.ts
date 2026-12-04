@@ -121,6 +121,12 @@ export const COMPANY_ROLE_LABEL: Record<CompanyRole, string> = { CUSTOMER: "Cust
 /** Label yang dipakai sebagai sumber barang item opportunity. */
 export const SUPPLIER_ROLES = ["DISTRIBUTOR", "VENDOR", "PRINCIPAL"] as const satisfies readonly CompanyRole[];
 
+/**
+ * Perusahaan sendiri (2026-12-04): item Services "Local AMI" otomatis memakai vendor ini (dicari di master Customer tanpa
+ * membedakan huruf besar/kecil; dibuat berlabel Vendor bila belum ada).
+ */
+export const AMI_COMPANY_NAME = "PT Artha Mitra Interdata";
+
 /** Saran jenis hardware (isian tetap bebas). */
 export const HARDWARE_TYPE_SUGGESTIONS = ["Server", "Storage", "Network / Switch", "Firewall", "PC / Laptop", "Printer", "UPS", "Rack", "Aksesoris"] as const;
 
@@ -181,26 +187,46 @@ export function paymentSchedule(
 export type BillingUnit = { dueDate: string | null; amount: number; cogs: number; invoicedAt: string | null };
 
 /**
+ * COGS per termin (2026-12-04): termin yang COGS-nya diisi memakai nilai itu (mis. vendor minta bayar penuh di muka → termin 1
+ * = seluruh COGS, termin lain 0); sisa COGS dibagi ke termin yang kosong sebanding nominalnya (sisa pembulatan di termin
+ * kosong terakhir). Isian yang belum valid dihitung 0 (dipakai juga untuk tampilan live form).
+ */
+export function termCogsSplit(totalCogs: number, terms: readonly { amount: unknown; cogs?: unknown }[]): number[] {
+  const explicit = terms.map((term) => {
+    if (term.cogs === null || term.cogs === undefined || term.cogs === "") return null;
+    const value = Number(term.cogs);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  });
+  const amounts = terms.map((term) => (Number.isFinite(Number(term.amount)) && Number(term.amount) > 0 ? Number(term.amount) : 0));
+  const left = Math.max(totalCogs - explicit.reduce<number>((sum, value) => sum + (value ?? 0), 0), 0);
+  const open = explicit.map((value, index) => (value === null ? index : -1)).filter((index) => index >= 0);
+  const openAmount = open.reduce((sum, index) => sum + amounts[index], 0);
+  let remaining = left;
+  return explicit.map((value, index) => {
+    if (value !== null) return value;
+    const share = index === open.at(-1) ? remaining : openAmount > 0 ? Math.round((left * amounts[index]) / openAmount) : 0;
+    remaining -= share;
+    return share;
+  });
+}
+
+/**
  * Tagihan sebuah item (invoice per termin, 2026-12-04 revisi #3): setiap termin = satu tagihan; item tanpa termin (cara bayar
  * belum diatur / bayar penuh tanpa tanggal / cicil belum dijadwalkan) = satu tagihan seluruh nilai item. COGS item dibagi
- * sebanding nilai terminnya (sisa pembulatan di termin terakhir).
+ * sebanding nilai terminnya, kecuali COGS termin diatur sendiri (`termCogsSplit`).
  */
 export function billingUnits(item: {
   quantity: number;
   unitPrice: number;
   unitCost: number | null;
   invoicedAt: string | null;
-  terms: readonly { dueDate: string | null; amount: number; invoicedAt: string | null }[];
+  terms: readonly { dueDate: string | null; amount: number; cogs?: number | null; invoicedAt: string | null }[];
 }): BillingUnit[] {
   const total = item.quantity * item.unitPrice;
   const cogs = item.unitCost === null ? 0 : item.quantity * item.unitCost;
   if (!item.terms.length) return total > 0 ? [{ dueDate: null, amount: total, cogs, invoicedAt: item.invoicedAt }] : [];
-  let cogsLeft = cogs;
-  return item.terms.map((term, index) => {
-    const share = index === item.terms.length - 1 ? cogsLeft : total > 0 ? Math.round((cogs * term.amount) / total) : 0;
-    cogsLeft -= share;
-    return { dueDate: term.dueDate, amount: term.amount, cogs: share, invoicedAt: term.invoicedAt };
-  });
+  const shares = termCogsSplit(cogs, item.terms);
+  return item.terms.map((term, index) => ({ dueDate: term.dueDate, amount: term.amount, cogs: shares[index], invoicedAt: term.invoicedAt }));
 }
 
 /**

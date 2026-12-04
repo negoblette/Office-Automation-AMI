@@ -18,6 +18,7 @@ import {
   SALES_PAYMENT_MODE_LABEL,
   SALES_PROCESS_LABEL,
   SALES_STAGE_LABEL,
+  termCogsSplit,
 } from "@/lib/sales";
 import { activityFormOptions, listActivities } from "@/lib/services/sales-activity";
 import { getOpportunity } from "@/lib/services/sales-opportunity";
@@ -49,12 +50,15 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
   const bills = opportunity.items
     .flatMap((item) =>
       item.terms.length
-        ? item.terms.map((term, index) => ({
+        ? item.terms.map((term, index, terms) => ({
             key: term.id,
             dueDate: term.dueDate,
             itemLabel: item.description,
             detail: [item.paymentMode === "FULL" ? "Bayar penuh" : `Termin ${index + 1}/${item.terms.length}`, term.note].filter(Boolean).join(" · "),
             amount: term.amount,
+            // COGS termin: diatur sendiri (mis. bayar vendor penuh di muka) atau dibagi sebanding nominal.
+            cogs: item.cogs === null ? null : termCogsSplit(item.cogs, terms.map((t) => ({ amount: t.amount, cogs: t.cogsAmount })))[index],
+            cogsCustom: term.cogsAmount !== null,
             invoicedAt: term.invoicedAt,
           }))
         : item.total > 0
@@ -65,6 +69,8 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                 itemLabel: item.description,
                 detail: item.paymentMode ? `${SALES_PAYMENT_MODE_LABEL[item.paymentMode]} · belum dijadwalkan` : `Cara bayar ${PAYMENT_MODE_UNSET_LABEL.toLowerCase()}`,
                 amount: item.total,
+                cogs: item.cogs,
+                cogsCustom: false,
                 invoicedAt: item.invoicedAt,
               },
             ]
@@ -73,6 +79,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
     .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
   const billsByYear = amountByDueYear(bills);
   const invoicedBills = bills.filter((bill) => bill.invoicedAt);
+  const showBillCogs = bills.some((bill) => bill.cogs !== null);
   const grossProfit = opportunity.amount - opportunity.cogs;
   const margin = opportunity.amount > 0 ? Math.round((grossProfit / opportunity.amount) * 1000) / 10 : null;
   const [activities, activityOptions] = await Promise.all([listActivities(prisma, user, { opportunityId: opportunity.id }), activityFormOptions(prisma, user)]);
@@ -274,6 +281,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                   <th className={TH}>Item</th>
                   <th className={TH}>Keterangan</th>
                   <th className={cn(TH, "text-right")}>Nominal</th>
+                  {showBillCogs && <th className={cn(TH, "text-right")}>COGS</th>}
                   <th className={TH}>Invoice</th>
                 </tr>
               </thead>
@@ -284,6 +292,12 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                     <td className="px-4 py-3">{bill.itemLabel}</td>
                     <td className="px-4 py-3 text-muted-foreground">{bill.detail}</td>
                     <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(bill.amount)}</td>
+                    {showBillCogs && (
+                      <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+                        {bill.cogs === null ? "—" : formatRupiah(bill.cogs)}
+                        {bill.cogsCustom && <span className="block text-xs text-muted-foreground">diatur</span>}
+                      </td>
+                    )}
                     <td className="px-4 py-3 whitespace-nowrap">
                       {bill.invoicedAt ? (
                         <span className="text-success">Sudah · {isoDate(bill.invoicedAt)}</span>
@@ -303,6 +317,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                     <td className="px-4 py-3 text-muted-foreground">Seluruh opportunity (termin lama)</td>
                     <td className="px-4 py-3 text-muted-foreground">{term.note ?? "—"}</td>
                     <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(term.amount)}</td>
+                    {showBillCogs && <td className="px-4 py-3 text-right text-muted-foreground">—</td>}
                     <td className="px-4 py-3 text-muted-foreground">—</td>
                   </tr>
                 ))}
@@ -320,6 +335,9 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                   <td className="px-4 py-3 text-right text-base font-bold whitespace-nowrap tabular-nums">
                     {formatRupiah(bills.reduce((sum, bill) => sum + bill.amount, 0) + opportunity.legacyTerms.reduce((sum, term) => sum + term.amount, 0))}
                   </td>
+                  {showBillCogs && (
+                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(bills.reduce((sum, bill) => sum + (bill.cogs ?? 0), 0))}</td>
+                  )}
                   <td />
                 </tr>
               </tfoot>

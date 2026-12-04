@@ -340,6 +340,14 @@ Laporan: "Nilai Win" = nilai kontrak menurut tanggal closing (dasar pencapaian t
 tahun jatuh tempo termin (`amountByDueYear`) + per Sales Process; daftar Win/Lost menampilkan pembagian per tahun & progres
 invoice. `SalesOpportunity.salesProcess` (`SalesProcess`: New Customer / New Solution / Expansion / Renewal, `SALES_PROCESS_LABEL`)
 wajib di form opportunity & duplikat; data lama boleh null.
+**Vendor AMI & COGS per termin (2026-12-04):** item Services **Local AMI** → vendor otomatis PT Artha Mitra Interdata: form
+mengisi `amiVendorId` (`itemSuggestions`) saat pilihan diubah; vendor kosong saat disimpan → `amiCompany` mencari (nama
+mengandung "artha mitra interdata"), memulihkan bila terhapus, atau membuat perusahaan berlabel Vendor. **COGS termin**
+`SalesPaymentTerm.cogsAmount` (migrasi `20261204130000`, opsional): kosong = COGS item dibagi sebanding nominal, diisi = dipakai
+apa adanya (`termCogsSplit`, dipakai `billingUnits` → revenue/laporan); tombol "COGS penuh di termin 1" untuk vendor yang minta
+bayar di muka. Validasi: butuh harga beli, Σ ≤ COGS item, bila semua diisi Σ = COGS item. Detail opportunity menampilkan kolom
+COGS per tagihan. Vendor yang sudah dihapus dari master tetap tampil (nama + "sudah dihapus dari master") & boleh disimpan
+selama tidak diganti; opportunity baru/duplikat tidak boleh memakainya (duplikat mengosongkannya).
 **Label perusahaan (2026-12-04):** `Customer.roles` (`CompanyRole[]`: Customer/Distributor/Vendor/Principal, minimal satu) diisi
 di dialog Tambah/Ubah Perusahaan & tampil di Customer & Project.
 **Ringkasan isian belum lengkap (2026-12-04):** `FormErrorSummary` (`components/form/form-error-summary.tsx`) tampil setelah

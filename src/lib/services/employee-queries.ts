@@ -2,7 +2,7 @@
 // (tanpa BigInt; tanggal dikirim sebagai ISO string).
 import type { Role } from "@/generated/prisma/enums";
 import type { DocumentType, EmployeeStatus, PrismaClient } from "@/generated/prisma/client";
-import { certificateStatus, daysUntil } from "@/lib/certificate-status";
+import { certificateStatus, compareCertificates, daysUntil } from "@/lib/certificate-status";
 import { documentCompleteness } from "@/lib/employee-documents";
 import { profileCompleteness } from "@/lib/employee-profile";
 import { toJakartaIsoDate } from "@/lib/format";
@@ -206,7 +206,7 @@ export type EmployeeDocuments = NonNullable<Awaited<ReturnType<typeof getEmploye
 export type DocumentView = EmployeeDocuments["documents"][number];
 export type FamilyMemberView = EmployeeDocuments["family"][number];
 
-/** Sertifikat & ijazah karyawan dengan status CERT-02 (dihitung per hari ini, Jakarta). */
+/** Sertifikat & ijazah karyawan dengan status CERT-02 (dihitung per hari ini, Jakarta), urut `compareCertificates`. */
 export async function getEmployeeCertificates(db: PrismaClient, employeeId: string) {
   const today = toJakartaIsoDate();
   const certificates = await db.certificate.findMany({
@@ -241,7 +241,7 @@ export async function getEmployeeCertificates(db: PrismaClient, employeeId: stri
       rejection: rejections.get(certificate.id) ?? null,
       daysLeft: endDate ? daysUntil(endDate, today) : null,
     };
-  });
+  }).sort((a, b) => a.type.localeCompare(b.type) || compareCertificates(a, b));
 }
 
 export type CertificateView = Awaited<ReturnType<typeof getEmployeeCertificates>>[number];

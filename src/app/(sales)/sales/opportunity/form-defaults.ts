@@ -6,7 +6,8 @@ import type { salesOpportunitySchema } from "@/lib/validators/sales";
 type Input = z.input<typeof salesOpportunitySchema>;
 type ItemInput = Input["items"][number];
 
-export const emptyInstallment = () => ({ dueDate: "", amount: null as unknown as number, note: "" });
+/** Termin kosong; COGS kosong = dibagi otomatis sebanding nominal (2026-12-04). */
+export const emptyInstallment = () => ({ dueDate: "", amount: null as unknown as number, cogs: null as number | null, note: "" });
 
 /** Item baru: cara bayar belum diatur (2026-12-04: pembayaran tidak wajib). */
 export const emptyItem = (): ItemInput => ({
@@ -68,7 +69,7 @@ export function opportunityDefaults(opportunity: OpportunityDetail): Input {
       paymentMode: item.paymentMode ?? "",
       fullDueDate: item.paymentMode === "FULL" ? (item.terms[0]?.dueDate ?? "") : "",
       installments:
-        item.paymentMode === "INSTALLMENT" ? item.terms.map((term) => ({ dueDate: term.dueDate ?? "", amount: term.amount, note: term.note ?? "" })) : [],
+        item.paymentMode === "INSTALLMENT" ? item.terms.map((term) => ({ dueDate: term.dueDate ?? "", amount: term.amount, cogs: term.cogsAmount, note: term.note ?? "" })) : [],
     })),
   };
 }
@@ -85,5 +86,7 @@ export function duplicateOpportunityDefaults(opportunity: OpportunityDetail, vis
     contactId: opportunity.contactId && visibleContactIds.includes(opportunity.contactId) ? opportunity.contactId : "",
     stage: "PROSPECT",
     salesOrderNo: "",
+    // Vendor yang sudah dihapus dari master tidak bisa dipakai opportunity baru → dikosongkan.
+    items: base.items.map((item, index) => (opportunity.items[index]?.vendor?.deletedAt ? { ...item, vendorId: "" } : item)),
   };
 }

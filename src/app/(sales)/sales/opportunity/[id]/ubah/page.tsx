@@ -22,6 +22,12 @@ export default async function EditOpportunityPage({ params }: { params: Promise<
   if (options.owners && !options.owners.some((o) => o.value === opportunity.ownerId)) {
     options.owners.push({ value: opportunity.ownerId, label: opportunity.ownerName });
   }
+  // Vendor item yang sudah dihapus dari master tetap tampil dengan namanya (bukan ID) dan boleh disimpan tanpa diganti.
+  for (const item of opportunity.items) {
+    if (item.vendor && !options.vendors.some((v) => v.value === item.vendor!.id)) {
+      options.vendors.push({ value: item.vendor.id, label: `${item.vendor.name} (sudah dihapus dari master)` });
+    }
+  }
 
   return (
     <div className="flex flex-col gap-6">

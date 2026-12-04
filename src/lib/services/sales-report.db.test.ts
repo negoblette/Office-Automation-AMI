@@ -198,4 +198,21 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     expect(y2027.total).toMatchObject({ revenue: 0, cogs: 0 });
     expect(periodTarget({ yearly: 1_200, months: months() }, { kind: "quarter", quarter: 2 })).toEqual({ amount: 300, derived: true });
   });
+
+  it("COGS termin diatur (vendor minta bayar penuh di muka) → seluruh COGS diakui di termin pertama yang di-invoice (2026-12-04)", async () => {
+    const darwin = await actor("darwin");
+    const c = await opportunity("darwin", 2_000, { status: "WON", date: "2026-05-20" }, "PROPOSAL", 1_500, {
+      paymentMode: "INSTALLMENT",
+      installments: [
+        { dueDate: "2026-06-30", amount: 800, cogs: 1_500 },
+        { dueDate: "2027-03-31", amount: 1_200, cogs: 0 },
+      ],
+    });
+    const first = (await listInvoiceUnits(testDb, darwin)).find((unit) => unit.opportunityId === c.id && unit.dueDate === "2026-06-30")!;
+    await setInvoiceUnit(testDb, darwin, invoiceUnitSchema.parse({ kind: first.kind, id: first.id, invoiced: true, invoiceDate: "2026-06-30" }));
+
+    const y2026 = await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.darwin]);
+    expect(y2026.total).toMatchObject({ revenue: 800, cogs: 1_500, grossProfit: -700 });
+    expect(y2026.revenueByYear).toEqual([{ year: 2026, revenue: 800, cogs: 1_500, grossProfit: -700, margin: -87.5 }]);
+  });
 });

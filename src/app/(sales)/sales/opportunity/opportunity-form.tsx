@@ -1,9 +1,10 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowDown, ArrowUp, Divide, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Divide, Loader2, Plus, Trash2, Undo2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { AutocompleteInput } from "@/components/form/autocomplete-input";
@@ -21,6 +22,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import type { SalesItemCategory, SalesPaymentMode } from "@/generated/prisma/enums";
 import { formatDate, formatRupiah } from "@/lib/format";
 import {
+  AMI_COMPANY_NAME,
   opportunityCogs,
   opportunityTitle,
   opportunityTotal,
@@ -34,6 +36,7 @@ import {
   SALES_STAGE_LABEL,
   SALES_STAGE_PROBABILITY,
   SALES_STAGES,
+  termCogsSplit,
 } from "@/lib/sales";
 import type { OpportunityFormOptions } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
@@ -229,7 +232,7 @@ function useNestedError(path: string): string | undefined {
   return node?.message ?? node?.root?.message;
 }
 
-function MoneyField({ name, label, required, hint }: { name: string; label: string; required?: boolean; hint?: string }) {
+function MoneyField({ name, label, required, hint, placeholder }: { name: string; label: string; required?: boolean; hint?: string; placeholder?: string }) {
   const form = useTypedForm();
   const error = useNestedError(name);
   return (
@@ -243,6 +246,7 @@ function MoneyField({ name, label, required, hint }: { name: string; label: stri
             value={field.value as number | null}
             onChange={field.onChange}
             onBlur={field.onBlur}
+            placeholder={placeholder}
             aria-required={required || undefined}
             aria-invalid={error ? true : undefined}
             aria-describedby={fieldDescriptionId(name)}
@@ -287,13 +291,18 @@ function VendorField({ index, options }: { index: number; options: OpportunityFo
   const form = useTypedForm();
   const name = `items.${index}.vendorId` as const;
   const error = useNestedError(name);
+  const [category, provider, vendorId] = useWatch({ control: form.control, name: [`items.${index}.category`, `items.${index}.serviceProvider`, name] });
+  // Services Local AMI tanpa vendor & perusahaan sendiri belum ada di master → dibuat otomatis saat disimpan.
+  const autoAmi = category === "SERVICE" && provider === "LOCAL_AMI" && !vendorId;
   return (
     <FormField
       label="Distributor / vendor"
       htmlFor={name}
       error={error}
       hint={
-        <CustomerDialog
+        <>
+          {autoAmi && <span className="mb-0.5 block">Dikosongkan → otomatis {AMI_COMPANY_NAME} saat disimpan.</span>}
+          <CustomerDialog
           defaultRoles={["VENDOR"]}
           trigger={
             <button type="button" className="font-semibold text-brand hover:underline">
@@ -301,7 +310,8 @@ function VendorField({ index, options }: { index: number; options: OpportunityFo
             </button>
           }
           onCreated={(id) => form.setValue(name, id, { shouldDirty: true })}
-        />
+          />
+        </>
       }
     >
       <Controller
@@ -429,6 +439,20 @@ function ItemCard({
   const total = itemTotal(item);
   const cogs = item ? opportunityCogs([item]) : 0;
 
+  // Services Local AMI → vendor otomatis perusahaan sendiri (2026-12-04); pindah dari Local AMI → vendor AMI dikosongkan.
+  // Hanya saat pilihan diubah user (bukan saat form dibuka), jadi vendor yang sudah tersimpan tidak tertimpa.
+  const provider = category === "SERVICE" ? ((item?.serviceProvider as string) ?? "") : "";
+  const previousProvider = useRef(provider);
+  useEffect(() => {
+    if (previousProvider.current === provider) return;
+    const vendorName = `items.${index}.vendorId` as const;
+    if (provider === "LOCAL_AMI") form.setValue(vendorName, options.amiVendorId ?? "", { shouldDirty: true });
+    else if (previousProvider.current === "LOCAL_AMI" && options.amiVendorId && form.getValues(vendorName) === options.amiVendorId) {
+      form.setValue(vendorName, "", { shouldDirty: true });
+    }
+    previousProvider.current = provider;
+  }, [provider, index, form, options.amiVendorId]);
+
   return (
     <section aria-label={`Item ${index + 1}`}>
       <div className="flex items-center justify-between gap-3 px-5 pt-4 sm:px-6">
@@ -480,7 +504,7 @@ function ItemCard({
             <PaymentModeToggle index={index} />
           </div>
           {item?.paymentMode === "INSTALLMENT" ? (
-            <Installments index={index} total={total} />
+            <Installments index={index} total={total} cogs={cogs} />
           ) : item?.paymentMode === "FULL" ? (
             <DateInputField name={`${base}.fullDueDate`} label="Tanggal bayar" hint="Opsional; bila diisi muncul di Termin Pembayaran." className="max-w-56" />
           ) : (
@@ -492,8 +516,11 @@ function ItemCard({
   );
 }
 
-/** Termin cicilan satu item: tanggal (opsional) + nominal + keterangan; bila ada termin, totalnya wajib = nilai item. */
-function Installments({ index, total }: { index: number; total: number }) {
+/**
+ * Termin cicilan satu item: tanggal (opsional) + nominal + COGS (opsional, 2026-12-04) + keterangan; bila ada termin, totalnya
+ * wajib = nilai item. COGS termin kosong = dibagi otomatis sebanding nominal (`termCogsSplit`).
+ */
+function Installments({ index, total, cogs }: { index: number; total: number; cogs: number }) {
   const form = useTypedForm();
   const name = `items.${index}.installments` as const;
   const { fields, append, remove, replace } = useFieldArray({ control: form.control, name });
@@ -501,6 +528,14 @@ function Installments({ index, total }: { index: number; total: number }) {
   const sum = rows.reduce((acc, row) => acc + (Number(row?.amount) || 0), 0);
   const difference = total - sum;
   const error = useNestedError(name);
+  const showCogs = cogs > 0 || rows.some((row) => row?.cogs !== null && row?.cogs !== undefined && row?.cogs !== "");
+  const cogsSplit = termCogsSplit(cogs, rows.map((row) => ({ amount: row?.amount, cogs: row?.cogs })));
+  const cogsSum = cogsSplit.reduce((acc, value) => acc + value, 0);
+  const customCogs = rows.some((row) => row?.cogs !== null && row?.cogs !== undefined && row?.cogs !== "");
+
+  /** Vendor minta bayar penuh di muka → seluruh COGS di termin 1, termin lain 0. */
+  const cogsUpfront = () => rows.forEach((_, i) => form.setValue(`${name}.${i}.cogs`, i === 0 ? cogs : 0, { shouldDirty: true }));
+  const cogsAuto = () => rows.forEach((_, i) => form.setValue(`${name}.${i}.cogs`, null, { shouldDirty: true }));
 
   /** Bagi nilai item rata ke termin yang ada (sisa pembulatan di termin terakhir); tanggal & keterangan tetap. */
   const splitEvenly = () => {
@@ -509,6 +544,7 @@ function Installments({ index, total }: { index: number; total: number }) {
     replace(
       Array.from({ length: count }, (_, i) => ({
         dueDate: (rows[i]?.dueDate as string) ?? "",
+        cogs: (rows[i]?.cogs as number | null | undefined) ?? null,
         note: (rows[i]?.note as string) ?? "",
         amount: (i === count - 1 ? total - part * (count - 1) : part) as unknown as number,
       })),
@@ -519,9 +555,25 @@ function Installments({ index, total }: { index: number; total: number }) {
     <div className="flex flex-col gap-3">
       {error && <p className="text-sm font-semibold text-danger">{error}</p>}
       {fields.map((field, termIndex) => (
-        <div key={field.id} className="grid gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-start">
+        <div
+          key={field.id}
+          className={cn(
+            "grid gap-3 sm:items-start",
+            showCogs
+              ? "sm:grid-cols-2 xl:grid-cols-[minmax(0,10.5rem)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]"
+              : "sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,1.4fr)_auto]",
+          )}
+        >
           <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} hint="Tanggal opsional" />
           <MoneyField name={`${name}.${termIndex}.amount`} label="Nominal" required />
+          {showCogs && (
+            <MoneyField
+              name={`${name}.${termIndex}.cogs`}
+              label="COGS termin"
+              placeholder={`Otomatis ${formatRupiah(cogsSplit[termIndex] ?? 0)}`}
+              hint={rows[termIndex]?.cogs === null || rows[termIndex]?.cogs === undefined || rows[termIndex]?.cogs === "" ? "Kosong = dibagi otomatis" : undefined}
+            />
+          )}
           <TextInputField name={`${name}.${termIndex}.note`} label="Keterangan" placeholder="mis. DP 30% / setelah instalasi" />
           <div className="flex items-end sm:h-full sm:pt-7">
             <Button type="button" variant="ghost" size="icon-sm" aria-label={`Hapus termin ${termIndex + 1}`} disabled={fields.length === 1} onClick={() => remove(termIndex)}>
@@ -538,6 +590,16 @@ function Installments({ index, total }: { index: number; total: number }) {
           <Button type="button" variant="outline" size="sm" disabled={total <= 0} onClick={splitEvenly}>
             <Divide aria-hidden /> Bagi rata
           </Button>
+          {cogs > 0 && (
+            <Button type="button" variant="outline" size="sm" onClick={cogsUpfront} title="Vendor minta bayar penuh di muka">
+              <Wallet aria-hidden /> COGS penuh di termin 1
+            </Button>
+          )}
+          {customCogs && (
+            <Button type="button" variant="ghost" size="sm" onClick={cogsAuto}>
+              <Undo2 aria-hidden /> COGS otomatis
+            </Button>
+          )}
         </div>
         <p className="text-sm">
           <span className="text-muted-foreground">Total cicilan </span>
@@ -547,6 +609,19 @@ function Installments({ index, total }: { index: number; total: number }) {
           ) : (
             <span className="ml-2 font-semibold text-danger tabular-nums">
               {difference > 0 ? "kurang" : "lebih"} {formatRupiah(Math.abs(difference))}
+            </span>
+          )}
+          {showCogs && (
+            <span className="block text-right">
+              <span className="text-muted-foreground">Total COGS termin </span>
+              <span className="font-semibold tabular-nums">{formatRupiah(cogsSum)}</span>
+              {cogsSum === cogs ? (
+                <span className="ml-2 text-muted-foreground">sesuai COGS item</span>
+              ) : (
+                <span className="ml-2 font-semibold text-danger tabular-nums">
+                  {cogsSum < cogs ? "kurang" : "lebih"} {formatRupiah(Math.abs(cogs - cogsSum))}
+                </span>
+              )}
             </span>
           )}
         </p>

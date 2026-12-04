@@ -188,7 +188,7 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
             unitCost: true,
             invoicedAt: true,
             vendor: { select: { name: true } },
-            terms: { orderBy: { sortOrder: "asc" }, select: { dueDate: true, amount: true, invoicedAt: true } },
+            terms: { orderBy: { sortOrder: "asc" }, select: { dueDate: true, amount: true, cogsAmount: true, invoicedAt: true } },
           },
         },
       },
@@ -216,7 +216,12 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
         unitPrice: Number(item.unitPrice),
         unitCost: item.unitCost === null ? null : Number(item.unitCost),
         invoicedAt: iso(item.invoicedAt),
-        terms: item.terms.map((t) => ({ dueDate: iso(t.dueDate), amount: Number(t.amount), invoicedAt: iso(t.invoicedAt) })),
+        terms: item.terms.map((t) => ({
+          dueDate: iso(t.dueDate),
+          amount: Number(t.amount),
+          cogs: t.cogsAmount === null ? null : Number(t.cogsAmount),
+          invoicedAt: iso(t.invoicedAt),
+        })),
       }),
     }));
     const units = itemUnits.flatMap((entry) => entry.units);

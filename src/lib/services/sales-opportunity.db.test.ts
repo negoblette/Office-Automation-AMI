@@ -354,4 +354,66 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     await mark({ kind: "item", id: (await listInvoiceUnits(testDb, sinta))[2].id });
     await expect(setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "PENDING" }))).resolves.toBeTruthy();
   });
+
+  it("Services Local AMI tanpa vendor → otomatis PT Artha Mitra Interdata (dibuat sekali, lalu dipakai ulang) (2026-12-04)", async () => {
+    const sinta = await actor("sinta");
+    const amiItem = (values: Record<string, unknown> = {}) => salesItem({ description: "Instalasi", category: "SERVICE", serviceProvider: "LOCAL_AMI", ...values });
+    expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBeNull();
+
+    const first = await saveOpportunity(testDb, sinta, null, input({ items: [amiItem(), amiItem({ serviceProvider: "EXTERNAL_AMI" })] }));
+    const ami = await testDb.customer.findFirstOrThrow({ where: { name: "PT Artha Mitra Interdata" } });
+    expect(ami.roles).toEqual(["VENDOR"]);
+    let detail = (await getOpportunity(testDb, sinta, first.id))!;
+    // Hanya Local AMI yang diisi otomatis; External AMI tetap tanpa vendor.
+    expect(detail.items.map((item) => item.vendor?.name ?? null)).toEqual(["PT Artha Mitra Interdata", null]);
+    expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBe(ami.id);
+
+    // Simpan kedua memakai perusahaan yang sama (tidak membuat duplikat); vendor yang dipilih sendiri tetap dipakai.
+    const second = await saveOpportunity(testDb, sinta, null, input({ items: [amiItem(), amiItem({ vendorId })] }));
+    detail = (await getOpportunity(testDb, sinta, second.id))!;
+    expect(detail.items.map((item) => item.vendor?.id)).toEqual([ami.id, vendorId]);
+    expect(await testDb.customer.count({ where: { name: { contains: "Artha Mitra Interdata", mode: "insensitive" } } })).toBe(1);
+
+    // Dihapus dari master → dipulihkan saat dipakai lagi.
+    await testDb.customer.update({ where: { id: ami.id }, data: { deletedAt: new Date() } });
+    expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBeNull();
+    await saveOpportunity(testDb, sinta, null, input({ items: [amiItem()] }));
+    expect((await testDb.customer.findUniqueOrThrow({ where: { id: ami.id } })).deletedAt).toBeNull();
+  });
+
+  it("vendor yang dihapus dari master: opportunity lama tetap bisa disimpan, opportunity baru ditolak (2026-12-04)", async () => {
+    const sinta = await actor("sinta");
+    const { id } = await saveOpportunity(testDb, sinta, null, input());
+    await testDb.customer.update({ where: { id: vendorId }, data: { deletedAt: new Date() } });
+
+    const detail = (await getOpportunity(testDb, sinta, id))!;
+    expect(detail.items[0].vendor).toMatchObject({ id: vendorId, name: "PT Distribusi" });
+    expect(detail.items[0].vendor?.deletedAt).toBeTruthy();
+    await expect(saveOpportunity(testDb, sinta, id, input({ notes: "Diubah" }))).resolves.toBeTruthy();
+    expect((await testDb.salesOpportunityItem.findFirstOrThrow({ where: { opportunityId: id, description: "Server rack 2U" } })).vendorId).toBe(vendorId);
+    // Label tidak ditambahkan ke perusahaan yang sudah dihapus.
+    expect((await testDb.customer.findUniqueOrThrow({ where: { id: vendorId } })).deletedAt).not.toBeNull();
+
+    await expect(saveOpportunity(testDb, sinta, null, input())).rejects.toThrow("Vendor tidak ditemukan");
+  });
+
+  it("COGS per termin tersimpan; kosong = dibagi otomatis (2026-12-04)", async () => {
+    const sinta = await actor("sinta");
+    const item = (cogs: unknown[]) =>
+      salesItem({
+        description: "Lisensi",
+        unitPrice: 150,
+        unitCost: 99,
+        paymentMode: "INSTALLMENT",
+        installments: cogs.map((value, i) => ({ dueDate: `2027-0${i + 1}-01`, amount: 75, cogs: value, note: "" })),
+      });
+    const { id } = await saveOpportunity(testDb, sinta, null, input({ items: [item([99, 0])] }));
+    let detail = (await getOpportunity(testDb, sinta, id))!;
+    expect(detail.items[0].terms.map((term) => term.cogsAmount)).toEqual([99, 0]);
+
+    await saveOpportunity(testDb, sinta, id, input({ items: [item(["", ""])] }));
+    detail = (await getOpportunity(testDb, sinta, id))!;
+    expect(detail.items[0].terms.map((term) => term.cogsAmount)).toEqual([null, null]);
+    expect(() => input({ items: [item([80, 30])] })).toThrow("melebihi COGS item");
+  });
 });

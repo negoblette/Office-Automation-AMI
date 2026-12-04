@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import { billingUnits, revenueRecognition, termCogsSplit } from "@/lib/sales";
+import { salesOpportunitySchema } from "@/lib/validators/sales";
+import { salesItem } from "@/test/sales";
+
+describe("COGS per termin (2026-12-04)", () => {
+  it("kosong = dibagi sebanding nominal; sisa pembulatan di termin kosong terakhir", () => {
+    expect(termCogsSplit(1_000, [{ amount: 300 }, { amount: 300 }, { amount: 400 }])).toEqual([300, 300, 400]);
+    expect(termCogsSplit(100, [{ amount: 1 }, { amount: 1 }, { amount: 1 }])).toEqual([33, 33, 34]);
+  });
+
+  it("COGS yang diisi dipakai apa adanya, sisanya dibagi ke termin kosong", () => {
+    // Vendor minta bayar penuh di muka: termin 1 = seluruh COGS, termin lain 0.
+    expect(termCogsSplit(99_000, [{ amount: 75_000, cogs: 99_000 }, { amount: 75_000, cogs: 0 }])).toEqual([99_000, 0]);
+    expect(termCogsSplit(1_000, [{ amount: 500, cogs: 800 }, { amount: 300, cogs: null }, { amount: 200, cogs: "" }])).toEqual([800, 120, 80]);
+  });
+
+  it("billingUnits & revenueRecognition memakai COGS termin", () => {
+    const units = billingUnits({
+      quantity: 1,
+      unitPrice: 150,
+      unitCost: 99,
+      invoicedAt: null,
+      terms: [
+        { dueDate: "2026-12-04", amount: 75, cogs: 99, invoicedAt: "2026-12-04" },
+        { dueDate: "2027-01-05", amount: 75, cogs: 0, invoicedAt: null },
+      ],
+    });
+    expect(units.map((u) => u.cogs)).toEqual([99, 0]);
+    expect(revenueRecognition(units)).toEqual([{ date: "2026-12-04", revenue: 75, cogs: 99 }]);
+  });
+
+  it("validasi: COGS termin butuh harga beli, tidak boleh melebihi COGS item, dan bila semua diisi totalnya = COGS item", () => {
+    const parse = (unitCost: unknown, cogs: unknown[]) =>
+      salesOpportunitySchema.safeParse({
+        name: "Router",
+        customerId: "c1",
+        stage: "PROSPECT",
+        salesProcess: "NEW_CUSTOMER",
+        expectedCloseDate: "2026-12-31",
+        items: [
+          salesItem({
+            unitPrice: 150,
+            unitCost,
+            paymentMode: "INSTALLMENT",
+            installments: cogs.map((value) => ({ dueDate: "", amount: 75, cogs: value, note: "" })),
+          }),
+        ],
+      });
+    const message = (result: ReturnType<typeof parse>) => (result.success ? null : result.error.issues.map((i) => i.message).join(" | "));
+    expect(parse(99, [99, 0]).success).toBe(true);
+    expect(parse(99, [50, ""]).success).toBe(true);
+    expect(parse(99, ["", ""]).success).toBe(true);
+    expect(message(parse("", [10, ""]))).toContain("Isi harga beli dulu");
+    expect(message(parse(99, [80, 30]))).toContain("melebihi COGS item");
+    expect(message(parse(99, [50, 40]))).toContain("harus sama dengan COGS item");
+    // Simpan: COGS termin ikut, 0 tetap 0 (bukan kosong).
+    const ok = parse(99, [99, 0]);
+    expect(ok.success && ok.data.items[0].installments.map((t) => t.cogs)).toEqual([99, 0]);
+  });
+});
