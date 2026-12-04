@@ -8,17 +8,19 @@ type ItemInput = Input["items"][number];
 
 export const emptyInstallment = () => ({ dueDate: "", amount: null as unknown as number, note: "" });
 
+/** Item baru: cara bayar belum diatur (2026-12-04: pembayaran tidak wajib). */
 export const emptyItem = (): ItemInput => ({
   description: "",
+  sku: "",
   category: "HARDWARE",
   licenseTerm: "",
   serviceProvider: "",
   hardwareType: "",
-  vendor: "",
+  vendorId: "",
   quantity: "1",
   unitPrice: null as unknown as number,
   unitCost: null,
-  paymentMode: "FULL",
+  paymentMode: "",
   fullDueDate: "",
   installments: [],
 });
@@ -32,6 +34,7 @@ export function newOpportunityDefaults(options: { customerId?: string; contactId
     ownerId: options.ownerId ?? "",
     stage: "PROSPECT",
     expectedCloseDate: "",
+    salesOrderNo: "",
     notes: "",
     items: [],
   };
@@ -45,20 +48,38 @@ export function opportunityDefaults(opportunity: OpportunityDetail): Input {
     ownerId: opportunity.ownerId,
     stage: opportunity.stage,
     expectedCloseDate: opportunity.expectedCloseDate,
+    salesOrderNo: opportunity.salesOrderNo ?? "",
     notes: opportunity.notes ?? "",
     items: opportunity.items.map((item) => ({
       description: item.description,
+      sku: item.sku ?? "",
       category: item.category,
       licenseTerm: item.licenseTerm ?? "",
       serviceProvider: item.serviceProvider ?? "",
       hardwareType: item.hardwareType ?? "",
-      vendor: item.vendor ?? "",
+      vendorId: item.vendor?.id ?? "",
       quantity: String(item.quantity),
       unitPrice: item.unitPrice,
       unitCost: item.unitCost,
-      paymentMode: item.paymentMode,
+      paymentMode: item.paymentMode ?? "",
       fullDueDate: item.paymentMode === "FULL" ? (item.terms[0]?.dueDate ?? "") : "",
-      installments: item.paymentMode === "INSTALLMENT" ? item.terms.map((term) => ({ dueDate: term.dueDate, amount: term.amount, note: term.note ?? "" })) : [],
+      installments:
+        item.paymentMode === "INSTALLMENT" ? item.terms.map((term) => ({ dueDate: term.dueDate ?? "", amount: term.amount, note: term.note ?? "" })) : [],
     })),
+  };
+}
+
+/**
+ * Duplikat opportunity (2026-12-04): semua isian & item (beserta cara bayarnya) disalin jadi opportunity baru — stage kembali
+ * Prospek, status Pending, tanpa nomor SO; nama diberi akhiran "(salinan)". Contact yang tidak terlihat oleh user dikosongkan.
+ */
+export function duplicateOpportunityDefaults(opportunity: OpportunityDetail, visibleContactIds: string[]): Input {
+  const base = opportunityDefaults(opportunity);
+  return {
+    ...base,
+    name: `${opportunity.name} (salinan)`.slice(0, 150),
+    contactId: opportunity.contactId && visibleContactIds.includes(opportunity.contactId) ? opportunity.contactId : "",
+    stage: "PROSPECT",
+    salesOrderNo: "",
   };
 }

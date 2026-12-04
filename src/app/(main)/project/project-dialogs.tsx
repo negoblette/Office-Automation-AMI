@@ -4,14 +4,16 @@ import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Controller, useFormContext } from "react-hook-form";
-import { CheckboxField, DateInputField, SelectInputField, TextInputField } from "@/components/form/fields";
+import { CheckboxField, CheckboxGroupField, DateInputField, SelectInputField, TextInputField } from "@/components/form/fields";
 import { FormDialog } from "@/components/form/form-dialog";
 import { FormField } from "@/components/form/form-field";
 import { RupiahInput } from "@/components/form/rupiah-input";
 import { useFeedback } from "@/components/shared/feedback";
 import { Button } from "@/components/ui/button";
 import { toJakartaIsoDate } from "@/lib/format";
+import type { CompanyRole } from "@/generated/prisma/enums";
 import { PAYMENT_METHOD_LABEL, PROJECT_TYPE_LABEL, toOptions } from "@/lib/labels";
+import { COMPANY_ROLE_LABEL } from "@/lib/sales";
 import type { CustomerWithProjects } from "@/lib/services/project-queries";
 import { customerSchema, projectExpenseSchema, projectSchema } from "@/lib/validators/project";
 import {
@@ -21,14 +23,17 @@ import {
   submitProjectExpenseAction,
 } from "./actions";
 
+/** Tambah / ubah perusahaan di master Customer, dengan label (2026-12-04). `defaultRoles` untuk perusahaan baru. */
 export function CustomerDialog({
   customer,
   trigger,
   onCreated,
+  defaultRoles = ["CUSTOMER"],
 }: {
-  customer?: { id: string; name: string };
+  customer?: { id: string; name: string; roles?: CompanyRole[] };
   trigger?: React.ReactElement;
   onCreated?: (id: string) => void;
+  defaultRoles?: CompanyRole[];
 }) {
   return (
     <FormDialog<typeof customerSchema, { id: string }>
@@ -45,13 +50,14 @@ export function CustomerDialog({
         ))
       }
       onSuccess={(data) => onCreated?.(data.id)}
-      title={customer ? `Ubah ${customer.name}` : "Tambah Customer"}
+      title={customer ? `Ubah ${customer.name}` : "Tambah Perusahaan"}
       schema={customerSchema}
-      defaults={{ name: customer?.name ?? "" }}
+      defaults={{ name: customer?.name ?? "", roles: customer?.roles?.length ? customer.roles : defaultRoles }}
       submitLabel="Simpan"
       action={(values) => saveCustomerAction(customer?.id ?? null, values)}
     >
-      <TextInputField name="name" label="Nama customer" required />
+      <TextInputField name="name" label="Nama perusahaan" required />
+      <CheckboxGroupField name="roles" label="Label" required options={toOptions(COMPANY_ROLE_LABEL)} />
     </FormDialog>
   );
 }

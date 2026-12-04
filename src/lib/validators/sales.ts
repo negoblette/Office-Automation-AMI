@@ -41,40 +41,40 @@ function intSchema(label: string, min: number, max: number) {
   });
 }
 
+/** Termin cicilan: tanggal boleh kosong (2026-12-04, diisi nanti), nominal wajib. */
 const installmentSchema = z.object({
-  dueDate: isoDateSchema,
+  dueDate: optionalField(isoDateSchema),
   amount: amountSchema,
   note: optionalField(textSchema("Keterangan", { max: 200 })),
 });
 
 /**
- * Item opportunity (2026-12-02): jenis + rinciannya (License tahunan/lifetime wajib, Services Local/External wajib, jenis
- * hardware opsional), vendor, harga jual & harga beli (COGS) per unit, dan cara bayar — penuh (tanggal opsional) atau cicil
- * (≥ 1 termin bertanggal, total = nilai item). Rincian yang tidak sesuai jenis/cara bayar dikosongkan.
+ * Item opportunity (2026-12-02, revisi 2026-12-04): SKU (opsional), jenis + rinciannya (License Subscription/Perpetual
+ * wajib, Services Local/External wajib, jenis hardware opsional), vendor dari master Customer (opsional), harga jual & harga
+ * beli (COGS) per unit, dan cara bayar opsional — belum diatur, bayar penuh (tanggal opsional), atau cicil (termin dengan
+ * tanggal opsional; bila ada termin, totalnya = nilai item). Rincian yang tidak sesuai jenis/cara bayar dikosongkan.
  */
 const opportunityItemSchema = z
   .object({
-    description: textSchema("Item", { min: 2, max: 200 }),
+    description: textSchema("Nama barang / jasa", { min: 2, max: 200 }),
+    sku: optionalField(textSchema("SKU", { max: 80 })),
     category: z.enum(SalesItemCategory, { error: "Jenis wajib dipilih" }),
-    licenseTerm: optionalField(z.enum(SalesLicenseTerm, { error: "Pilih Yearly atau Lifetime" })),
+    licenseTerm: optionalField(z.enum(SalesLicenseTerm, { error: "Pilih Subscription atau Perpetual" })),
     serviceProvider: optionalField(z.enum(SalesServiceProvider, { error: "Pilih Local AMI atau External AMI" })),
     hardwareType: optionalField(textSchema("Jenis hardware", { max: 80 })),
-    vendor: optionalField(textSchema("Distributor / vendor", { max: 120 })),
+    vendorId: optionalField(z.string().min(1)),
     quantity: intSchema("Qty", 1, 1_000_000),
     unitPrice: amountSchema,
     unitCost: optionalField(amountSchema),
-    paymentMode: z.enum(SalesPaymentMode, { error: "Cara bayar wajib dipilih" }),
+    paymentMode: optionalField(z.enum(SalesPaymentMode, { error: "Cara bayar tidak dikenal" })),
     fullDueDate: optionalField(isoDateSchema),
     installments: z.array(installmentSchema).max(36, { error: "Maksimal 36 termin per item" }),
   })
   .superRefine((item, ctx) => {
-    if (item.category === "LICENSE" && !item.licenseTerm) ctx.addIssue({ code: "custom", path: ["licenseTerm"], message: "Pilih Yearly atau Lifetime" });
+    if (item.category === "LICENSE" && !item.licenseTerm) ctx.addIssue({ code: "custom", path: ["licenseTerm"], message: "Pilih Subscription atau Perpetual" });
     if (item.category === "SERVICE" && !item.serviceProvider) ctx.addIssue({ code: "custom", path: ["serviceProvider"], message: "Pilih Local AMI atau External AMI" });
-    if (item.paymentMode === "INSTALLMENT") {
-      if (item.installments.length === 0) {
-        ctx.addIssue({ code: "custom", path: ["installments"], message: "Tambahkan termin cicilan" });
-        return;
-      }
+    // Cicil tanpa termin = belum dijadwalkan (boleh); bila ada termin, totalnya wajib sama dengan nilai item.
+    if (item.paymentMode === "INSTALLMENT" && item.installments.length > 0) {
       const total = item.quantity * item.unitPrice;
       const sum = item.installments.reduce((acc, term) => acc + term.amount, 0);
       if (sum !== total) ctx.addIssue({ code: "custom", path: ["installments"], message: `Total cicilan ${formatRupiah(sum)} harus sama dengan nilai item ${formatRupiah(total)}` });
@@ -86,7 +86,8 @@ const opportunityItemSchema = z
     serviceProvider: item.category === "SERVICE" ? item.serviceProvider : null,
     hardwareType: item.category === "HARDWARE" ? item.hardwareType : null,
     fullDueDate: item.paymentMode === "FULL" ? item.fullDueDate : null,
-    installments: item.paymentMode === "INSTALLMENT" ? [...item.installments].sort((a, b) => a.dueDate.localeCompare(b.dueDate)) : [],
+    // Termin bertanggal urut tanggal, yang tanpa tanggal di akhir.
+    installments: item.paymentMode === "INSTALLMENT" ? [...item.installments].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999")) : [],
   }));
 export type SalesOpportunityItemInput = z.infer<typeof opportunityItemSchema>;
 
@@ -102,6 +103,8 @@ export const salesOpportunitySchema = z
     ownerId: optionalField(z.string().min(1)),
     stage: z.enum(SalesStage, { error: "Stage wajib dipilih" }),
     expectedCloseDate: isoDateSchema,
+    /** Nomor Sales Order (opsional, 2026-12-04). */
+    salesOrderNo: optionalField(textSchema("Nomor SO", { max: 60 })),
     notes: optionalField(textSchema("Catatan", { max: 2000 })),
     items: z.array(opportunityItemSchema).max(50, { error: "Maksimal 50 item" }),
   })
@@ -160,3 +163,14 @@ export const salesTargetSchema = z.object({
   months: z.array(optionalField(amountSchema)).length(12, { error: "Target bulanan harus 12 bulan" }),
 });
 export type SalesTargetInput = z.infer<typeof salesTargetSchema>;
+
+// ---------------------------------------------------------------------
+// Pending Invoice (2026-12-04)
+// ---------------------------------------------------------------------
+
+/** Tandai opportunity Win sudah di-invoice (tanggal invoice wajib) atau batalkan tandanya. */
+export const opportunityInvoiceSchema = z.discriminatedUnion("invoiced", [
+  z.object({ invoiced: z.literal(true), invoiceDate: isoDateSchema }),
+  z.object({ invoiced: z.literal(false) }),
+]);
+export type OpportunityInvoiceInput = z.infer<typeof opportunityInvoiceSchema>;

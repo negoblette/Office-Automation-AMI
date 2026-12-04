@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import type { ActionResult } from "@/lib/actions";
 import { FormAlert } from "./form-actions";
+import { FormErrorSummary } from "./form-error-summary";
 import { useActionSubmit } from "./use-action-submit";
 
 /**
@@ -122,6 +123,8 @@ export function FormDialog<TSchema extends z.ZodType<FieldValues, FieldValues>, 
             </DialogHeader>
             <FormAlert message={serverError} />
             {children}
+            {/* 2026-12-04: daftar isian yang belum diisi / belum benar setelah Simpan ditekan. */}
+            <FormErrorSummary />
             {confirmDiscard ? (
               <div
                 role="group"

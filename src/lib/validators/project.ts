@@ -1,9 +1,13 @@
 import { z } from "zod";
-import { PaymentMethod, ProjectType } from "@/generated/prisma/enums";
+import { CompanyRole, PaymentMethod, ProjectType } from "@/generated/prisma/enums";
 import { amountSchema, isoDateSchema, textSchema } from "./common";
 
-/** Master Customer (PRJ-01). */
-export const customerSchema = z.object({ name: textSchema("Nama customer", { min: 2, max: 150 }) });
+/** Master Customer (PRJ-01) + label perusahaan (2026-12-04): Customer / Distributor / Vendor / Principal, minimal satu. */
+export const customerSchema = z.object({
+  name: textSchema("Nama perusahaan", { min: 2, max: 150 }),
+  roles: z.array(z.enum(CompanyRole)).min(1, { error: "Pilih minimal satu label" }),
+});
+export type CustomerInput = z.infer<typeof customerSchema>;
 
 /** Master Project (PRJ-01): Berjalan / Prospek Baru. */
 export const projectSchema = z.object({

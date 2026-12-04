@@ -113,10 +113,17 @@ export const serialNumberSchema = requiredText("Serial number")
       .max(50, { error: "Serial number maksimal 50 karakter" }),
   );
 
-/** Nominal Rupiah: integer > 0. Hasil `number`; konversi ke BigInt di service. */
+/**
+ * Nominal Rupiah: integer > 0. Hasil `number`; konversi ke BigInt di service. Kosong / null (RupiahInput kosong) →
+ * "Nominal wajib diisi" (2026-12-04; sebelumnya pesan bawaan Zod "expected string, received null").
+ */
 export const amountSchema = z
-  .union([z.string(), z.number()], { error: "Nominal wajib diisi" })
+  .preprocess((value) => (value === null || value === undefined ? "" : value), z.union([z.string(), z.number()], { error: "Nominal wajib diisi" }))
   .transform((value, ctx) => {
+    if (typeof value === "string" && value.trim() === "") {
+      ctx.addIssue({ code: "custom", message: "Nominal wajib diisi" });
+      return z.NEVER;
+    }
     const amount = parseRupiah(value);
     if (amount === null) {
       ctx.addIssue({ code: "custom", message: "Nominal harus angka bulat tanpa desimal" });
@@ -130,7 +137,8 @@ export const amountSchema = z
   });
 
 /** Tanggal tanpa jam, format ISO `YYYY-MM-DD` (nilai input type="date"), harus tanggal nyata. */
-export const isoDateSchema = requiredText("Tanggal").refine(
+// Kosong → "Tanggal wajib diisi" (2026-12-04), format salah → "Tanggal tidak valid".
+export const isoDateSchema = requiredText("Tanggal").min(1, { error: "Tanggal wajib diisi", abort: true }).refine(
   (value) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const date = new Date(`${value}T00:00:00Z`);

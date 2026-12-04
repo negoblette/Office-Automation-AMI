@@ -94,7 +94,7 @@ export default async function SalesDashboardPage() {
           value={formatRupiah(summary.wonAmount)}
           icon={Trophy}
           tone="success"
-          footer={summary.winRate === null ? `${summary.wonCount} Win` : `${summary.wonCount} Win · keberhasilan ${summary.winRate}%`}
+          footer={summary.winRate === null ? `${summary.wonCount} Win` : `${summary.wonCount} Win · ${summary.winRate}% Win`}
         />
       </div>
 

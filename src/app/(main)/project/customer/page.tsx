@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { requireAdmin } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { PROJECT_TYPE_LABEL, projectLabel } from "@/lib/labels";
+import { COMPANY_ROLE_LABEL } from "@/lib/sales";
 import { listCustomersWithProjects } from "@/lib/services/project-queries";
 import { CustomerDialog, DeleteCustomerButton, ProjectDialog } from "../project-dialogs";
 
@@ -35,6 +36,13 @@ export default async function CustomerProjectPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h2 className="font-semibold">{customer.name}</h2>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {customer.roles.map((role) => (
+                      <StatusBadge key={role} variant="info" dot={false}>
+                        {COMPANY_ROLE_LABEL[role]}
+                      </StatusBadge>
+                    ))}
+                  </div>
                   <p className="text-xs text-muted-foreground">
                     {customer.projects.length} project · {customer.reimburseCount} baris reimburse
                   </p>

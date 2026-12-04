@@ -137,7 +137,11 @@ describe("Nominal", () => {
     expect(parse(amountSchema, input)).toEqual({ ok: expected });
   });
 
-  it.each(["1.250.000,50", "1250000.5", "1,5", "12.50", "1.2345", "abc", "", 12.5])("bukan bulat: %j", (value) => {
+  it.each(["", "  ", null, undefined])("kosong → wajib diisi: %j", (value) => {
+    expect(parse(amountSchema, value)).toEqual({ error: "Nominal wajib diisi" });
+  });
+
+  it.each(["1.250.000,50", "1250000.5", "1,5", "12.50", "1.2345", "abc", 12.5])("bukan bulat: %j", (value) => {
     expect(parse(amountSchema, value)).toEqual({ error: "Nominal harus angka bulat tanpa desimal" });
   });
 
@@ -152,7 +156,11 @@ describe("Tanggal & rentang", () => {
     expect(parse(isoDateSchema, "2028-02-29")).toEqual({ ok: "2028-02-29" });
   });
 
-  it.each(["2026-02-30", "2026-13-01", "24/09/2026", "2026-9-24", ""])("tidak valid: %j", (value) => {
+  it("kosong → wajib diisi", () => {
+    expect(parse(isoDateSchema, "")).toEqual({ error: "Tanggal wajib diisi" });
+  });
+
+  it.each(["2026-02-30", "2026-13-01", "24/09/2026", "2026-9-24"])("tidak valid: %j", (value) => {
     expect(parse(isoDateSchema, value)).toEqual({ error: "Tanggal tidak valid" });
   });
 

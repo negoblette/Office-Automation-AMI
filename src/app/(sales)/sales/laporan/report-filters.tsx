@@ -168,6 +168,7 @@ type ClosedDeal = {
   amount: number;
   cogs: number | null;
   grossProfit: number | null;
+  invoicedAt: string | null;
   lostReason: string | null;
 };
 
@@ -235,6 +236,9 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                   <td className="px-3 py-3 whitespace-nowrap">{deal.ownerName}</td>
                   <td className="px-3 py-3">
                     <StatusBadge variant={deal.status === "WON" ? "success" : "danger"}>{deal.status === "WON" ? "Win" : "Lost"}</StatusBadge>
+                    {deal.status === "WON" && (
+                      <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">{deal.invoicedAt ? "Sudah invoice" : "Belum invoice"}</span>
+                    )}
                   </td>
                   <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(deal.amount)}</td>
                   <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{deal.cogs === null ? "—" : formatRupiah(deal.cogs)}</td>

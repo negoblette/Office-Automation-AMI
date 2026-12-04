@@ -29,7 +29,7 @@ export function PageHeader({ title, description, breadcrumbs, actions, className
   return (
     <div className={cn("relative flex flex-col gap-4 md:flex-row md:items-end md:justify-between", className)}>
       {decoration}
-      <div className="relative flex max-w-[700px] min-w-0 flex-col gap-1.5">
+      <div className="relative flex max-w-[700px] min-w-0 flex-col gap-1.5 md:min-w-[18rem]">
         {breadcrumbs && breadcrumbs.length > 0 && (
           <nav aria-label="Breadcrumb" className={riseClassName} style={riseStyle(0)}>
             {/* gap-y-3: link setinggi 28px (−6px atas/bawah) tidak saling menimpa saat breadcrumb turun baris di HP (target ≥ 24px). */}
@@ -71,7 +71,8 @@ export function PageHeader({ title, description, breadcrumbs, actions, className
         )}
       </div>
       {actions && (
-        <div className={cn("relative flex shrink-0 flex-wrap items-center gap-2", riseClassName)} style={riseStyle(2)}>
+        // Tombol aksi boleh turun baris (2026-12-04) — dulu shrink-0 sehingga judul yang terhimpit saat tombolnya banyak.
+        <div className={cn("relative flex flex-wrap items-center gap-2 md:justify-end", riseClassName)} style={riseStyle(2)}>
           {actions}
         </div>
       )}

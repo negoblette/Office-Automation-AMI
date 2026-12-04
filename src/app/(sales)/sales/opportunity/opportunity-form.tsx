@@ -1,14 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Divide, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Divide, Loader2, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { AutocompleteInput } from "@/components/form/autocomplete-input";
 import { DateInputField, FormSection, SelectInputField, TextareaField, TextInputField } from "@/components/form/fields";
+import { CustomerDialog } from "@/app/(main)/project/project-dialogs";
 import { FormAlert } from "@/components/form/form-actions";
+import { FormErrorSummary } from "@/components/form/form-error-summary";
 import { fieldDescriptionId, FormField } from "@/components/form/form-field";
 import { RupiahInput } from "@/components/form/rupiah-input";
 import { SelectField } from "@/components/form/select-field";
@@ -22,6 +24,7 @@ import {
   opportunityCogs,
   opportunityTitle,
   opportunityTotal,
+  PAYMENT_MODE_UNSET_LABEL,
   paymentSchedule,
   SALES_ITEM_CATEGORY_LABEL,
   SALES_LICENSE_TERM_LABEL,
@@ -115,7 +118,28 @@ export function OpportunityForm({
               className="sm:col-span-2"
               hint={customerName ? `Tampil sebagai "${opportunityTitle(customerName, name?.trim() || "…")}"` : "Tampil sebagai \"Customer - Nama opportunity\""}
             />
-            <FormField label="Customer" htmlFor="customerId" required error={form.formState.errors.customerId?.message} hint="Customer belum ada? Tambahkan lewat menu Contact → Tambah Customer.">
+            <FormField
+              label="Customer"
+              htmlFor="customerId"
+              required
+              error={form.formState.errors.customerId?.message}
+              hint={
+                <span>
+                  Dari master Customer & Project. Belum ada?{" "}
+                  <CustomerDialog
+                    trigger={
+                      <button type="button" className="font-semibold text-brand hover:underline">
+                        Tambah perusahaan
+                      </button>
+                    }
+                    onCreated={(id) => {
+                      form.setValue("customerId", id, { shouldValidate: true, shouldDirty: true });
+                      form.setValue("contactId", "");
+                    }}
+                  />
+                </span>
+              }
+            >
               <Controller
                 control={form.control}
                 name="customerId"
@@ -165,6 +189,7 @@ export function OpportunityForm({
               hint={stageLocked ? "Opportunity sudah Win/Lost — buka lagi dulu untuk mengubah stage." : "Win rate naik setiap stage maju."}
             />
             <DateInputField name="expectedCloseDate" label="Perkiraan closing" required />
+            <TextInputField name="salesOrderNo" label="Nomor SO" placeholder="Opsional" autoComplete="off" />
             {options.owners && <SelectInputField name="ownerId" label="Sales pemilik" required options={options.owners} />}
             <TextareaField name="notes" label="Catatan" rows={3} className="sm:col-span-2" />
           </FormSection>
@@ -173,6 +198,7 @@ export function OpportunityForm({
         <ItemsSection options={options} />
         <ScheduleSection />
 
+        <FormErrorSummary />
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Link href={opportunityId ? `/sales/opportunity/${opportunityId}` : "/sales/opportunity"} className={buttonVariants({ variant: "outline", size: "lg" })}>
             Batal
@@ -231,7 +257,7 @@ function SuggestField({ name, label, suggestions, placeholder }: { name: string;
     <FormField label={label} htmlFor={name} error={error}>
       <Controller
         control={form.control}
-        name={name as `items.${number}.vendor`}
+        name={name as `items.${number}.hardwareType`}
         render={({ field }) => (
           <AutocompleteInput
             id={name}
@@ -251,9 +277,50 @@ function SuggestField({ name, label, suggestions, placeholder }: { name: string;
   );
 }
 
+const NO_VENDOR = "__none__";
+
+/** Vendor item dari master Customer & Project (2026-12-04); perusahaan baru dari sini diberi label Vendor. */
+function VendorField({ index, options }: { index: number; options: OpportunityFormOptions }) {
+  const form = useTypedForm();
+  const name = `items.${index}.vendorId` as const;
+  const error = useNestedError(name);
+  return (
+    <FormField
+      label="Distributor / vendor"
+      htmlFor={name}
+      error={error}
+      hint={
+        <CustomerDialog
+          defaultRoles={["VENDOR"]}
+          trigger={
+            <button type="button" className="font-semibold text-brand hover:underline">
+              Tambah perusahaan
+            </button>
+          }
+          onCreated={(id) => form.setValue(name, id, { shouldDirty: true })}
+        />
+      }
+    >
+      <Controller
+        control={form.control}
+        name={name}
+        render={({ field }) => (
+          <SelectField
+            id={name}
+            options={[{ value: NO_VENDOR, label: "Tanpa vendor" }, ...options.vendors]}
+            value={(field.value as string) || NO_VENDOR}
+            onChange={(value) => field.onChange(value === NO_VENDOR || !value ? "" : value)}
+            aria-describedby={fieldDescriptionId(name)}
+          />
+        )}
+      />
+    </FormField>
+  );
+}
+
 function ItemsSection({ options }: { options: OpportunityFormOptions }) {
   const form = useTypedForm();
-  const { fields, append, remove } = useFieldArray({ control: form.control, name: "items" });
+  const { fields, append, remove, move } = useFieldArray({ control: form.control, name: "items" });
   const items = useWatch({ control: form.control, name: "items" }) ?? [];
   const total = opportunityTotal(items);
   const cogs = opportunityCogs(items);
@@ -271,7 +338,14 @@ function ItemsSection({ options }: { options: OpportunityFormOptions }) {
       ) : (
         <div className="divide-y divide-border">
           {fields.map((field, index) => (
-            <ItemCard key={field.id} index={index} options={options} onRemove={() => remove(index)} />
+            <ItemCard
+              key={field.id}
+              index={index}
+              options={options}
+              onRemove={() => remove(index)}
+              onMoveUp={index > 0 ? () => move(index, index - 1) : undefined}
+              onMoveDown={index < fields.length - 1 ? () => move(index, index + 1) : undefined}
+            />
           ))}
         </div>
       )}
@@ -306,13 +380,13 @@ function PaymentModeToggle({ index }: { index: number }) {
       control={form.control}
       name={`items.${index}.paymentMode`}
       render={({ field }) => (
-        <div role="radiogroup" aria-label={`Cara bayar item ${index + 1}`} className="inline-flex w-fit rounded-lg bg-muted p-1">
-          {(Object.keys(SALES_PAYMENT_MODE_LABEL) as SalesPaymentMode[]).map((mode) => (
+        <div role="radiogroup" aria-label={`Cara bayar item ${index + 1}`} className="inline-flex w-fit flex-wrap rounded-lg bg-muted p-1">
+          {(["", ...Object.keys(SALES_PAYMENT_MODE_LABEL)] as ("" | SalesPaymentMode)[]).map((mode) => (
             <button
-              key={mode}
+              key={mode || "unset"}
               type="button"
               role="radio"
-              aria-checked={field.value === mode}
+              aria-checked={(field.value || "") === mode}
               onClick={() => {
                 field.onChange(mode);
                 // Pindah ke cicil tanpa termin → siapkan dua termin kosong.
@@ -320,9 +394,9 @@ function PaymentModeToggle({ index }: { index: number }) {
                   form.setValue(`items.${index}.installments`, [emptyInstallment(), emptyInstallment()]);
                 }
               }}
-              className={cn("rounded-md px-4 py-1.5 text-sm font-medium", field.value === mode ? "bg-background shadow-sm" : "text-muted-foreground")}
+              className={cn("rounded-md px-4 py-1.5 text-sm font-medium", (field.value || "") === mode ? "bg-background shadow-sm" : "text-muted-foreground")}
             >
-              {SALES_PAYMENT_MODE_LABEL[mode]}
+              {mode ? SALES_PAYMENT_MODE_LABEL[mode] : PAYMENT_MODE_UNSET_LABEL}
             </button>
           ))}
         </div>
@@ -331,7 +405,20 @@ function PaymentModeToggle({ index }: { index: number }) {
   );
 }
 
-function ItemCard({ index, options, onRemove }: { index: number; options: OpportunityFormOptions; onRemove: () => void }) {
+function ItemCard({
+  index,
+  options,
+  onRemove,
+  onMoveUp,
+  onMoveDown,
+}: {
+  index: number;
+  options: OpportunityFormOptions;
+  onRemove: () => void;
+  /** Geser susunan item (2026-12-04); undefined = sudah paling atas / bawah. */
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+}) {
   const form = useTypedForm();
   const base = `items.${index}` as const;
   const item = useWatch({ control: form.control, name: base });
@@ -343,20 +430,31 @@ function ItemCard({ index, options, onRemove }: { index: number; options: Opport
     <section aria-label={`Item ${index + 1}`}>
       <div className="flex items-center justify-between gap-3 px-5 pt-4 sm:px-6">
         <h3 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">Item {index + 1}</h3>
-        <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
-          <Trash2 aria-hidden /> Hapus item
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Geser item ${index + 1} ke atas`} title="Geser ke atas" disabled={!onMoveUp} onClick={onMoveUp}>
+            <ArrowUp />
+          </Button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Geser item ${index + 1} ke bawah`} title="Geser ke bawah" disabled={!onMoveDown} onClick={onMoveDown}>
+            <ArrowDown />
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={onRemove}>
+            <Trash2 aria-hidden /> Hapus item
+          </Button>
+        </div>
       </div>
       <div className="flex flex-col gap-4 px-5 pt-3 pb-5 sm:px-6">
-        <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <TextInputField name={`${base}.description`} label="Nama barang / jasa" required placeholder="mis. Lisensi Microsoft 365 E3" />
+          <TextInputField name={`${base}.sku`} label="SKU" placeholder="Opsional" autoComplete="off" />
+        </div>
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
           <SelectInputField name={`${base}.category`} label="Jenis" required options={categoryOptions} />
-          {category === "LICENSE" && <SelectInputField name={`${base}.licenseTerm`} label="License" required options={licenseOptions} placeholder="Yearly / Lifetime" />}
+          {category === "LICENSE" && <SelectInputField name={`${base}.licenseTerm`} label="License" required options={licenseOptions} placeholder="Subscription / Perpetual" />}
           {category === "SERVICE" && <SelectInputField name={`${base}.serviceProvider`} label="Services" required options={serviceOptions} placeholder="Local / External AMI" />}
           {category === "HARDWARE" && <SuggestField name={`${base}.hardwareType`} label="Jenis hardware" suggestions={options.hardwareTypes} placeholder="mis. Server" />}
+          <VendorField index={index} options={options} />
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_6rem_minmax(0,1fr)_minmax(0,1fr)]">
-          <SuggestField name={`${base}.vendor`} label="Distributor / vendor" suggestions={options.vendors} placeholder="mis. PT Distribusi Utama" />
+        <div className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)]">
           <TextInputField name={`${base}.quantity`} label="Qty" required inputMode="numeric" />
           <MoneyField name={`${base}.unitPrice`} label="Harga jual / unit" required />
           <MoneyField name={`${base}.unitCost`} label="Harga beli / unit (COGS)" hint="Dari vendor; opsional" />
@@ -380,8 +478,10 @@ function ItemCard({ index, options, onRemove }: { index: number; options: Opport
           </div>
           {item?.paymentMode === "INSTALLMENT" ? (
             <Installments index={index} total={total} />
-          ) : (
+          ) : item?.paymentMode === "FULL" ? (
             <DateInputField name={`${base}.fullDueDate`} label="Tanggal bayar" hint="Opsional; bila diisi muncul di Termin Pembayaran." className="max-w-56" />
+          ) : (
+            <p className="text-sm text-muted-foreground">Cara bayar boleh diatur nanti.</p>
           )}
         </div>
       </div>
@@ -389,7 +489,7 @@ function ItemCard({ index, options, onRemove }: { index: number; options: Opport
   );
 }
 
-/** Termin cicilan satu item: tanggal bebas + nominal + keterangan; total wajib = nilai item. */
+/** Termin cicilan satu item: tanggal (opsional) + nominal + keterangan; bila ada termin, totalnya wajib = nilai item. */
 function Installments({ index, total }: { index: number; total: number }) {
   const form = useTypedForm();
   const name = `items.${index}.installments` as const;
@@ -417,7 +517,7 @@ function Installments({ index, total }: { index: number; total: number }) {
       {error && <p className="text-sm font-semibold text-danger">{error}</p>}
       {fields.map((field, termIndex) => (
         <div key={field.id} className="grid gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-start">
-          <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} required />
+          <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} hint="Tanggal opsional" />
           <MoneyField name={`${name}.${termIndex}.amount`} label="Nominal" required />
           <TextInputField name={`${name}.${termIndex}.note`} label="Keterangan" placeholder="mis. DP 30% / setelah instalasi" />
           <div className="flex items-end sm:h-full sm:pt-7">
@@ -461,10 +561,10 @@ function ScheduleSection() {
       description: item?.description ?? "",
       quantity: item?.quantity,
       unitPrice: item?.unitPrice,
-      paymentMode: (item?.paymentMode ?? "FULL") as SalesPaymentMode,
+      paymentMode: (item?.paymentMode || null) as SalesPaymentMode | null,
       fullDueDate: (item?.fullDueDate as string) || null,
-      installments: ((item?.installments ?? []) as { dueDate: string; amount: unknown; note?: unknown }[]).map((term) => ({
-        dueDate: term.dueDate,
+      installments: ((item?.installments ?? []) as { dueDate: unknown; amount: unknown; note?: unknown }[]).map((term) => ({
+        dueDate: (term.dueDate as string) || null,
         amount: term.amount,
         note: (term.note as string) || null,
       })),
@@ -476,15 +576,15 @@ function ScheduleSection() {
     <section className="rounded-2xl bg-card shadow-card">
       <div className="border-b border-border p-5 sm:px-6">
         <h2 className="text-[21px] font-semibold">Termin Pembayaran</h2>
-        <p className="text-sm text-muted-foreground">Diatur per item (bayar penuh atau cicil). Daftar ini otomatis mengikuti isian item.</p>
+        <p className="text-sm text-muted-foreground">Diatur per item (opsional). Daftar ini otomatis mengikuti isian item.</p>
       </div>
       {entries.length === 0 ? (
-        <p className="p-5 text-sm text-muted-foreground sm:px-6">Belum ada termin bertanggal.</p>
+        <p className="p-5 text-sm text-muted-foreground sm:px-6">Belum ada termin.</p>
       ) : (
         <ul className="divide-y divide-border">
           {entries.map((entry, index) => (
             <li key={`${entry.dueDate}-${entry.itemLabel}-${index}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 sm:px-6">
-              <span className="w-32 font-medium tabular-nums">{formatDate(`${entry.dueDate}T00:00:00Z`, "short")}</span>
+              <span className="w-32 font-medium tabular-nums">{entry.dueDate ? formatDate(`${entry.dueDate}T00:00:00Z`, "short") : "Tanpa tanggal"}</span>
               <span className="min-w-0 flex-1">
                 {entry.itemLabel}
                 <span className="text-sm text-muted-foreground">
@@ -505,7 +605,7 @@ function ScheduleSection() {
         </span>
         {unscheduled > 0 && (
           <span>
-            <span className="text-muted-foreground">Bayar penuh tanpa tanggal </span>
+            <span className="text-muted-foreground">Belum dijadwalkan </span>
             <span className="font-semibold tabular-nums">{formatRupiah(unscheduled)}</span>
           </span>
         )}

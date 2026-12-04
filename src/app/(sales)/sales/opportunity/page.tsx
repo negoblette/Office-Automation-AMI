@@ -40,7 +40,7 @@ export default async function OpportunityPage() {
         <StatCard label="Forecast tertimbang" value={formatRupiah(summary.weightedAmount)} icon={Target} footer="Nilai × win rate stage" />
         <StatCard label={`Win ${year}`} value={formatRupiah(summary.wonAmount)} icon={Trophy} tone="success" footer={`${summary.wonCount} opportunity Win`} />
         <StatCard
-          label={`Keberhasilan ${year}`}
+          label={`% Win ${year}`}
           value={summary.winRate === null ? "—" : `${summary.winRate}%`}
           icon={Percent}
           tone="neutral"

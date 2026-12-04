@@ -58,13 +58,13 @@ function SalesRow({ row, label, strong }: { row: RowData; label: string; strong?
   );
 }
 
-function ProfitRow({ row, label, strong }: { row: Pick<RowData, "wonAmount" | "cogs" | "grossProfit" | "margin">; label: string; strong?: boolean }) {
+function ProfitRow({ row, label, strong }: { row: Pick<RowData, "revenue" | "cogs" | "grossProfit" | "margin">; label: string; strong?: boolean }) {
   return (
     <tr className={cn(strong && "bg-muted/40 font-semibold")}>
       <th scope="row" className="px-4 py-3 text-left font-semibold whitespace-nowrap">
         {label}
       </th>
-      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.wonAmount)}</td>
+      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.revenue)}</td>
       <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.cogs)}</td>
       <td className={cn("px-3 py-3 text-right whitespace-nowrap tabular-nums", row.grossProfit < 0 && "text-danger")}>{formatRupiah(row.grossProfit)}</td>
       <td className="px-3 py-3 text-right tabular-nums">{marginText(row.margin)}</td>
@@ -83,7 +83,7 @@ function parsePeriod(params: { periode?: string; q?: string; bulan?: string }, t
 
 /**
  * Laporan hasil penjualan (Tahap 5, revisi 2026-12-02): periode bulan / kuartal / tahun, pilih beberapa sales sekaligus;
- * target & pencapaian, Win/Lost & keberhasilan, revenue/COGS/gross profit, daftar Win/Lost, COGS per vendor, grafik bulanan.
+ * target & pencapaian, Win/Lost & % Win, revenue/COGS/gross profit, daftar Win/Lost, COGS per vendor, grafik bulanan.
  * Kepala Divisi Sales & Admin melihat semua sales; staf hanya dirinya.
  */
 export default async function SalesReportPage({
@@ -127,7 +127,7 @@ export default async function SalesReportPage({
         <StatCard label={`Win · ${periodLabel}`} value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`${scope.wonCount} Win · ${scope.lostCount} Lost`} />
         <StatCard label="Target" value={scope.target === null ? "Belum ada" : formatRupiah(scope.target)} icon={Goal} footer={scope.target === null ? "Atur di menu Target" : scope.targetDerived ? "Termasuk target turunan" : periodLabel} />
         <StatCard label="Pencapaian" value={percent(scope.achievement)} icon={Percent} footer={scope.target === null ? "Belum ada target" : "Win ÷ target"} />
-        <StatCard label="Gross profit" value={formatRupiah(scope.grossProfit)} icon={Coins} footer={`Margin ${marginText(scope.margin)} · COGS ${formatRupiah(scope.cogs)}`} />
+        <StatCard label={`Revenue · ${periodLabel}`} value={formatRupiah(scope.revenue)} icon={Coins} footer={`GP ${formatRupiah(scope.grossProfit)} · margin ${marginText(scope.margin)}`} />
       </div>
 
       <TableScroll as="section" label={`Laporan per sales ${periodLabel}`} className="rounded-2xl bg-card shadow-card">
@@ -144,7 +144,7 @@ export default async function SalesReportPage({
               <th className={TH}>Pencapaian</th>
               <th className={cn(TH, "text-right")}>Win</th>
               <th className={cn(TH, "text-right")}>Lost</th>
-              <th className={cn(TH, "text-right")}>Keberhasilan</th>
+              <th className={cn(TH, "text-right")}>% Win</th>
               <th className={cn(TH, "text-right")}>Opp baru</th>
               <th className={cn(TH, "text-right")}>Aktivitas</th>
               <th className={cn(TH, "text-right")}>Pipeline saat ini</th>
@@ -159,7 +159,7 @@ export default async function SalesReportPage({
         </table>
       </TableScroll>
       <p className="-mt-3 text-sm text-muted-foreground">
-        Nilai Win = revenue opportunity Win menurut tanggal closing. Keberhasilan = Win ÷ (Win + Lost) di periode ini. Target &quot;turunan&quot; = dari target
+        Nilai Win = nilai opportunity Win menurut tanggal closing (dasar pencapaian target). % Win = Win ÷ (Win + Lost) di periode ini. Target &quot;turunan&quot; = dari target
         tahunan ÷ 12 atau jumlah target bulanan. Pencapaian total hanya menghitung Win sales yang punya target.
       </p>
 
@@ -167,7 +167,11 @@ export default async function SalesReportPage({
         <table className="w-full min-w-[640px] text-sm">
           <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">
             Revenue, COGS & Gross Profit · {periodLabel}
-            <span className="block text-sm font-normal text-muted-foreground">Dari opportunity Win. COGS = qty × harga beli item; item tanpa harga beli dihitung 0.</span>
+            <span className="block text-sm font-normal text-muted-foreground">
+              Hanya opportunity Win yang sudah di-invoice, diakui per tanggal termin pembayaran (termin tanpa tanggal → tanggal invoice).
+              COGS = qty × harga beli item, ikut dibagi per termin.
+              {report.pendingInvoice.count > 0 && ` Belum di-invoice: ${report.pendingInvoice.count} opportunity (${formatRupiah(report.pendingInvoice.amount)}).`}
+            </span>
           </caption>
           <thead className="bg-muted/60 text-left">
             <tr>
@@ -187,6 +191,49 @@ export default async function SalesReportPage({
         </table>
       </TableScroll>
 
+      <TableScroll as="section" label="Revenue per tahun" className="rounded-2xl bg-card shadow-card">
+        <table className="w-full min-w-[560px] text-sm">
+          <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">
+            Revenue per Tahun
+            <span className="block text-sm font-normal text-muted-foreground">
+              {selectedNames ? `Sales: ${selectedNames}. ` : ""}Kontrak multi year terbagi menurut tahun termin pembayarannya.
+            </span>
+          </caption>
+          {report.revenueByYear.length === 0 ? (
+            <tbody>
+              <tr>
+                <td className="px-4 pb-4 text-muted-foreground">Belum ada revenue — tandai opportunity Win yang sudah di-invoice di menu Pending Invoice.</td>
+              </tr>
+            </tbody>
+          ) : (
+            <>
+              <thead className="bg-muted/60 text-left">
+                <tr>
+                  <th className={cn(TH, "px-4")}>Tahun</th>
+                  <th className={cn(TH, "text-right")}>Revenue</th>
+                  <th className={cn(TH, "text-right")}>COGS</th>
+                  <th className={cn(TH, "text-right")}>Gross profit</th>
+                  <th className={cn(TH, "text-right")}>Margin</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {report.revenueByYear.map((entry) => (
+                  <tr key={entry.year} className={cn(entry.year === year && "bg-info-soft/40")}>
+                    <th scope="row" className="px-4 py-3 text-left font-semibold">
+                      {entry.year}
+                    </th>
+                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(entry.revenue)}</td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(entry.cogs)}</td>
+                    <td className={cn("px-3 py-3 text-right whitespace-nowrap tabular-nums", entry.grossProfit < 0 && "text-danger")}>{formatRupiah(entry.grossProfit)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{marginText(entry.margin)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </>
+          )}
+        </table>
+      </TableScroll>
+
       <ClosedDealsTable deals={report.closedDeals} periodLabel={periodLabel} />
 
       <TableScroll as="section" label={`COGS per vendor ${periodLabel}`} className="rounded-2xl bg-card shadow-card">
@@ -203,7 +250,6 @@ export default async function SalesReportPage({
               <thead className="bg-muted/60 text-left">
                 <tr>
                   <th className={cn(TH, "px-4")}>Vendor</th>
-                  <th className={cn(TH, "text-right")}>Item</th>
                   <th className={cn(TH, "text-right")}>Revenue</th>
                   <th className={cn(TH, "text-right")}>COGS</th>
                   <th className={cn(TH, "text-right")}>Gross profit</th>
@@ -215,7 +261,6 @@ export default async function SalesReportPage({
                     <th scope="row" className={cn("px-4 py-3 text-left font-medium", vendor.vendor === "Tanpa vendor" && "text-muted-foreground")}>
                       {vendor.vendor}
                     </th>
-                    <td className="px-3 py-3 text-right tabular-nums">{vendor.itemCount}</td>
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(vendor.revenue)}</td>
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(vendor.cogs)}</td>
                     <td className={cn("px-3 py-3 text-right whitespace-nowrap tabular-nums", vendor.revenue - vendor.cogs < 0 && "text-danger")}>{formatRupiah(vendor.revenue - vendor.cogs)}</td>

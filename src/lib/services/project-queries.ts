@@ -66,6 +66,7 @@ export async function listCustomersWithProjects(db: PrismaClient) {
   return customers.map((c) => ({
     id: c.id,
     name: c.name,
+    roles: c.roles,
     reimburseCount: c._count.reimbursementItems,
     projects: c.projects.map((p) => ({ id: p.id, code: p.code, name: p.name, type: p.type, isActive: p.isActive, customerId: c.id })),
   }));

@@ -9,16 +9,18 @@ import {
   listOpportunities,
   opportunityFormOptions,
   saveOpportunity,
+  setOpportunityInvoice,
   setOpportunityStatus,
   summarizeOpportunities,
 } from "@/lib/services/sales-opportunity";
-import { opportunityStatusSchema, salesContactSchema, salesOpportunitySchema } from "@/lib/validators/sales";
+import { opportunityInvoiceSchema, opportunityStatusSchema, salesContactSchema, salesOpportunitySchema } from "@/lib/validators/sales";
 import { createTestEmployee, testDb } from "@/test/db";
 import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
 
 let u: Record<string, string>;
 let customerId: string;
+let vendorId: string;
 const actor = async (key: string) => testDb.user.findUniqueOrThrow({ where: { id: u[key] }, select: { id: true, role: true, employeeId: true } });
 const actorById = async (id: string) => testDb.user.findUniqueOrThrow({ where: { id }, select: { id: true, role: true, employeeId: true } });
 
@@ -33,7 +35,7 @@ const input = (values: Record<string, unknown> = {}) =>
     expectedCloseDate: "2027-03-31",
     notes: "",
     items: [
-      salesItem({ description: "Server rack 2U", category: "HARDWARE", hardwareType: "Server", vendor: "PT Distribusi", quantity: "2", unitPrice: 50_000_000, unitCost: 40_000_000 }),
+      salesItem({ description: "Server rack 2U", category: "HARDWARE", hardwareType: "Server", vendorId, sku: "SRV-2U", quantity: "2", unitPrice: 50_000_000, unitCost: 40_000_000 }),
       salesItem({ description: "Lisensi tahunan", category: "LICENSE", licenseTerm: "YEARLY", quantity: 10, unitPrice: "1.500.000" }),
     ],
     ...values,
@@ -42,6 +44,8 @@ const input = (values: Record<string, unknown> = {}) =>
 beforeEach(async () => {
   u = await resetAndSeed();
   customerId = (await testDb.customer.create({ data: { name: "PT Contoh Pelanggan" } })).id;
+  // Vendor dari master Customer & Project (2026-12-04); belum berlabel distributor/vendor/principal.
+  vendorId = (await testDb.customer.create({ data: { name: "PT Distribusi" } })).id;
 });
 
 afterAll(async () => {
@@ -77,13 +81,16 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     const saved = await saveOpportunity(testDb, sinta, null, input());
     const detail = (await getOpportunity(testDb, sinta, saved.id))!;
     expect(detail.title).toBe("PT Contoh Pelanggan - Pengadaan Server 2027");
-    expect(detail.items.map((i) => [itemCategoryLabel(i), i.vendor, i.cogs])).toEqual([
-      ["Hardware · Server", "PT Distribusi", 80_000_000],
-      ["License · Yearly", null, null],
+    expect(detail.items.map((i) => [itemCategoryLabel(i), i.vendor?.name ?? null, i.sku, i.cogs])).toEqual([
+      ["Hardware · Server", "PT Distribusi", "SRV-2U", 80_000_000],
+      ["License · Subscription", null, null, null],
     ]);
+    // Dipilih sebagai vendor → diberi label Vendor; customer opportunity tetap berlabel Customer.
+    expect((await testDb.customer.findUniqueOrThrow({ where: { id: vendorId } })).roles).toEqual(["CUSTOMER", "VENDOR"]);
+    expect((await testDb.customer.findUniqueOrThrow({ where: { id: customerId } })).roles).toEqual(["CUSTOMER"]);
     expect(detail.cogs).toBe(80_000_000);
 
-    // License wajib Yearly/Lifetime, Services wajib Local/External; rincian jenis lain dikosongkan.
+    // License wajib Subscription/Perpetual, Services wajib Local/External; rincian jenis lain dikosongkan.
     const item = (values: Record<string, unknown>) => salesOpportunitySchema.safeParse({ ...input(), items: [salesItem(values)] });
     expect(item({ category: "LICENSE" }).success).toBe(false);
     expect(item({ category: "SERVICE" }).success).toBe(false);
@@ -96,7 +103,10 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     expect(Number(empty.amount)).toBe(0);
 
     const options = await opportunityFormOptions(testDb, sinta);
-    expect(options.vendors).toEqual(["PT Distribusi"]);
+    // Vendor berlabel distributor/vendor/principal di atas, lalu perusahaan lain; label ikut tampil.
+    expect(options.vendors.map((v) => v.label)).toEqual(["PT Distribusi · Customer, Vendor", "PT Contoh Pelanggan · Customer"]);
+    const missingVendor = await saveOpportunity(testDb, sinta, null, input({ items: [salesItem({ vendorId: "tidak-ada" })] })).catch((e: unknown) => e);
+    expect((missingVendor as Error).message).toBe("Vendor tidak ditemukan");
     expect(options.hardwareTypes).toContain("Server");
   });
 
@@ -109,7 +119,7 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     expect(parse([cicil([{ dueDate: "2027-01-15", amount: 100 }, { dueDate: "2027-06-20", amount: 200 }])]).success).toBe(true);
     const mismatch = parse([cicil([{ dueDate: "2027-01-15", amount: 100 }])]);
     expect(mismatch.error!.issues[0].message).toContain("harus sama dengan nilai item");
-    expect(parse([cicil([])]).error!.issues[0].message).toBe("Tambahkan termin cicilan");
+    expect(parse([cicil([])]).success).toBe(true); // cicil tanpa termin = belum dijadwalkan (2026-12-04)
 
     const saved = await saveOpportunity(
       testDb,
@@ -259,5 +269,51 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     expect(await listOpportunities(testDb, sinta)).toHaveLength(3);
     const audits = await testDb.auditLog.findMany({ where: { entity: "SalesOpportunity", entityId: a.id } });
     expect(audits.map((x) => x.action).sort()).toEqual(["CREATE", "DELETE"]);
+  });
+
+  it("pembayaran opsional (belum diatur / cicil tanpa tanggal) & nomor SO (2026-12-04)", async () => {
+    const sinta = await actor("sinta");
+    const saved = await saveOpportunity(
+      testDb,
+      sinta,
+      null,
+      input({
+        salesOrderNo: "SO-2026-001",
+        items: [
+          salesItem({ description: "Belum diatur", unitPrice: 300, paymentMode: "" }),
+          salesItem({ description: "Cicil", unitPrice: 300, paymentMode: "INSTALLMENT", installments: [{ dueDate: "", amount: 100 }, { dueDate: "2027-05-01", amount: 200 }] }),
+          salesItem({ description: "Cicil kosong", unitPrice: 50, paymentMode: "INSTALLMENT", installments: [] }),
+        ],
+      }),
+    );
+    const detail = (await getOpportunity(testDb, sinta, saved.id))!;
+    expect(detail.salesOrderNo).toBe("SO-2026-001");
+    expect(detail.items.map((i) => [i.paymentMode, i.terms.map((t) => [t.dueDate, t.amount])])).toEqual([
+      [null, []],
+      ["INSTALLMENT", [["2027-05-01", 200], [null, 100]]],
+      ["INSTALLMENT", []],
+    ]);
+  });
+
+  it("Pending Invoice: hanya opportunity Win; tanggal ≤ hari ini; sudah di-invoice → tidak bisa dibuka lagi sebelum tandanya dibatalkan", async () => {
+    const sinta = await actor("sinta");
+    const { id } = await saveOpportunity(testDb, sinta, null, input());
+    await expect(setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: true, invoiceDate: "2026-11-30" }))).rejects.toThrow(
+      "Hanya opportunity Win",
+    );
+    await setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "WON", closedDate: "2026-11-20" }));
+    await expect(setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: true, invoiceDate: "2999-01-01" }))).rejects.toThrow(
+      "tidak boleh di masa depan",
+    );
+    await setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: true, invoiceDate: "2026-11-30" }));
+    let detail = (await getOpportunity(testDb, sinta, id))!;
+    expect(detail.invoicedAt).toBe("2026-11-30");
+    expect(detail.history[0].note).toBe("Sudah di-invoice (2026-11-30)");
+
+    await expect(setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "PENDING" }))).rejects.toThrow("Batalkan tanda invoice dulu");
+    await setOpportunityInvoice(testDb, sinta, id, opportunityInvoiceSchema.parse({ invoiced: false }));
+    detail = (await getOpportunity(testDb, sinta, id))!;
+    expect(detail.invoicedAt).toBeNull();
+    await expect(setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "PENDING" }))).resolves.toBeTruthy();
   });
 });

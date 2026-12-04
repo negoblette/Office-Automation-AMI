@@ -33,8 +33,10 @@ export async function saveCustomerAction(customerId: string | null, values: unkn
   const user = await requireUser();
   try {
     if (!customerId) await assertCanAddCustomerProject(prisma, user);
-    const saved = await saveCustomer(prisma, user.id, optionalId.parse(customerId), customerSchema.parse(values).name, { createOnly: user.role !== "ADMIN" });
+    const input = customerSchema.parse(values);
+    const saved = await saveCustomer(prisma, user.id, optionalId.parse(customerId), input.name, { createOnly: user.role !== "ADMIN", roles: input.roles });
     revalidateProjects();
+    revalidatePath("/sales", "layout");
     return { ok: true, data: { id: saved.id } };
   } catch (error) {
     return toActionError(error);

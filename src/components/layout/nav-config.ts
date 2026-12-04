@@ -7,6 +7,7 @@ import {
   Clock,
   Contact,
   DoorOpen,
+  FileClock,
   Goal,
   Handshake,
   HeartPulse,
@@ -219,6 +220,7 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Dashboard Sales", href: "/sales", icon: TrendingUp },
       { label: "Opportunity", href: "/sales/opportunity", icon: Handshake },
+      { label: "Pending Invoice", href: "/sales/invoice", icon: FileClock },
       { label: "Aktivitas", href: "/sales/aktivitas", icon: ListChecks },
       { label: "Contact", href: "/sales/contact", icon: Contact },
       { label: "Target", href: "/sales/target", icon: Goal },

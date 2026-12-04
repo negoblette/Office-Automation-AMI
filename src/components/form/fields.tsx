@@ -255,7 +255,7 @@ export function CheckboxGroupField({ name, label, options, required, className }
   const { error } = useFieldState(name);
   const descriptionId = fieldDescriptionId(name);
   return (
-    <fieldset className={cn("flex flex-col gap-2", className)} aria-describedby={error ? descriptionId : undefined}>
+    <fieldset id={name} className={cn("flex flex-col gap-2", className)} aria-describedby={error ? descriptionId : undefined}>
       <legend className="mb-2 text-[13px] font-bold text-ink-2">
         {label}
         {required && <span className="text-red-ink"> *</span>}

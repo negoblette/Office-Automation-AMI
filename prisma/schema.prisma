@@ -230,6 +230,7 @@ model User {
   salesOpportunitiesOwned  SalesOpportunity[]   @relation("SalesOpportunityOwner")
   salesOpportunitiesCreated SalesOpportunity[]  @relation("SalesOpportunityCreator")
   salesOpportunityChanges  SalesOpportunityHistory[]
+  salesOpportunitiesInvoiced SalesOpportunity[]  @relation("SalesOpportunityInvoicer")
   salesActivitiesOwned     SalesActivity[]      @relation("SalesActivityOwner")
   salesActivitiesCreated   SalesActivity[]      @relation("SalesActivityCreator")
   salesTargets             SalesTarget[]        @relation("SalesTargetOwner")
@@ -756,11 +757,21 @@ model AssetAssignment {
 // CUSTOMER & PROJECT
 // ---------------------------------------------------------------------
 
+/// Label perusahaan di master Customer (2026-12-04): satu perusahaan boleh beberapa label.
+enum CompanyRole {
+  CUSTOMER
+  DISTRIBUTOR
+  VENDOR
+  PRINCIPAL
+}
+
 model Customer {
-  id        String    @id @default(cuid())
-  name      String    @unique
+  id        String        @id @default(cuid())
+  name      String        @unique
+  /// Customer / Distributor / Vendor / Principal (boleh lebih dari satu; minimal satu).
+  roles     CompanyRole[] @default([CUSTOMER])
   projects  Project[]
-  createdAt DateTime  @default(now())
+  createdAt DateTime      @default(now())
 
   reimbursementItems ReimbursementItem[]
   overtimes          Overtime[]
@@ -769,6 +780,8 @@ model Customer {
   salesContacts      SalesContact[]
   salesOpportunities SalesOpportunity[]
   salesActivities    SalesActivity[]
+  /// Item opportunity yang barangnya dari perusahaan ini (distributor / vendor / principal).
+  salesItemsSupplied SalesOpportunityItem[]
   deletedAt          DateTime? // soft delete: data tidak dihapus permanen (NFR v1.14)
 }
 
@@ -1533,6 +1546,12 @@ model SalesOpportunity {
   closedDate        DateTime?              @db.Date
   lostReason        String?
   notes             String?
+  /// Nomor Sales Order (opsional, 2026-12-04).
+  salesOrderNo      String?
+  /// Tanggal invoice dibuat (Pending Invoice, 2026-12-04): terisi = sudah di-invoice → dihitung revenue.
+  invoicedAt        DateTime?              @db.Date
+  invoicedById      String?
+  invoicedBy        User?                  @relation("SalesOpportunityInvoicer", fields: [invoicedById], references: [id])
   createdById       String
   createdBy         User                   @relation("SalesOpportunityCreator", fields: [createdById], references: [id])
   createdAt         DateTime               @default(now())
@@ -1546,6 +1565,7 @@ model SalesOpportunity {
 
   @@index([ownerId, deletedAt])
   @@index([status, closedDate])
+  @@index([status, invoicedAt])
   @@index([customerId])
   @@index([contactId])
 }
@@ -1585,15 +1605,20 @@ model SalesOpportunityItem {
   opportunity     SalesOpportunity      @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
   sortOrder       Int
   description     String
+  /// SKU / part number (opsional, 2026-12-04).
+  sku             String?
   category        SalesItemCategory     @default(OTHER)
   licenseTerm     SalesLicenseTerm?
   serviceProvider SalesServiceProvider?
   hardwareType    String?
-  vendor          String?
+  /// Distributor / vendor / principal dari master Customer (2026-12-04; sebelumnya teks bebas).
+  vendorId        String?
+  vendor          Customer?             @relation(fields: [vendorId], references: [id])
   quantity        Int
   unitPrice       BigInt
   unitCost        BigInt?
-  paymentMode     SalesPaymentMode      @default(FULL)
+  /// null = cara bayar belum diatur (2026-12-04).
+  paymentMode     SalesPaymentMode?
 
   terms SalesPaymentTerm[]
 
@@ -1610,7 +1635,8 @@ model SalesPaymentTerm {
   itemId        String?
   item          SalesOpportunityItem? @relation(fields: [itemId], references: [id], onDelete: Cascade)
   sortOrder     Int
-  dueDate       DateTime              @db.Date
+  /// Boleh kosong (2026-12-04): termin cicilan yang tanggalnya belum ditentukan.
+  dueDate       DateTime?             @db.Date
   amount        BigInt
   note          String?
 

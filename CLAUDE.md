@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, aktivitas/, target/, laporan/
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, aktivitas/, target/, laporan/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -322,6 +322,22 @@ status Pending/Win(100%)/Lost(0%, alasan wajib), tanggal closing ≤ hari ini. S
 Buka lagi dulu). Setiap pembuatan, pindah stage, dan ganti status dicatat di `SalesOpportunityHistory`. Hak lihat sama dengan
 Contact; contact opportunity harus dari customer yang sama & terlihat oleh sales-nya. Satu pemilik per opportunity; laporan
 per sales menyusul di Tahap 5.
+**Revisi Sales #2 (2026-12-04):** License = Subscription (YEARLY) / Perpetual (LIFETIME); item punya SKU; vendor item =
+perusahaan master Customer (`vendorId`, migrasi `20261204090000` memindahkan vendor teks lama ke master); dipilih sebagai
+customer/vendor → otomatis diberi label Customer/Vendor. Cara bayar item opsional (`paymentMode` null = belum diatur), tanggal
+termin cicilan opsional. Opportunity: nomor SO opsional, tombol Duplikat (`/sales/opportunity/baru?dari=`), item bisa digeser
+(form). **Pending Invoice** (`/sales/invoice`): opportunity Win dicentang "sudah di-invoice" (`invoicedAt`,
+`setOpportunityInvoice`); yang sudah di-invoice tidak bisa Buka lagi sebelum tandanya dibatalkan. **Revenue** laporan = hanya
+opportunity yang sudah di-invoice, diakui per tanggal termin (sisa tanpa tanggal → tanggal invoice), COGS item dibagi sebanding
+(`revenueRecognition`, `src/lib/sales.ts`) — pembayaran 2027 masuk revenue 2027; tabel Revenue per Tahun. Nilai Win & pencapaian
+target tetap menurut tanggal closing; "Keberhasilan" diganti "% Win".
+**Label perusahaan (2026-12-04):** `Customer.roles` (`CompanyRole[]`: Customer/Distributor/Vendor/Principal, minimal satu) diisi
+di dialog Tambah/Ubah Perusahaan & tampil di Customer & Project.
+**Ringkasan isian belum lengkap (2026-12-04):** `FormErrorSummary` (`components/form/form-error-summary.tsx`) tampil setelah
+Simpan gagal di semua `FormDialog` & form opportunity — daftar field (label dari DOM `label[for]`/legend) + pesan, klik → loncat.
+Nominal kosong → "Nominal wajib diisi", tanggal kosong → "Tanggal wajib diisi" (`validators/common.ts`).
+**Portal di Dashboard Umum (2026-12-04):** tombol Portal Sales (akun Sales & Admin) dan Portal Engineer "segera hadir" (divisi
+Engineer & Admin) di kepala Dashboard (`PortalShortcuts`).
 **Portal Sales — Aktivitas (Tahap 4, 2026-12-01):** `SalesActivity` (`services/sales-activity.ts`, `/sales/aktivitas`):
 Telepon/Meeting/Kunjungan/Email/Demo/Lainnya ke customer, opsional contact & opportunity dari customer yang sama (dan terlihat
 oleh sales-nya). Waktu = tanggal + jam Jakarta (`jakartaDateTime`). Status Rencana → Selesai (hasil wajib; dikerjakan lebih

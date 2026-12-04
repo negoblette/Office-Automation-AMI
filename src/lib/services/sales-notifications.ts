@@ -77,11 +77,13 @@ async function termItems(db: PrismaClient, user: SalesNotificationUser, todayIso
     },
   });
   return terms.map((term) => {
-    const due = term.dueDate.toISOString().slice(0, 10);
+    // Filter rentang tanggal menjamin dueDate terisi (termin tanpa tanggal tidak diingatkan).
+    const dueDate = term.dueDate!;
+    const due = dueDate.toISOString().slice(0, 10);
     return {
       key: `salesterm:${term.id}:${due}`,
       kind: "payment" as const,
-      title: `Termin ${term.opportunity.number} jatuh tempo ${due === todayIso ? "hari ini" : formatDate(term.dueDate, "short")}`,
+      title: `Termin ${term.opportunity.number} jatuh tempo ${due === todayIso ? "hari ini" : formatDate(dueDate, "short")}`,
       detail: [opportunityTitle(term.opportunity.customer.name, term.opportunity.name), term.item?.description, formatRupiah(term.amount), term.note].filter(Boolean).join(" · "),
       href: `/sales/opportunity/${term.opportunity.id}`,
       tone: due === todayIso ? ("danger" as const) : ("warning" as const),

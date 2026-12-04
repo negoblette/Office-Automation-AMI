@@ -1,4 +1,4 @@
-import { Pencil, Plus } from "lucide-react";
+import { Copy, Pencil, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,7 +9,15 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
-import { itemCategoryLabel, OPPORTUNITY_STATUS_LABEL, OPPORTUNITY_STATUS_VARIANT, paymentSchedule, SALES_PAYMENT_MODE_LABEL, SALES_STAGE_LABEL } from "@/lib/sales";
+import {
+  itemCategoryLabel,
+  OPPORTUNITY_STATUS_LABEL,
+  OPPORTUNITY_STATUS_VARIANT,
+  PAYMENT_MODE_UNSET_LABEL,
+  paymentSchedule,
+  SALES_PAYMENT_MODE_LABEL,
+  SALES_STAGE_LABEL,
+} from "@/lib/sales";
 import { activityFormOptions, listActivities } from "@/lib/services/sales-activity";
 import { getOpportunity } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
@@ -69,6 +77,9 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
             <StatusActions opportunityId={opportunity.id} status={opportunity.status} />
             <Link href={`/sales/opportunity/${opportunity.id}/ubah`} className={buttonVariants({ variant: "outline", size: "lg" })}>
               <Pencil aria-hidden /> Ubah
+            </Link>
+            <Link href={`/sales/opportunity/baru?dari=${opportunity.id}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
+              <Copy aria-hidden /> Duplikat
             </Link>
             <DeleteOpportunityButton opportunityId={opportunity.id} label={opportunity.title} />
           </div>
@@ -130,6 +141,18 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
           <Info label="Sales pemilik">{opportunity.ownerName}</Info>
           <Info label="Perkiraan closing">{isoDate(opportunity.expectedCloseDate)}</Info>
           <Info label="Tanggal closing">{opportunity.closedDate ? isoDate(opportunity.closedDate) : "—"}</Info>
+          <Info label="Nomor SO">{opportunity.salesOrderNo ?? "—"}</Info>
+          <Info label="Invoice">
+            {opportunity.status !== "WON" ? (
+              "—"
+            ) : opportunity.invoicedAt ? (
+              `Sudah di-invoice ${isoDate(opportunity.invoicedAt)}`
+            ) : (
+              <Link href="/sales/invoice" className="text-warning hover:underline">
+                Belum di-invoice (Pending Invoice)
+              </Link>
+            )}
+          </Info>
           <Info label="Dibuat">
             {formatDateTime(opportunity.createdAt)} oleh {opportunity.createdByName}
           </Info>
@@ -173,16 +196,19 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
               <tbody className="divide-y divide-border">
                 {opportunity.items.map((item) => (
                   <tr key={item.id} className="align-top">
-                    <td className="px-4 py-3 font-medium">{item.description}</td>
+                    <td className="px-4 py-3 font-medium">
+                      {item.description}
+                      {item.sku && <span className="block font-mono text-xs font-normal text-muted-foreground">SKU {item.sku}</span>}
+                    </td>
                     <td className="px-4 py-3 whitespace-nowrap">{itemCategoryLabel(item)}</td>
-                    <td className="px-4 py-3">{item.vendor ?? "—"}</td>
+                    <td className="px-4 py-3">{item.vendor?.name ?? "—"}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{item.quantity.toLocaleString("id-ID")}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(item.unitPrice)}</td>
                     <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(item.total)}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{item.unitCost === null ? "—" : formatRupiah(item.unitCost)}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{item.cogs === null ? "—" : formatRupiah(item.cogs)}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      {SALES_PAYMENT_MODE_LABEL[item.paymentMode]}
+                      {item.paymentMode ? SALES_PAYMENT_MODE_LABEL[item.paymentMode] : PAYMENT_MODE_UNSET_LABEL}
                       {item.paymentMode === "INSTALLMENT" && <span className="text-muted-foreground"> · {item.terms.length}×</span>}
                     </td>
                   </tr>
@@ -210,7 +236,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
           {schedule.entries.length === 0 && opportunity.legacyTerms.length === 0 ? (
             <tbody>
               <tr>
-                <td className="px-4 pb-4 text-muted-foreground">Belum ada termin bertanggal.</td>
+                <td className="px-4 pb-4 text-muted-foreground">Belum ada termin.</td>
               </tr>
             </tbody>
           ) : (
@@ -226,7 +252,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
               <tbody className="divide-y divide-border">
                 {schedule.entries.map((entry, index) => (
                   <tr key={`${entry.dueDate}-${index}`}>
-                    <td className="px-4 py-3 font-medium whitespace-nowrap">{isoDate(entry.dueDate)}</td>
+                    <td className="px-4 py-3 font-medium whitespace-nowrap">{entry.dueDate ? isoDate(entry.dueDate) : "Tanpa tanggal"}</td>
                     <td className="px-4 py-3">{entry.itemLabel}</td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {SALES_PAYMENT_MODE_LABEL[entry.mode]}
@@ -237,7 +263,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                 ))}
                 {opportunity.legacyTerms.map((term) => (
                   <tr key={term.id}>
-                    <td className="px-4 py-3 font-medium whitespace-nowrap">{isoDate(term.dueDate)}</td>
+                    <td className="px-4 py-3 font-medium whitespace-nowrap">{term.dueDate ? isoDate(term.dueDate) : "Tanpa tanggal"}</td>
                     <td className="px-4 py-3 text-muted-foreground">Seluruh opportunity (termin lama)</td>
                     <td className="px-4 py-3 text-muted-foreground">{term.note ?? "—"}</td>
                     <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(term.amount)}</td>
@@ -248,7 +274,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                 <tr className="border-t border-border">
                   <th scope="row" colSpan={3} className="px-4 py-3 text-right font-semibold">
                     Terjadwal
-                    {schedule.unscheduled > 0 && opportunity.legacyTerms.length === 0 && <span className="block text-xs font-normal text-muted-foreground">Bayar penuh tanpa tanggal: {formatRupiah(schedule.unscheduled)}</span>}
+                    {schedule.unscheduled > 0 && opportunity.legacyTerms.length === 0 && <span className="block text-xs font-normal text-muted-foreground">Belum dijadwalkan: {formatRupiah(schedule.unscheduled)}</span>}
                   </th>
                   <td className="px-4 py-3 text-right text-base font-bold whitespace-nowrap tabular-nums">
                     {formatRupiah(scheduled + opportunity.legacyTerms.reduce((sum, term) => sum + term.amount, 0))}

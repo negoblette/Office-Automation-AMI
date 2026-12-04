@@ -2,7 +2,7 @@
 // divisi Sales boleh MENAMBAH customer & project baru (2026-10-12, `createOnly`), tidak mengubah/menghapus.
 // Biaya project dihitung per tahun kalender (cutoff 31 Des, 2026-10-12) — `projectTotals(…, year)`.
 // Expense lewat approval engine (flow sama dengan Reimburse) dengan nomor EXP.
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { CompanyRole, PrismaClient } from "@/generated/prisma/client";
 import { fromIsoDate } from "@/lib/format";
 import type { ProjectExpenseInput, ProjectInput } from "@/lib/validators/project";
 import type { Actor } from "./access";
@@ -15,7 +15,8 @@ import { nextDocumentNumber } from "./numbering";
 // Customer & Project
 // ---------------------------------------------------------------------
 
-type SaveMasterOptions = { createOnly?: boolean };
+/** `roles` (2026-12-04): label perusahaan; tanpa ini customer baru = Customer dan label lama tidak berubah. */
+type SaveMasterOptions = { createOnly?: boolean; roles?: CompanyRole[] };
 
 /** Divisi yang boleh menambah customer & project selain Admin (keputusan user 2026-10-12). */
 export const MASTER_CREATOR_DIVISION = "SALES";
@@ -47,11 +48,12 @@ export async function saveCustomer(db: PrismaClient, actorId: string, customerId
     }
     const before = customerId ? await tx.customer.findUnique({ where: { id: customerId, deletedAt: null } }) : duplicate;
     if (customerId && !before) throw new ServiceError("Customer tidak ditemukan");
+    const roles = options.roles ? [...new Set(options.roles)] : undefined;
     const after = customerId
-      ? await tx.customer.update({ where: { id: customerId }, data: { name } })
+      ? await tx.customer.update({ where: { id: customerId }, data: { name, roles } })
       : duplicate
-        ? await tx.customer.update({ where: { id: duplicate.id }, data: { name, deletedAt: null } })
-        : await tx.customer.create({ data: { name } });
+        ? await tx.customer.update({ where: { id: duplicate.id }, data: { name, roles, deletedAt: null } })
+        : await tx.customer.create({ data: { name, roles } });
     await logAudit(tx, { actorId, action: before ? "UPDATE" : "CREATE", entity: "Customer", entityId: after.id, before, after });
     return after;
   });

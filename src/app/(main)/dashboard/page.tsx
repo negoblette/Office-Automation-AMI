@@ -1,4 +1,4 @@
-import { ClipboardCheck, HeartPulse, Plane, Receipt } from "lucide-react";
+import { ClipboardCheck, HardHat, HeartPulse, Plane, Receipt, TrendingUp } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LeaveBalanceCard } from "@/app/(main)/cuti/leave-ui";
@@ -17,6 +17,7 @@ import { listMyApprovalQueue } from "@/lib/services/approval-queries";
 import { getTodayAttendance } from "@/lib/services/attendance-queries";
 import { getAdminDashboard, getStaffDashboard } from "@/lib/services/dashboard-queries";
 import { getLeaveCalendar } from "@/lib/services/leave-queries";
+import { isSalesEmployee } from "@/lib/services/portal";
 import { cn } from "@/lib/utils";
 import styles from "./dashboard.module.css";
 import { DashboardHeader } from "./dashboard-header";
@@ -47,6 +48,35 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return user.role === "ADMIN" ? <AdminDashboard user={user} calendar={calendar} /> : <StaffDashboard user={user} calendar={calendar} />;
 }
 
+/**
+ * Tombol pindah portal (2026-12-04): Sales → Portal Sales, Engineer → Portal Engineer (belum dibuat, tampil "segera
+ * hadir"), Admin → keduanya.
+ */
+async function PortalShortcuts({ user }: { user: CurrentUser }) {
+  const isAdmin = user.role === "ADMIN";
+  const [sales, employee] = await Promise.all([
+    isAdmin ? true : isSalesEmployee(prisma, user.employeeId),
+    user.employeeId ? prisma.employee.findUnique({ where: { id: user.employeeId }, select: { division: true, status: true } }) : null,
+  ]);
+  const engineer = isAdmin || (employee?.status === "ACTIVE" && employee.division === "ENGINEER");
+  if (!sales && !engineer) return null;
+  return (
+    <>
+      {sales && (
+        <Link href="/sales" className={softAction}>
+          <TrendingUp className="size-4" aria-hidden /> Portal Sales
+        </Link>
+      )}
+      {engineer && (
+        <span className={cn(softAction, "pointer-events-none opacity-60")} aria-disabled="true" title="Portal Engineer segera hadir">
+          <HardHat className="size-4" aria-hidden /> Portal Engineer
+          <span className="rounded-full bg-tone-soft px-2 py-0.5 text-[11px] font-semibold text-ink-2">segera hadir</span>
+        </span>
+      )}
+    </>
+  );
+}
+
 async function AdminDashboard({ user, calendar }: { user: CurrentUser; calendar: React.ReactNode }) {
   const [data, today] = await Promise.all([
     getAdminDashboard(prisma, user.id),
@@ -64,6 +94,7 @@ async function AdminDashboard({ user, calendar }: { user: CurrentUser; calendar:
         title="Dashboard Operasional & Approval"
         description={`Ringkasan data kantor, antrian persetujuan Anda, serta sertifikat${data.assets ? " & unit" : ""} yang akan berakhir.`}
         breadcrumbs={[{ label: "Utama" }, { label: "Dashboard" }]}
+        actions={<PortalShortcuts user={user} />}
       />
 
       <ExpiryAlert items={data.alerts} forAdmin />
@@ -159,6 +190,7 @@ async function StaffDashboard({ user, calendar }: { user: CurrentUser; calendar:
         breadcrumbs={[{ label: "Utama" }, { label: "Dashboard" }]}
         actions={
           <>
+            <PortalShortcuts user={user} />
             <Link href="/reimburse/baru" className={softAction}>
               <Receipt className="size-4" aria-hidden /> Reimburse
             </Link>

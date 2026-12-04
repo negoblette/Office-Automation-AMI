@@ -1,6 +1,7 @@
 // Konstanta Portal Sales (2026-12-01) yang dipakai server & browser: stage pipeline, probabilitas (win rate), status,
 // periode termin, dan hitungan nilai opportunity.
 import type {
+  CompanyRole,
   SalesActivityStatus,
   SalesActivityType,
   SalesItemCategory,
@@ -96,11 +97,20 @@ export const SALES_ITEM_CATEGORY_LABEL: Record<SalesItemCategory, string> = {
   OTHER: "Lainnya",
 };
 
-export const SALES_LICENSE_TERM_LABEL: Record<SalesLicenseTerm, string> = { YEARLY: "Yearly", LIFETIME: "Lifetime" };
+/** Istilah user (2026-12-04): yearly = Subscription, lifetime = Perpetual. */
+export const SALES_LICENSE_TERM_LABEL: Record<SalesLicenseTerm, string> = { YEARLY: "Subscription", LIFETIME: "Perpetual" };
 
 export const SALES_SERVICE_PROVIDER_LABEL: Record<SalesServiceProvider, string> = { LOCAL_AMI: "Local AMI", EXTERNAL_AMI: "External AMI" };
 
 export const SALES_PAYMENT_MODE_LABEL: Record<SalesPaymentMode, string> = { FULL: "Bayar penuh", INSTALLMENT: "Cicil" };
+
+/** Cara bayar item yang belum diatur (2026-12-04: pembayaran tidak wajib). */
+export const PAYMENT_MODE_UNSET_LABEL = "Belum diatur";
+
+/** Label perusahaan di master Customer (2026-12-04). */
+export const COMPANY_ROLE_LABEL: Record<CompanyRole, string> = { CUSTOMER: "Customer", DISTRIBUTOR: "Distributor", VENDOR: "Vendor", PRINCIPAL: "Principal" };
+/** Label yang dipakai sebagai sumber barang item opportunity. */
+export const SUPPLIER_ROLES = ["DISTRIBUTOR", "VENDOR", "PRINCIPAL"] as const satisfies readonly CompanyRole[];
 
 /** Saran jenis hardware (isian tetap bebas). */
 export const HARDWARE_TYPE_SUGGESTIONS = ["Server", "Storage", "Network / Switch", "Firewall", "PC / Laptop", "Printer", "UPS", "Rack", "Aksesoris"] as const;
@@ -123,20 +133,21 @@ export function itemCategoryLabel(item: {
   return detail ? `${SALES_ITEM_CATEGORY_LABEL[item.category]} · ${detail}` : SALES_ITEM_CATEGORY_LABEL[item.category];
 }
 
-export type ScheduleEntry = { dueDate: string; itemLabel: string; amount: number; note: string | null; mode: SalesPaymentMode };
+export type ScheduleEntry = { dueDate: string | null; itemLabel: string; amount: number; note: string | null; mode: SalesPaymentMode };
 
 /**
- * Jadwal pembayaran gabungan dari termin semua item, urut tanggal (dipakai form & detail). `unscheduled` = nilai item
- * bayar penuh yang tanggalnya belum diisi.
+ * Jadwal pembayaran gabungan dari termin semua item (dipakai form & detail): termin bertanggal urut tanggal, termin cicilan
+ * tanpa tanggal di akhir. `unscheduled` = nilai item yang cara bayarnya belum diatur / bayar penuh tanpa tanggal / cicilan
+ * tanpa termin.
  */
 export function paymentSchedule(
   items: readonly {
     description: string;
     quantity: unknown;
     unitPrice: unknown;
-    paymentMode: SalesPaymentMode;
+    paymentMode: SalesPaymentMode | null;
     fullDueDate?: string | null;
-    installments?: readonly { dueDate: string; amount: unknown; note?: string | null }[];
+    installments?: readonly { dueDate: string | null; amount: unknown; note?: string | null }[];
   }[],
 ): { entries: ScheduleEntry[]; unscheduled: number } {
   const entries: ScheduleEntry[] = [];
@@ -144,17 +155,46 @@ export function paymentSchedule(
   items.forEach((item, index) => {
     const itemLabel = item.description?.trim() || `Item ${index + 1}`;
     const total = opportunityTotal([item]);
-    if (item.paymentMode === "FULL") {
-      if (item.fullDueDate) entries.push({ dueDate: item.fullDueDate, itemLabel, amount: total, note: null, mode: "FULL" });
-      else unscheduled += total;
-      return;
-    }
-    for (const term of item.installments ?? []) {
-      if (term.dueDate) entries.push({ dueDate: term.dueDate, itemLabel, amount: Number(term.amount) || 0, note: term.note ?? null, mode: "INSTALLMENT" });
+    if (item.paymentMode === "FULL" && item.fullDueDate) {
+      entries.push({ dueDate: item.fullDueDate, itemLabel, amount: total, note: null, mode: "FULL" });
+    } else if (item.paymentMode === "INSTALLMENT" && (item.installments ?? []).length) {
+      for (const term of item.installments ?? []) {
+        entries.push({ dueDate: term.dueDate || null, itemLabel, amount: Number(term.amount) || 0, note: term.note ?? null, mode: "INSTALLMENT" });
+      }
+    } else {
+      unscheduled += total;
     }
   });
-  entries.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.itemLabel.localeCompare(b.itemLabel, "id"));
+  entries.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.itemLabel.localeCompare(b.itemLabel, "id"));
   return { entries, unscheduled };
+}
+
+/**
+ * Pengakuan revenue opportunity yang sudah di-invoice (2026-12-04, keputusan user: "pembayaran tahun 2027 jangan masuk
+ * revenue 2026"): termin bertanggal diakui di tanggal terminnya; bagian yang belum terjadwal (cara bayar belum diatur,
+ * bayar penuh / cicilan tanpa tanggal) diakui di tanggal invoice. COGS item ikut dibagi sebanding nilai terminnya.
+ */
+export function revenueRecognition(
+  items: readonly { quantity: number; unitPrice: number; unitCost: number | null; terms: readonly { dueDate: string | null; amount: number }[] }[],
+  invoiceDate: string,
+): { date: string; revenue: number; cogs: number }[] {
+  const parts: { date: string; revenue: number; cogs: number }[] = [];
+  for (const item of items) {
+    const total = item.quantity * item.unitPrice;
+    const cogs = item.unitCost === null ? 0 : item.quantity * item.unitCost;
+    if (total <= 0) continue;
+    let recognized = 0;
+    let cogsRecognized = 0;
+    for (const term of item.terms) {
+      if (!term.dueDate || term.amount <= 0) continue;
+      const share = Math.round((cogs * term.amount) / total);
+      parts.push({ date: term.dueDate, revenue: term.amount, cogs: share });
+      recognized += term.amount;
+      cogsRecognized += share;
+    }
+    if (total - recognized > 0) parts.push({ date: invoiceDate, revenue: total - recognized, cogs: cogs - cogsRecognized });
+  }
+  return parts;
 }
 
 // ---------------------------------------------------------------------
