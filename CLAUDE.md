@@ -410,6 +410,14 @@ dialog Setujui** (`approveRequest({ overtimeAmounts })`, tercatat koreksi). Tida
 rencana + customer/project + rencana pekerjaan → approval modul `OVERTIME_PLAN` (`OVP/…`, flow sendiri, awal Ko Yosep).
 **Opsional**: saat Clock Out sesi boleh memilih planning disetujui yang mencakup tanggalnya (`Overtime.planId`); sesi tetap
 diajukan approval OVERTIME. Pemohon bisa membatalkan planning yang belum dipakai sesi (`cancelledAt`).
+**Kunci jam malam Engineer (2026-12-07):** pukul 20.00–06.00 WIB pada malam HARI KERJA (malam milik hari kerja: Jumat 20.00 →
+Sabtu 06.00 terkunci, Minggu malam & malam libur tidak), akun karyawan divisi `ENGINEER` (staf & approver, mis. Ko Yosep; Admin
+tidak) hanya bisa membuka Overtime, Reimburse Overtime, dan Approval pengajuan overtime (OVERTIME, OVERTIME_PLAN, reimburse
+overtime) — Absensi ikut terkunci. `services/night-lock.ts` (`isNightLocked`). **Default terkunci:** `requireUser()` mengarahkan ke
+`/terkunci`; halaman/aksi yang boleh dibuka WAJIB `requireUser({ nightLock: "allow" })` / `requireApprover({ nightLock: "allow" })`
++ `assertNightLockAllows(user, cek)` bila hanya data overtime yang boleh (detail/ubah reimburse, aksi & detail approval). Menu
+dibatasi lewat `NavViewer.nightLocked`; antrian approval difilter `filterOvertimeApprovals`; `getReadyUser` (API file/ekspor)
+menolak selama terkunci. Fitur baru otomatis ikut terkunci.
 Appeal (Fase 14; 2026-11-02: kartu **daftar tanggal** yang masih bisa di-appeal, centang beberapa sekaligus — `submitAppeals`
 menggabungkan tanggal yang hanya dipisah akhir pekan/libur jadi satu appeal rentang, sisanya appeal sendiri; satu surat sakit
 untuk semuanya): hari kerja tidak hadir → appeal Sakit (surat keterangan sakit PDF opsional — wajib 2026-10-14, opsional sejak 2026-11-03) / Kunjungan keluar / Lainnya (keterangan wajib, tanpa lampiran, 2026-10-30) maks 7 hari (modul ATTENDANCE_APPEAL,

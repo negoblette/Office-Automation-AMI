@@ -12,6 +12,7 @@ import {
   Handshake,
   HeartPulse,
   ListChecks,
+  Lock,
   LayoutGrid,
   MonitorSmartphone,
   ReceiptText,
@@ -40,6 +41,8 @@ export type NavViewer = {
   canSales: boolean;
   /** Portal yang sedang dibuka: menu Umum atau menu Portal Sales. */
   portal: "main" | "sales";
+  /** Kunci jam malam Engineer (2026-12-07, `services/night-lock.ts`): menu hanya Overtime, Reimburse Overtime, Approval. */
+  nightLocked?: boolean;
 };
 
 export type NavChild = {
@@ -231,7 +234,21 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
 ];
 
 /** Menu yang boleh dilihat user tertentu; grup kosong dibuang. */
-export function getNavFor({ role, canOvertime, canInventory, canSales, portal }: NavViewer): NavGroup[] {
+/** Menu selama kunci jam malam Engineer (20.00–06.00 WIB malam hari kerja): halaman lain diarahkan ke /terkunci. */
+function nightLockedNav(role: AppRole, canOvertime: boolean): NavGroup[] {
+  const items: NavItem[] = [{ label: "Jam Kunci Malam", href: "/terkunci", icon: Lock }];
+  if (canOvertime) {
+    items.push(
+      { label: "Overtime", href: "/overtime", icon: Timer },
+      { label: "Reimburse Overtime", href: "/reimburse/overtime", icon: ReceiptText },
+    );
+  }
+  if (canApprove(role)) items.push({ label: "Approval", href: "/approval", icon: CheckCheck });
+  return [{ label: "Jam Kunci Malam", items }];
+}
+
+export function getNavFor({ role, canOvertime, canInventory, canSales, portal, nightLocked }: NavViewer): NavGroup[] {
+  if (nightLocked) return nightLockedNav(role, canOvertime);
   if (portal === "sales") return SALES_NAV_GROUPS;
   const isAdmin = role === "ADMIN";
   return NAV_GROUPS.map((group) => ({

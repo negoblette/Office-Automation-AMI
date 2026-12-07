@@ -3,16 +3,34 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { type ActionResult, toActionError } from "@/lib/actions";
-import { requireUser } from "@/lib/auth/guards";
+import { assertNightLockAllows, type CurrentUser, requireUser } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { enqueueApprovalNotifications } from "@/lib/mail/approval-emails";
 import { ServiceError } from "@/lib/services/errors";
+import { isOvertimeReimbursement } from "@/lib/services/night-lock";
 import { deleteReimbursementDraft, saveIncompleteReimbursementDraft, saveReimbursementDraft, submitReimbursement } from "@/lib/services/reimbursement";
 import { reimbursementDraftFormSchema, reimbursementFormSchema, reimbursementSchema } from "@/lib/validators/reimbursement";
 
 function revalidateReimburse() {
   revalidatePath("/reimburse", "layout");
   revalidatePath("/approval");
+}
+
+/**
+ * Kunci jam malam Engineer (2026-12-07): yang boleh hanya reimburse overtime — pengajuan yang sudah berisi sesi overtime,
+ * atau (untuk simpan) isian berisi `overtimeIds`. Di luar try: redirect = throw.
+ */
+async function requireUserForReimbursement(reimbursementId: unknown, values?: unknown): Promise<CurrentUser> {
+  const user = await requireUser({ nightLock: "allow" });
+  await assertNightLockAllows(user, async () => {
+    if (values !== undefined) {
+      const overtimeIds = values && typeof values === "object" ? (values as { overtimeIds?: unknown }).overtimeIds : undefined;
+      if (!Array.isArray(overtimeIds) || !overtimeIds.length) return false;
+      if (reimbursementId === null) return true;
+    }
+    return typeof reimbursementId === "string" && isOvertimeReimbursement(prisma, reimbursementId);
+  });
+  return user;
 }
 
 
@@ -25,7 +43,7 @@ export async function saveReimbursementAction(
   values: unknown,
   submit: boolean,
 ): Promise<ActionResult<{ reimbursementId: string; number?: string }>> {
-  const user = await requireUser();
+  const user = await requireUserForReimbursement(reimbursementId, values);
   try {
     const input = reimbursementSchema.parse(values);
     const saved = await saveReimbursementDraft(prisma, user, z.string().nullable().parse(reimbursementId), input);
@@ -75,7 +93,7 @@ export async function saveReimbursementDraftAction(
 
 /** Ajukan draft yang sudah tersimpan (dari halaman detail). */
 export async function submitReimbursementAction(reimbursementId: string): Promise<ActionResult> {
-  const user = await requireUser();
+  const user = await requireUserForReimbursement(reimbursementId);
   try {
     const submitted = await submitReimbursement(prisma, user, z.string().min(1).parse(reimbursementId));
     await enqueueApprovalNotifications(prisma, submitted.notifications);
@@ -87,7 +105,7 @@ export async function submitReimbursementAction(reimbursementId: string): Promis
 }
 
 export async function deleteReimbursementAction(reimbursementId: string): Promise<ActionResult> {
-  const user = await requireUser();
+  const user = await requireUserForReimbursement(reimbursementId);
   try {
     await deleteReimbursementDraft(prisma, user, z.string().min(1).parse(reimbursementId));
     revalidateReimburse();

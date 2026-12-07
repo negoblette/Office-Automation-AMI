@@ -28,7 +28,7 @@ const validMonth = (value: string | undefined, max: string) => (value && /^\d{4}
  * "Planning Overtime"; opsional, dipilih saat Clock Out. Admin melihat planning semua karyawan.
  */
 export default async function OvertimePage({ searchParams }: { searchParams: Promise<{ tab?: string; bulan?: string }> }) {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   const isAdmin = user.role === "ADMIN";
   const canUse = await canUseOvertime(prisma, user.employeeId);
   if (!canUse && !isAdmin) redirect("/akses-ditolak");

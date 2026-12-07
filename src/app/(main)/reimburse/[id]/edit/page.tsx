@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
-import { requireUser } from "@/lib/auth/guards";
+import { assertNightLockAllows, requireUser } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { getReimbursementDetail, getReimbursementFormOptions } from "@/lib/services/reimbursement-queries";
 import { itemsToVisits, reimbursementDraftFormSchema } from "@/lib/validators/reimbursement";
@@ -10,12 +10,15 @@ import { ReimbursementForm } from "../../reimbursement-form";
 import { canAddCustomerProject } from "@/lib/services/project";
 import { listReimbursableOvertimes } from "@/lib/services/overtime-queries";
 import { OvertimeReimbursementForm } from "../../overtime-reimbursement-form";
+import { isOvertimeReimbursement } from "@/lib/services/night-lock";
 
 export const metadata: Metadata = { title: "Ubah Draft Reimburse" };
 
 export default async function EditReimbursePage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   const { id } = await params;
+  // Kunci jam malam: hanya reimburse overtime.
+  await assertNightLockAllows(user, () => isOvertimeReimbursement(prisma, id));
   const detail = await getReimbursementDetail(prisma, id);
   if (!detail) notFound();
   // Hanya pemohon yang boleh mengubah: selama DRAFT, atau setelah ditolak (revisi, 2026-10-12).

@@ -18,7 +18,7 @@ function revalidateOvertime() {
 
 /** Mulai overtime (clock in): employeeId dari session, jam dari server. */
 export async function startOvertimeAction(): Promise<ActionResult> {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   try {
     await startOvertime(prisma, user);
     revalidateOvertime();
@@ -30,7 +30,7 @@ export async function startOvertimeAction(): Promise<ActionResult> {
 
 /** Clock out + finalize (customer, project, pekerjaan) → diajukan ke approver; juga revisi sesi yang ditolak. */
 export async function finishOvertimeAction(overtimeId: string, values: unknown): Promise<ActionResult> {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   try {
     const result = await finishOvertime(prisma, user, z.string().min(1).parse(overtimeId), overtimeFinishSchema.parse(values));
     // Email approval di-enqueue SETELAH transaksi commit.
@@ -44,7 +44,7 @@ export async function finishOvertimeAction(overtimeId: string, values: unknown):
 
 /** Ajukan planning overtime (2026-11-30), atau revisi planning yang ditolak (`planId`) lalu ajukan ulang. */
 export async function submitOvertimePlanAction(planId: string | null, values: unknown): Promise<ActionResult<{ number: string }>> {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   try {
     const result = await submitOvertimePlan(prisma, user, overtimePlanSchema.parse(values), planId === null ? null : z.string().min(1).parse(planId));
     await enqueueApprovalNotifications(prisma, result.notifications);
@@ -57,7 +57,7 @@ export async function submitOvertimePlanAction(planId: string | null, values: un
 
 /** Batalkan planning milik sendiri yang belum dipakai sesi overtime. */
 export async function cancelOvertimePlanAction(planId: string): Promise<ActionResult> {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   try {
     await cancelOvertimePlan(prisma, user, z.string().min(1).parse(planId));
     revalidateOvertime();
@@ -69,7 +69,7 @@ export async function cancelOvertimePlanAction(planId: string): Promise<ActionRe
 
 /** Batalkan sesi yang masih berjalan (salah tekan). */
 export async function cancelOvertimeAction(overtimeId: string): Promise<ActionResult> {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   try {
     await cancelOvertime(prisma, user, z.string().min(1).parse(overtimeId));
     revalidateOvertime();

@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Reimburse Overtime" };
 
 /** Reimburse Overtime (2026-10-30): pengajuan terpisah dari reimburse biasa; approval & nominal oleh Ci Ika. */
 export default async function ReimburseOvertimePage() {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   const allowed = await canUseOvertime(prisma, user.employeeId);
 
   return (

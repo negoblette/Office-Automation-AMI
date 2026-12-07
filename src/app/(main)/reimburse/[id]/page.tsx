@@ -9,7 +9,7 @@ import { requestStatusBadge } from "@/components/shared/approval-status";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TableScroll } from "@/components/shared/table-scroll";
-import { requireUser } from "@/lib/auth/guards";
+import { assertNightLockAllows, requireUser } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import { PAYMENT_METHOD_LABEL } from "@/lib/labels";
@@ -17,12 +17,15 @@ import { getApprovalForEntity } from "@/lib/services/approval-queries";
 import { getReimbursementDetail } from "@/lib/services/reimbursement-queries";
 import { DraftActions } from "./draft-actions";
 import { divisionLabels } from "@/lib/services/division";
+import { isOvertimeReimbursement } from "@/lib/services/night-lock";
 
 export const metadata: Metadata = { title: "Detail Reimburse" };
 
 export default async function DetailReimbursePage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requireUser();
+  const user = await requireUser({ nightLock: "allow" });
   const { id } = await params;
+  // Kunci jam malam: hanya reimburse overtime.
+  await assertNightLockAllows(user, () => isOvertimeReimbursement(prisma, id));
   const r = await getReimbursementDetail(prisma, id);
   if (!r) notFound();
 

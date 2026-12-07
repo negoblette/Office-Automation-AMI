@@ -25,7 +25,7 @@ export async function logoutAction() {
 /** Notifikasi diklik atau dihapus (×). */
 export async function dismissNotificationAction(input: unknown): Promise<ActionResult> {
   try {
-    const user = await requireUser();
+    const user = await requireUser({ nightLock: "allow" });
     await dismissNotification(prisma, user, dismissNotificationSchema.parse(input));
     return { ok: true, data: undefined };
   } catch (error) {
@@ -36,7 +36,7 @@ export async function dismissNotificationAction(input: unknown): Promise<ActionR
 /** "Urungkan" setelah menghapus notifikasi. */
 export async function restoreNotificationAction(key: unknown): Promise<ActionResult> {
   try {
-    const user = await requireUser();
+    const user = await requireUser({ nightLock: "allow" });
     await restoreNotification(prisma, user.id, notificationKeySchema.parse(key));
     return { ok: true, data: undefined };
   } catch (error) {

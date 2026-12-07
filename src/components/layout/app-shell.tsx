@@ -22,7 +22,18 @@ import { cn } from "@/lib/utils";
  * Tampilan: sidebar di atas latar bertitik, topbar + konten di satu lembar putih membulat.
  * `overflow-clip` (bukan hidden) supaya topbar tetap sticky terhadap layar.
  */
-export async function AppShell({ user, portal, children }: { user: CurrentUser; portal: NavViewer["portal"]; children: React.ReactNode }) {
+export async function AppShell({
+  user,
+  portal,
+  nightLocked = false,
+  children,
+}: {
+  user: CurrentUser;
+  portal: NavViewer["portal"];
+  /** Kunci jam malam Engineer (2026-12-07): menu dibatasi ke Overtime, Reimburse Overtime, Approval. */
+  nightLocked?: boolean;
+  children: React.ReactNode;
+}) {
   const badges = canApprove(user.role) ? { "/approval": await countPendingApprovals(prisma, user.id) } : undefined;
   const divisions = (await listDivisions(prisma, { includeInactive: true })).map((d) => ({ code: d.code, name: d.name, isActive: d.isActive }));
   const viewer: NavViewer = {
@@ -32,6 +43,7 @@ export async function AppShell({ user, portal, children }: { user: CurrentUser; 
     canInventory: inventoryEnabled(user) && (await inventoryAccess(prisma, user)).canView,
     canSales: await isSalesEmployee(prisma, user.employeeId), // menu "Portal Sales": akun Sales saja
     portal,
+    nightLocked,
   };
 
   return (

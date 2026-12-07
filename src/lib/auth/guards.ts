@@ -5,6 +5,7 @@ import type { Role } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { auth } from "./index";
 import { canApprove, mfaRequired } from "@/lib/roles";
+import { isNightLocked } from "@/lib/services/night-lock";
 import { canUseSalesPortal } from "@/lib/services/portal";
 
 export type CurrentUser = {
@@ -62,12 +63,28 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 });
 
 /**
+ * Kunci jam malam divisi Engineer (2026-12-07, `services/night-lock.ts`): true = user sedang terkunci (20.00–06.00 WIB malam
+ * hari kerja). Di-cache per request (objek user dari `getCurrentUser` sama selama satu request).
+ */
+export const nightLockActive = cache((user: CurrentUser): Promise<boolean> => isNightLocked(prisma, user));
+
+/**
+ * Untuk halaman/aksi yang dibuka saat kunci jam malam (`nightLock: "allow"`) tapi hanya untuk data overtime: selama kunci
+ * aktif, `isAllowed` (dicek hanya saat terkunci) harus true — selain itu diarahkan ke /terkunci. Panggil DI LUAR try/catch
+ * (redirect = throw).
+ */
+export async function assertNightLockAllows(user: CurrentUser, isAllowed: () => boolean | Promise<boolean>): Promise<void> {
+  if ((await nightLockActive(user)) && !(await isAllowed())) redirect("/terkunci");
+}
+
+/**
  * Untuk route API (`/api/files`, export): user login yang sudah menyelesaikan langkah wajib (ganti password awal,
- * daftar MFA). Halaman memakai `requireUser` yang mengarahkan ke langkah tersebut.
+ * daftar MFA) dan tidak sedang terkena kunci jam malam. Halaman memakai `requireUser` yang mengarahkan ke langkah tersebut.
  */
 export async function getReadyUser(): Promise<CurrentUser | null> {
   const user = await getCurrentUser();
-  return user && !user.mustChangePassword && !user.mustSetupMfa ? user : null;
+  if (!user || user.mustChangePassword || user.mustSetupMfa) return null;
+  return (await nightLockActive(user)) ? null : user;
 }
 
 /** Halaman tujuan untuk user yang baru login / masih punya langkah wajib. */
@@ -81,24 +98,32 @@ export function homePathFor(user: CurrentUser): string {
  * Wajib login. Dipakai di setiap page `(main)` dan Server Action. Akun yang wajib ganti
  * password diarahkan ke /ganti-password, kecuali halaman & aksi ganti password itu sendiri.
  * Setelah itu, user yang belum mendaftarkan MFA diarahkan ke /mfa (hardening Tahap 5; semua role sejak 2026-10-30).
+ * Kunci jam malam Engineer (2026-12-07): user yang sedang terkunci diarahkan ke /terkunci, KECUALI halaman/aksi yang
+ * sengaja dibuka dengan `nightLock: "allow"` (Overtime, Reimburse Overtime, Approval overtime, layout & notifikasi) —
+ * default terkunci, jadi fitur baru otomatis ikut terkunci.
  */
 export async function requireUser({
   allowPasswordChange = false,
   allowMfaSetup = false,
-}: { allowPasswordChange?: boolean; allowMfaSetup?: boolean } = {}): Promise<CurrentUser> {
+  nightLock,
+}: { allowPasswordChange?: boolean; allowMfaSetup?: boolean; nightLock?: "allow" } = {}): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.mustChangePassword) {
     if (!allowPasswordChange) redirect("/ganti-password");
-  } else if (user.mustSetupMfa && !allowMfaSetup) {
-    redirect("/mfa");
+    return user;
   }
+  if (user.mustSetupMfa) {
+    if (!allowMfaSetup) redirect("/mfa");
+    return user;
+  }
+  if (nightLock !== "allow" && (await nightLockActive(user))) redirect("/terkunci");
   return user;
 }
 
 /** Wajib role yang boleh menyetujui (ADMIN / APPROVER) — halaman & aksi Approval. */
-export async function requireApprover(): Promise<CurrentUser> {
-  const user = await requireUser();
+export async function requireApprover(options: { nightLock?: "allow" } = {}): Promise<CurrentUser> {
+  const user = await requireUser(options);
   if (!canApprove(user.role)) redirect("/akses-ditolak");
   return user;
 }

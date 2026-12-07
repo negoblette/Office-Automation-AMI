@@ -4,12 +4,24 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
 import { type ActionResult, toActionError } from "@/lib/actions";
-import { requireApprover } from "@/lib/auth/guards";
+import { assertNightLockAllows, type CurrentUser, requireApprover } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { enqueueApprovalNotifications } from "@/lib/mail/approval-emails";
 import { requestMeta } from "@/lib/request-meta";
 import { type ApproveResult, approveRequest, rejectRequest, revokeApproval } from "@/lib/services/approval";
 import { type CorrectionTarget, correctRequest, getCorrectionTargets } from "@/lib/services/approval-correction";
+import { isOvertimeApprovalRequest } from "@/lib/services/night-lock";
+
+/**
+ * Kunci jam malam Engineer (2026-12-07): approver yang terkunci hanya boleh memproses pengajuan overtime (sesi, planning,
+ * reimburse overtime). `requestId` boleh string atau objek isian `{ requestId }`. Di luar try: redirect = throw.
+ */
+async function requireApproverFor(input: unknown): Promise<CurrentUser> {
+  const user = await requireApprover({ nightLock: "allow" });
+  const requestId = input && typeof input === "object" ? (input as { requestId?: unknown }).requestId : input;
+  await assertNightLockAllows(user, () => typeof requestId === "string" && isOvertimeApprovalRequest(prisma, requestId));
+  return user;
+}
 
 const approveSchema = z.object({
   requestId: z.string().min(1),
@@ -24,7 +36,7 @@ const approveSchema = z.object({
 
 /** Setujui step PENDING. Hak approve dicek engine (approver step, bukan sekadar Admin). */
 export async function approveAction(values: unknown): Promise<ActionResult<{ status: ApproveResult["status"] }>> {
-  const admin = await requireApprover();
+  const admin = await requireApproverFor(values);
   try {
     const { requestId, note, approvedAmount, deductDays, overtimeAmounts } = approveSchema.parse(values);
     const result = await approveRequest(prisma, {
@@ -47,7 +59,7 @@ export async function approveAction(values: unknown): Promise<ActionResult<{ sta
 
 /** Baris yang bisa dikoreksi approver step aktif. */
 export async function getCorrectionTargetsAction(requestId: string): Promise<ActionResult<CorrectionTarget[]>> {
-  const user = await requireApprover();
+  const user = await requireApproverFor(requestId);
   try {
     return { ok: true, data: await getCorrectionTargets(prisma, z.string().min(1).parse(requestId), user.id) };
   } catch (error) {
@@ -64,7 +76,7 @@ const correctionSchema = z.array(
 
 /** Simpan koreksi approver (dicatat di ApprovalCorrection + audit; validasi per field di service). */
 export async function correctRequestAction(requestId: string, changes: unknown): Promise<ActionResult> {
-  const user = await requireApprover();
+  const user = await requireApproverFor(requestId);
   try {
     await correctRequest(prisma, user.id, z.string().min(1).parse(requestId), correctionSchema.parse(changes), requestMeta(await headers()));
     revalidatePath("/", "layout");
@@ -81,7 +93,7 @@ const revokeSchema = z.object({
 
 /** Batalkan persetujuan terakhir (approver yang menyetujui / Admin) → step kembali menunggu. */
 export async function revokeApprovalAction(values: unknown): Promise<ActionResult> {
-  const user = await requireApprover();
+  const user = await requireApproverFor(values);
   try {
     const { requestId, reason } = revokeSchema.parse(values);
     const result = await revokeApproval(prisma, { requestId, actorId: user.id, reason, meta: requestMeta(await headers()) });
@@ -100,7 +112,7 @@ const rejectSchema = z.object({
 
 /** Tolak pengajuan (2026-10-12, OI-05): alasan wajib, email ke pemohon untuk direvisi. */
 export async function rejectAction(values: unknown): Promise<ActionResult> {
-  const user = await requireApprover();
+  const user = await requireApproverFor(values);
   try {
     const { requestId, reason } = rejectSchema.parse(values);
     const result = await rejectRequest(prisma, { requestId, actorId: user.id, reason, meta: requestMeta(await headers()) });

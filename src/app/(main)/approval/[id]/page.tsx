@@ -7,10 +7,11 @@ import { FileChip } from "@/components/shared/file-chip";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
-import { requireApprover } from "@/lib/auth/guards";
+import { assertNightLockAllows, requireApprover } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { getApprovalDetail } from "@/lib/services/approval-queries";
+import { isOvertimeApprovalRequest } from "@/lib/services/night-lock";
 import { RowActions } from "../approval-tables";
 import { CorrectionList } from "../correction-ui";
 
@@ -18,8 +19,10 @@ export const metadata: Metadata = { title: "Detail Approval" };
 
 /** Detail satu pengajuan (2026-11-02): rincian lengkap, file, alur, koreksi, dan aksi approver — tabel cukup ringkas. */
 export default async function ApprovalDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const viewer = await requireApprover();
+  const viewer = await requireApprover({ nightLock: "allow" });
   const { id } = await params;
+  // Kunci jam malam: hanya pengajuan overtime.
+  await assertNightLockAllows(viewer, () => isOvertimeApprovalRequest(prisma, id));
   const row = await getApprovalDetail(prisma, id, viewer);
   if (!row) notFound();
 
