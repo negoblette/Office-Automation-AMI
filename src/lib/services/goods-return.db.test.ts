@@ -84,13 +84,13 @@ describe("barang titipan principal dipinjamkan atas nama AMI", () => {
 });
 
 describe("pengembalian ke principal / distributor (2026-11-20)", () => {
-  it("per unit: HAF terbit, unit keluar dari Daftar Unit, status penerimaan & riwayat tercatat", async () => {
+  it("per unit: PTF terbit, unit keluar dari Daftar Unit, status penerimaan & riwayat tercatat", async () => {
     const receipt = await receive(["CS001", "CS002"]);
     const [first, second] = [await assetIdOf("CS001"), await assetIdOf("CS002")];
 
     const goodsReturn = await returnGoods(testDb, await actor("devi"), receipt.id, returnInput([first]), TODAY);
-    expect(goodsReturn.hafNumber).toMatch(/^\d{3}\/AMI-HAF\/Cisco\/\d{4}$/);
-    expect(goodsReturn.hafNumber).not.toBe(receipt.hafNumber);
+    expect(goodsReturn.number).toMatch(/^\d{3}\/AMI-PTF\/Cisco\/\d{4}$/); // barang keluar = PTF (2026-12-08)
+    expect(goodsReturn.number).not.toBe(receipt.hafNumber);
     expect(await testDb.asset.findUniqueOrThrow({ where: { id: first } })).toMatchObject({ deletedAt: expect.any(Date), returnedToOwnerAt: expect.any(Date), rackId: null });
     expect((await listAssets(testDb)).map((asset) => asset.serialNo)).toEqual(["CS002"]);
 
@@ -101,7 +101,7 @@ describe("pengembalian ke principal / distributor (2026-11-20)", () => {
       ["CS002", "AVAILABLE"],
     ]);
     expect(detail.returns).toEqual([
-      expect.objectContaining({ hafNumber: goodsReturn.hafNumber, returnedByName: "Devi", receivedByName: "Budi Cisco", units: [expect.objectContaining({ assetId: first, serialNo: "CS001" })] }),
+      expect.objectContaining({ number: goodsReturn.number, returnedByName: "Devi", receivedByName: "Budi Cisco", units: [expect.objectContaining({ assetId: first, serialNo: "CS001" })] }),
     ]);
     expect((await listGoodsReceipts(testDb))[0]).toMatchObject({ unitCount: 2, returnedCount: 1 });
     expect((await getGoodsReturn(testDb, goodsReturn.id))!.receipt).toMatchObject({ ownerName: "Cisco", hafNumber: receipt.hafNumber });
