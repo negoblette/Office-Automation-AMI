@@ -283,6 +283,12 @@ daftar pengajuan menunggu/disetujui — draft & ditolak tidak ikut, `EXPORTABLE_
 **Draft (2026-11-04):** tombol Simpan Draft tidak mengecek kelengkapan: isian lengkap → draft biasa; belum lengkap → disimpan apa
 adanya di `Reimbursement.draftForm` tanpa baris (`saveIncompleteReimbursementDraft`, tidak bisa diajukan sampai lengkap; bukan untuk
 revisi yang ditolak). Kartu "Diajukan bulan ini" tidak menghitung pengajuan yang ditolak.
+**Isi dari Excel (2026-12-08):** form reimburse (baru & ubah draft) punya "Unduh Template" (`/api/reimburse/template`: dropdown
+perusahaan, project, tipe divisi pemohon dari master) & "Unggah Excel" (`importReimburseExcelAction`, `services/reimburse-import.ts`):
+.xlsx ≤ 1 MB, ≤ 50 baris, dibaca di memori (tidak disimpan). Baris dengan tanggal + perusahaan + project sama → satu kunjungan; nama
+dicocokkan ke master tanpa beda huruf besar/kecil; yang tidak cocok dikosongkan & dilaporkan "Baris N: …" (perusahaan tidak dibuat
+otomatis). Hasilnya hanya MENGISI form (form kosong → diganti, ada isian → ditambahkan setelah konfirmasi); simpan/ajukan tetap lewat
+validasi biasa. Reimburse Overtime tidak memakai impor.
 
 **Isi data mandiri:** Admin hanya membuat akun minimal (nama, email, divisi,
 jabatan, tanggal masuk, role); staf melengkapi sendiri data diri, keluarga, dokumen,

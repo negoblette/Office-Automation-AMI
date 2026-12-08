@@ -8,6 +8,9 @@ import { prisma } from "@/lib/db";
 import { enqueueApprovalNotifications } from "@/lib/mail/approval-emails";
 import { ServiceError } from "@/lib/services/errors";
 import { isOvertimeReimbursement } from "@/lib/services/night-lock";
+import { IMPORT_MAX_BYTES, type ImportResult, ImportFileError, parseReimburseWorkbook } from "@/lib/services/reimburse-import";
+import { getReimbursementFormOptions } from "@/lib/services/reimbursement-queries";
+import { toJakartaIsoDate } from "@/lib/format";
 import { deleteReimbursementDraft, saveIncompleteReimbursementDraft, saveReimbursementDraft, submitReimbursement } from "@/lib/services/reimbursement";
 import { reimbursementDraftFormSchema, reimbursementFormSchema, reimbursementSchema } from "@/lib/validators/reimbursement";
 
@@ -111,6 +114,29 @@ export async function deleteReimbursementAction(reimbursementId: string): Promis
     revalidateReimburse();
     return { ok: true, data: undefined };
   } catch (error) {
+    return toActionError(error);
+  }
+}
+
+/**
+ * Unggah Excel (2026-12-08): baca file template di memori (tidak disimpan) → kunjungan untuk MENGISI form. Tidak menyimpan
+ * apa pun; Simpan Draft / Ajukan tetap lewat aksi di atas dengan validasi lengkap.
+ */
+export async function importReimburseExcelAction(formData: FormData): Promise<ActionResult<ImportResult>> {
+  const user = await requireUser();
+  try {
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) throw new ServiceError("Pilih file Excel (.xlsx) terlebih dahulu");
+    if (file.size > IMPORT_MAX_BYTES) throw new ServiceError("File terlalu besar (maksimal 1 MB). Pakai template dari tombol Unduh Template.");
+    const employee = user.employeeId
+      ? await prisma.employee.findUnique({ where: { id: user.employeeId }, select: { division: true, status: true } })
+      : null;
+    if (employee?.status !== "ACTIVE") throw new ServiceError("Akun Anda belum terhubung ke data karyawan aktif");
+    const options = await getReimbursementFormOptions(prisma, employee.division);
+    const result = await parseReimburseWorkbook(new Uint8Array(await file.arrayBuffer()), options, toJakartaIsoDate());
+    return { ok: true, data: result };
+  } catch (error) {
+    if (error instanceof ImportFileError) return { ok: false, error: error.message };
     return toActionError(error);
   }
 }

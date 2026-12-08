@@ -23,6 +23,7 @@ import { dailySubtotals, NEW_ACQUISITION, reimbursementFormSchema, reimbursement
 import { CustomerDialog, ProjectDialog } from "../project/project-dialogs";
 import { saveReimbursementAction, saveReimbursementDraftAction } from "./actions";
 import { emptyLine, emptyVisit } from "./form-defaults";
+import { ReimbursementImport } from "./reimbursement-import";
 
 type Input = z.input<typeof reimbursementFormSchema>;
 type Output = z.output<typeof reimbursementFormSchema>;
@@ -48,13 +49,13 @@ export function ReimbursementForm({
 }) {
   const router = useRouter();
   const form = useForm<Input, unknown, Output>({ resolver: zodResolver(reimbursementFormSchema), defaultValues });
-  const { fields, append, remove } = useFieldArray({ control: form.control, name: "visits" });
+  const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: "visits" });
   const { serverError, pending, submit } = useActionSubmit(form);
   // Audit UI 2026-10-27: form panjang — tanya sebelum ditinggal, dan isian tersimpan sementara di tab ini.
   // Pindah halaman setelah simpan memakai router.push (bukan klik link), jadi tidak ikut ditahan.
   useUnsavedChangesGuard(form.formState.isDirty);
   const draft = useFormDraft(form, draftKey);
-  const { notify } = useFeedback();
+  const { notify, confirm } = useFeedback();
 
   const visits = useWatch({ control: form.control, name: "visits" }) ?? [];
   const lines = visits.flatMap((visit) => (visit.lines ?? []).map((line) => ({ ...line, date: String(visit.date ?? "") })));
@@ -94,13 +95,41 @@ export function ReimbursementForm({
     );
   };
 
+  /**
+   * Hasil Unggah Excel (2026-12-08): form masih kosong → diganti isi Excel; sudah ada isian → ditambahkan di bawahnya
+   * setelah konfirmasi. Belum disimpan — user memeriksa lalu Simpan Draft / Ajukan.
+   */
+  const applyImport = async (imported: Input["visits"], importedLines: number) => {
+    const current = form.getValues("visits");
+    const empty = current.every(
+      (visit) =>
+        !visit.customerId &&
+        visit.lines.every((line) => !line.activity.trim() && !line.location.trim() && !(line.participants ?? "").trim() && !line.typeId && !line.amount),
+    );
+    if (empty) {
+      replace(imported);
+      return true;
+    }
+    if (lineCount + importedLines > MAX_LINES) {
+      notify(`Form sudah berisi ${lineCount} baris; ditambah ${importedLines} baris dari Excel melebihi ${MAX_LINES} baris per pengajuan.`, "danger");
+      return false;
+    }
+    const ok = await confirm({
+      title: `Tambahkan ${importedLines} baris dari Excel?`,
+      description: "Isian yang sudah ada di form tetap dipertahankan; baris dari Excel ditambahkan di bawahnya.",
+      confirmLabel: "Tambahkan",
+    });
+    if (ok) append(imported);
+    return ok;
+  };
+
   return (
     <FormProvider {...form}>
       <form onSubmit={submitForm} noValidate className="flex flex-col gap-6">
         {draft.pendingDraft && <DraftNotice savedAt={draft.pendingDraft.savedAt} onRestore={draft.restore} onDiscard={draft.discard} />}
         <FormAlert message={serverError ?? visitsError ?? null} />
         {options.types.length === 0 && <FormAlert message="Belum ada tipe reimburse untuk divisi Anda. Hubungi Admin." />}
-        
+        <ReimbursementImport onImported={(imported, count) => applyImport(imported as Input["visits"], count)} />
 
         {fields.map((field, index) => (
           <VisitCard
