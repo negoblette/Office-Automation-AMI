@@ -19,13 +19,24 @@ export const APPROVAL_MODULE_META: Record<ApprovalModule, { label: string; path:
   DEMO_LOAN_RETURN: { label: "Verifikasi Pengembalian Unit", path: (id) => `/inventory/peminjaman/${id}` },
   // 2026-11-30: planning overtime (rentang tanggal, jam rencana) — flow sendiri, awalnya Ko Yosep.
   OVERTIME_PLAN: { label: "Planning Overtime", path: () => "/overtime?tab=planning" },
+  // 2026-12-08: unit yang sudah kembali diselesaikan lebih dulu — entityId = id verifikasi; halaman ini meneruskan ke
+  // peminjamannya.
+  DEMO_LOAN_RELEASE: { label: "Verifikasi Pengembalian Sebagian", path: (id) => `/inventory/peminjaman/pengembalian/${id}` },
 };
 
 /**
  * Modul yang punya halaman detail per pengajuan, lengkap dengan tombol Setujui / Tolak / Koreksi (2026-11-23, permintaan
  * user): klik nomor di antrian approval langsung ke sana, bukan lewat halaman `/approval/[id]` dulu.
  */
-const ENTITY_DETAIL_MODULES: readonly ApprovalModule[] = ["REIMBURSE", "OVERTIME_REIMBURSE", "HEALTH", "DEMO_LOAN", "DEMO_LOAN_EXTENSION", "DEMO_LOAN_RETURN"];
+const ENTITY_DETAIL_MODULES: readonly ApprovalModule[] = [
+  "REIMBURSE",
+  "OVERTIME_REIMBURSE",
+  "HEALTH",
+  "DEMO_LOAN",
+  "DEMO_LOAN_EXTENSION",
+  "DEMO_LOAN_RETURN",
+  "DEMO_LOAN_RELEASE",
+];
 
 /** Tujuan klik nomor pengajuan di antrian / monitor approval. */
 export function approvalDetailHref(row: { id: string; module: ApprovalModule; entityId: string }): string {
@@ -34,9 +45,13 @@ export function approvalDetailHref(row: { id: string; module: ApprovalModule; en
 
 /**
  * Modul yang tidak punya Approval Flow sendiri (tidak bisa dipilih di Setting → Approval Flow): perpanjangan peminjaman
- * memakai flow "Peminjaman Unit" (DEMO_LOAN), jadi approvernya selalu sama dengan approver peminjaman.
+ * memakai flow "Peminjaman Unit" (DEMO_LOAN), jadi approvernya selalu sama dengan approver peminjaman. Verifikasi
+ * pengembalian sebagian (2026-12-08) memakai flow "Verifikasi Pengembalian Unit" (DEMO_LOAN_RETURN).
  */
-export const FLOWLESS_APPROVAL_MODULES: readonly ApprovalModule[] = ["DEMO_LOAN_EXTENSION"];
+export const FLOWLESS_APPROVAL_MODULES: readonly ApprovalModule[] = ["DEMO_LOAN_EXTENSION", "DEMO_LOAN_RELEASE"];
 
 /** Approval Flow yang dipakai modul ini (sama dengan modulnya, kecuali modul tanpa flow sendiri). */
-export const FLOW_MODULE_OF: Partial<Record<ApprovalModule, ApprovalModule>> = { DEMO_LOAN_EXTENSION: "DEMO_LOAN" };
+export const FLOW_MODULE_OF: Partial<Record<ApprovalModule, ApprovalModule>> = {
+  DEMO_LOAN_EXTENSION: "DEMO_LOAN",
+  DEMO_LOAN_RELEASE: "DEMO_LOAN_RETURN",
+};

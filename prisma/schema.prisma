@@ -147,6 +147,9 @@ enum ApprovalModule {
   DEMO_LOAN_RETURN
   /// Planning overtime (2026-11-30, Approval Flow sendiri; awal disalin dari flow OVERTIME). entityId = OvertimePlan.id.
   OVERTIME_PLAN
+  /// Verifikasi pengembalian sebagian (2026-12-08): unit yang sudah kembali di peminjaman Perlu Tindak Lanjut diselesaikan
+  /// lebih dulu. Approval Flow-nya memakai flow DEMO_LOAN_RETURN (tidak diatur terpisah); entityId = DemoLoanRelease.id.
+  DEMO_LOAN_RELEASE
 }
 
 /// Jenis perubahan data karyawan yang menunggu persetujuan (2026-10-12).
@@ -223,7 +226,9 @@ model User {
   goodsReceiptsPrepared  GoodsReceipt[]         @relation("GoodsReceiptPreparer")
   goodsReturnsPrepared   GoodsReturn[]          @relation("GoodsReturnPreparer")
   demoLoanExtensions     DemoLoanExtension[]
-  meetingBookings        MeetingBooking[]       @relation("MeetingBookingOwner")
+  demoLoanReleases       DemoLoanRelease[]
+  demoLoanPickups        DemoLoanPickup[]
+  meetingBookings       MeetingBooking[]       @relation("MeetingBookingOwner")
   meetingBookingsCancelled MeetingBooking[]     @relation("MeetingBookingCanceller")
   salesContactsOwned       SalesContact[]       @relation("SalesContactOwner")
   salesContactsCreated     SalesContact[]       @relation("SalesContactCreator")
@@ -333,6 +338,7 @@ model Employee {
   demoLoansAsPic     DemoLoan[]        @relation("DemoLoanPic")
   demoLoansAsSender  DemoLoan[]        @relation("DemoLoanItemSender")
   demoLoansAsCourier DemoLoan[]        @relation("DemoLoanCourier")
+  demoLoanPickups    DemoLoanPickup[]
   goodsReceiptsAsPic GoodsReceipt[]    @relation("GoodsReceiptPic")
   goodsReceived      GoodsReceipt[]    @relation("GoodsReceiptReceiver")
   goodsReturned      GoodsReturn[]     @relation("GoodsReturnReturnedBy")
@@ -488,6 +494,9 @@ model GoodsReceipt {
   preparedById String
   preparedBy   User           @relation("GoodsReceiptPreparer", fields: [preparedById], references: [id])
   createdAt    DateTime       @default(now())
+  /// Dihapus Admin (soft delete, 2026-12-08 — mis. data uji coba): unitnya ikut dihapus, nomor HAF & PTF pengembaliannya
+  /// dibebaskan (diberi akhiran `#dihapus-<id>`, nomor asli di audit log). Query WAJIB memfilter `deletedAt: null`.
+  deletedAt    DateTime?
 
   assets  Asset[]
   returns GoodsReturn[]
@@ -496,23 +505,26 @@ model GoodsReceipt {
 }
 
 /// Pengembalian barang pinjaman ke principal / distributor (2026-11-20, keputusan user): per unit, boleh sebagian; satu
-/// pengembalian = satu Hardware Admission Form (nomor dari counter HAF yang sama, `NNN/AMI-HAF/<pemilik>/<tahun>`).
-/// Dicatat HANYA oleh Operational. Unit yang dikembalikan keluar dari Daftar Unit (`Asset.returnedToOwnerAt` + `deletedAt`).
+/// pengembalian = satu Product Trial Form (2026-12-08, barang KELUAR dari AMI → PTF; HAF hanya untuk barang masuk). Nomor
+/// dari counter PTF yang sama dengan peminjaman (`NNN/AMI-PTF/<pemilik>/<tahun>`); pengembalian sebelum 2026-12-08 tetap
+/// bernomor HAF (riwayat). Dicatat HANYA oleh Operational. Unit yang dikembalikan keluar dari Daftar Unit
+/// (`Asset.returnedToOwnerAt` + `deletedAt`).
 model GoodsReturn {
   id             String            @id @default(cuid())
-  hafNumber      String            @unique
+  /// Nomor form: PTF (baru) atau HAF (pengembalian lama).
+  number         String            @unique
   receiptId      String
   receipt        GoodsReceipt      @relation(fields: [receiptId], references: [id])
-  /// Tanggal barang diserahkan kembali ("Date" di HAF).
+  /// Tanggal barang diserahkan kembali ("Date" di form).
   returnedDate   DateTime          @db.Date
   /// Kontak di principal / distributor ("up:"; bawaan = kontak penerimaan).
   contactName    String
-  /// Karyawan AMI yang mengantar / menyerahkan ("Returned By").
+  /// Karyawan AMI yang mengantar / menyerahkan ("Item Sender" di PTF; "Returned By" di HAF lama).
   returnedById   String
   returnedBy     Employee          @relation("GoodsReturnReturnedBy", fields: [returnedById], references: [id])
-  /// Penerima di principal / distributor ("Received By"; opsional — bisa ditulis tangan di HAF).
+  /// Penerima di principal / distributor ("Received By"; opsional — bisa ditulis tangan di form).
   receivedByName String?
-  /// Catatan (Remarks di HAF).
+  /// Catatan (Remarks di form).
   note           String?
   /// Operational yang mencatat ("Prepared By").
   preparedById   String
@@ -663,10 +675,16 @@ model DemoLoan {
   followUpResolvedBy   User?     @relation("DemoLoanFollowUpResolver", fields: [followUpResolvedById], references: [id])
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
+  /// Dihapus Admin (soft delete, 2026-12-08 — mis. data uji coba), hanya status Selesai / Dibatalkan / Ditolak. Nomor PTF &
+  /// HAF dibebaskan (akhiran `#dihapus-<id>`, nomor asli di audit log); approval-nya disembunyikan
+  /// (`ApprovalRequest.entityDeletedAt`). Query yang bisa memuat status akhir WAJIB memfilter `deletedAt: null`.
+  deletedAt     DateTime?
 
   items      DemoLoanItem[]
   extensions DemoLoanExtension[]
   reminders  DemoLoanReminder[]
+  releases   DemoLoanRelease[]
+  pickups    DemoLoanPickup[]
 
   @@index([status, dueDate])
   @@index([requesterId, status])
@@ -736,9 +754,78 @@ model DemoLoanItem {
   /// Kondisi akhir setelah tindak lanjut (2026-11-20): GOOD = sudah lengkap / diperbaiki, sama dengan returnCondition =
   /// tetap rusak / tidak lengkap. Kosong = tidak perlu / belum ditindaklanjuti. returnCondition tetap = kondisi saat tiba.
   resolvedCondition  ReturnCondition?
+  /// Hasil tindak lanjut per unit (2026-12-08): catatan & waktu diisi. Kosong untuk hasil lewat "Selesaikan tindak lanjut"
+  /// sekaligus (catatannya di DemoLoan.followUpNote).
+  resolvedNote       String?
+  resolvedAt         DateTime?
+  /// Unit sudah diselesaikan lebih dulu lewat verifikasi pengembalian sebagian yang disetujui (2026-12-08) → tidak
+  /// tertahan lagi walau peminjamannya masih Perlu Tindak Lanjut.
+  releasedAt         DateTime?
+  /// Unit diambil di pengambilan susulan (2026-12-08), bukan di pengambilan pertama → tercetak di HAF pengambilan itu.
+  pickupId           String?
+  pickup             DemoLoanPickup? @relation(fields: [pickupId], references: [id], onDelete: SetNull)
+
+  releaseItems DemoLoanReleaseItem[]
 
   @@unique([loanId, assetId])
   @@index([assetId])
+}
+
+/// Status verifikasi pengembalian sebagian (2026-12-08).
+enum DemoLoanReleaseStatus {
+  PENDING // menunggu approval (Approval Flow DEMO_LOAN_RETURN — Ko Yosep)
+  APPROVED // disetujui → unitnya bebas (DemoLoanItem.releasedAt)
+  REJECTED // ditolak approver (alasan di ApprovalRequestStep.note) → unit tetap tertahan, bisa diajukan lagi
+}
+
+/// Verifikasi pengembalian sebagian (2026-12-08): selama peminjaman Perlu Tindak Lanjut, Operational memilih unit yang
+/// sudah kembali (Baik, atau rusak / tidak lengkap yang hasil tindak lanjutnya sudah diisi) supaya bebas lebih dulu
+/// (mis. dikembalikan ke distributor) tanpa menunggu unit lain. Disetujui lewat approval engine (modul DEMO_LOAN_RELEASE,
+/// memakai flow DEMO_LOAN_RETURN). Semua unit peminjaman sudah bebas → peminjaman Selesai.
+model DemoLoanRelease {
+  id          String                @id @default(cuid())
+  loanId      String
+  loan        DemoLoan              @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  requesterId String
+  requester   User                  @relation(fields: [requesterId], references: [id])
+  note        String?
+  status      DemoLoanReleaseStatus @default(PENDING)
+  createdAt   DateTime              @default(now())
+  decidedAt   DateTime?
+
+  items DemoLoanReleaseItem[]
+
+  @@index([loanId, status])
+}
+
+/// Unit yang diajukan di satu verifikasi pengembalian sebagian.
+model DemoLoanReleaseItem {
+  id        String          @id @default(cuid())
+  releaseId String
+  release   DemoLoanRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      DemoLoanItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([releaseId, itemId])
+  @@index([itemId])
+}
+
+/// Pengambilan susulan (2026-12-08): unit yang masih di peminjam saat pengecekan (dicatat Tidak lengkap) dijadwalkan
+/// diambil belakangan. Nomor HAF tetap nomor peminjaman (DemoLoan.hafNumber); HAF pengambilan ini hanya memuat unitnya.
+model DemoLoanPickup {
+  id           String         @id @default(cuid())
+  loanId       String
+  loan         DemoLoan       @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  pickupDate   DateTime       @db.Date
+  courierId    String
+  courier      Employee       @relation(fields: [courierId], references: [id])
+  preparedById String
+  preparedBy   User           @relation(fields: [preparedById], references: [id])
+  createdAt    DateTime       @default(now())
+
+  items DemoLoanItem[]
+
+  @@index([loanId])
 }
 
 model AssetAssignment {
@@ -1160,6 +1247,9 @@ model ApprovalRequest {
   currentLevel Int?
   createdAt    DateTime       @default(now())
   completedAt  DateTime?
+  /// Entitas modulnya dihapus Admin (soft delete, 2026-12-08: peminjaman unit) → pengajuan disembunyikan dari halaman
+  /// Approval, lonceng & detail. Hanya dipasang untuk pengajuan yang sudah selesai diputuskan.
+  entityDeletedAt DateTime?
 
   steps       ApprovalRequestStep[]
   corrections ApprovalCorrection[]

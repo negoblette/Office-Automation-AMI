@@ -1,5 +1,5 @@
 // Peminjaman unit demo / Product Trial Form (Fase 16, 2026-11-17) — aturan murni tanpa database, dipakai server & client.
-import type { DemoLoanExtensionStatus, DemoLoanStatus, LoanPurpose, ReturnCondition } from "@/generated/prisma/enums";
+import type { DemoLoanExtensionStatus, DemoLoanReleaseStatus, DemoLoanStatus, LoanPurpose, ReturnCondition } from "@/generated/prisma/enums";
 import type { StatusVariant } from "@/components/shared/status-badge";
 
 /**
@@ -19,6 +19,16 @@ export function isActiveLoanStatus(status: DemoLoanStatus): boolean {
 /** Pemohon masih bisa mengubah / membatalkan selama belum disetujui (ubah: juga belum ada level yang menyetujui). */
 export function isEditableLoanStatus(status: DemoLoanStatus): boolean {
   return status === "PENDING" || status === "REJECTED";
+}
+
+/**
+ * Status yang boleh dihapus Admin (2026-12-08, mis. data uji coba): sudah selesai — tidak menahan unit & tidak ada approval
+ * yang masih berjalan. Dicek ulang di `services/inventory-delete.ts`.
+ */
+export const DELETABLE_LOAN_STATUSES = ["RETURNED", "CANCELLED", "REJECTED"] as const satisfies readonly DemoLoanStatus[];
+
+export function isDeletableLoanStatus(status: DemoLoanStatus): boolean {
+  return (DELETABLE_LOAN_STATUSES as readonly DemoLoanStatus[]).includes(status);
 }
 
 export const LOAN_PURPOSE_LABEL: Record<LoanPurpose, string> = {
@@ -262,6 +272,14 @@ export function parseHafNumber(number: string): { sequence: number; year: number
   return match ? { sequence: Number(match[1]), year: Number(match[2]) } : null;
 }
 
+/**
+ * Jenis form pengembalian barang ke principal / distributor dari nomornya: sejak 2026-12-08 Product Trial Form (barang
+ * keluar dari AMI); pengembalian sebelumnya bernomor Hardware Admission Form dan tetap dicetak sebagai HAF.
+ */
+export function goodsReturnFormKind(number: string): "PTF" | "HAF" {
+  return parseHafNumber(number) ? "HAF" : "PTF";
+}
+
 // ---------------------------------------------------------------------
 // Pengambilan & Pengecekan Unit (2026-11-19): Operational menjadwalkan pengambilan → HAF terbit & dibawa kurir AMI;
 // setelah barang tiba di AMI, Operational wajib mengisi Pengecekan Unit (kondisi tiap unit & posisi rak).
@@ -312,6 +330,61 @@ export const FOLLOW_UP_RESULT_LABEL = {
   UNRESOLVED: "Tetap rusak / tidak lengkap",
 } as const;
 export type FollowUpResult = keyof typeof FOLLOW_UP_RESULT_LABEL;
+
+// ---------------------------------------------------------------------
+// Penyelesaian sebagian (2026-12-08): selama Perlu Tindak Lanjut, unit yang sudah kembali (Baik, atau rusak / tidak
+// lengkap yang hasil tindak lanjutnya sudah diisi) bisa diselesaikan lebih dulu lewat verifikasi pengembalian sebagian
+// (approval DEMO_LOAN_RELEASE) — mis. supaya bisa dikembalikan ke distributor. Unit yang masih di peminjam dicatat Tidak
+// lengkap dengan keterangannya, lalu diambil susulan (HAF nomor sama, hanya memuat unit itu).
+// ---------------------------------------------------------------------
+
+/** Keadaan satu unit peminjaman yang Perlu Tindak Lanjut. */
+export type LoanItemProgress = {
+  returnCondition: ReturnCondition | null;
+  resolvedCondition: ReturnCondition | null;
+  /** Sudah diselesaikan lebih dulu (verifikasi pengembalian sebagian disetujui). */
+  released: boolean;
+  /** Sedang diajukan di verifikasi pengembalian sebagian yang menunggu approval. */
+  releasePending: boolean;
+};
+
+/** Alasan unit belum bisa diselesaikan lebih dulu; null = bisa (kembali Baik, atau hasil tindak lanjutnya sudah diisi). */
+export function releaseBlockReason(item: LoanItemProgress): string | null {
+  if (item.released) return "Sudah diselesaikan";
+  if (item.releasePending) return "Menunggu verifikasi pengembalian sebagian";
+  if (!item.returnCondition) return "Belum dicek";
+  if (isProblemCondition(item.returnCondition) && !item.resolvedCondition) return "Isi hasil tindak lanjutnya dulu";
+  return null;
+}
+
+/** Alasan hasil tindak lanjut unit tidak bisa diisi / diubah; null = bisa (unit rusak / tidak lengkap yang belum diselesaikan). */
+export function followUpBlockReason(item: LoanItemProgress): string | null {
+  if (item.released) return "Sudah diselesaikan";
+  if (item.releasePending) return "Menunggu verifikasi pengembalian sebagian";
+  if (!isProblemCondition(item.returnCondition)) return "Kembali Baik — tidak perlu tindak lanjut";
+  return null;
+}
+
+/**
+ * Unit yang masih perlu ditindaklanjuti: rusak / tidak lengkap, hasilnya belum diisi, belum diselesaikan. Dihitung di
+ * lonceng & email tindak lanjut, dan hanya unit ini yang bisa dijadwalkan diambil susulan.
+ */
+export function needsFollowUp(item: LoanItemProgress): boolean {
+  return !item.released && !item.releasePending && isProblemCondition(item.returnCondition) && !item.resolvedCondition;
+}
+
+/** Status verifikasi pengembalian sebagian. */
+export const RELEASE_STATUS_LABEL: Record<DemoLoanReleaseStatus, string> = {
+  PENDING: "Menunggu verifikasi",
+  APPROVED: "Disetujui",
+  REJECTED: "Ditolak",
+};
+
+export const RELEASE_STATUS_VARIANT: Record<DemoLoanReleaseStatus, StatusVariant> = {
+  PENDING: "pending",
+  APPROVED: "success",
+  REJECTED: "danger",
+};
 
 /**
  * Satu baris hasil pengecekan unit untuk ringkasan approval verifikasi (halaman Approval & email): kondisi + catatan,

@@ -87,9 +87,10 @@ export default async function InventorySettingPage() {
         <div className="max-w-2xl space-y-1">
           <h2 className="text-base font-semibold">Nomor form</h2>
           <p className="text-sm text-muted-foreground">
-            Urut ulang dari 001 tiap tahun. Product Trial Form terbit saat peminjaman diajukan; Hardware Admission Form (semua barang masuk)
-            terbit saat Operational menjadwalkan pengambilan peminjaman atau mencatat penerimaan barang principal / distributor. Segmen ketiga
-            diisi pemilik unit: AMI, atau nama principal / distributor. Atur nomor terakhir bila melanjutkan nomor form manual.
+            Urut ulang dari 001 tiap tahun. Product Trial Form (barang keluar dari AMI) terbit saat peminjaman diajukan atau Operational
+            mencatat pengembalian barang ke principal / distributor; Hardware Admission Form (barang masuk ke AMI) terbit saat Operational
+            menjadwalkan pengambilan peminjaman atau mencatat penerimaan barang principal / distributor. Segmen ketiga diisi pemilik unit:
+            AMI, atau nama principal / distributor. Atur nomor terakhir bila melanjutkan nomor form manual.
           </p>
         </div>
         <ul className="flex flex-col divide-y divide-border">

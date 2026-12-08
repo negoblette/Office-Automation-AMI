@@ -66,6 +66,15 @@ export async function nextTrialFormNumber(tx: Prisma.TransactionClient, owner: s
   return formatTrialFormNumber(await nextYearlySequence(tx, TRIAL_FORM_PREFIX, year), owner, year);
 }
 
+/**
+ * Nomor form (PTF / HAF) milik data inventaris yang dihapus Admin (2026-12-08): diberi akhiran supaya nomornya bebas dipakai
+ * lagi (kolom nomor unik) dan tidak terbaca lagi oleh `parseTrialFormNumber` / `parseHafNumber` — counter bisa diatur
+ * ulang di bawahnya. Nomor asli tetap tercatat di audit log.
+ */
+export function freedFormNumber(number: string, entityId: string): string {
+  return `${number}#dihapus-${entityId}`;
+}
+
 /** Nomor Hardware Admission Form berikutnya (tahun kalender Jakarta dari `at`). Panggil di dalam transaksi pengambilan. */
 export async function nextHafNumber(tx: Prisma.TransactionClient, owner: string, at: Date = new Date()): Promise<string> {
   const [year] = toJakartaIsoDate(at).split("-").map(Number);

@@ -3,6 +3,7 @@
 // (bukan registrasi lewat side-effect import, supaya tidak ada efek yang terlewat).
 import type { ApprovalModule, Prisma } from "@/generated/prisma/client";
 import { applyApprovedExtension, revertApprovedExtension } from "./demo-loan-extension-effects";
+import { applyApprovedRelease, rejectRelease } from "./demo-loan-release-effects";
 import { applyVerifiedReturn, rejectVerifiedReturn } from "./demo-loan-return-effects";
 import { applyApprovedHealthClaim, revertApprovedHealthClaim } from "./health-payout";
 import { ServiceError } from "./errors";
@@ -54,6 +55,9 @@ export const FINAL_EFFECTS: Partial<Record<ApprovalModule, FinalEffect>> = {
   DEMO_LOAN_RETURN: (tx, entityId, approvedAt, options) => applyVerifiedReturn(tx, entityId, approvedAt, options.actorId ?? null),
   // 2026-11-30: planning overtime disetujui → bisa dipilih saat Clock Out sesi di rentang tanggalnya.
   OVERTIME_PLAN: (tx, entityId, approvedAt) => applyApprovedPlan(tx, entityId, approvedAt),
+  // 2026-12-08: pengembalian sebagian diverifikasi → unitnya bebas lebih dulu; unit terakhir → peminjaman Selesai.
+  // (Tanpa REVERT_EFFECTS: unit yang sudah bebas bisa langsung dipinjam / dikembalikan ke distributor.)
+  DEMO_LOAN_RELEASE: (tx, entityId, approvedAt, options) => applyApprovedRelease(tx, entityId, approvedAt, options.actorId ?? null),
 };
 
 export type RevertEffect = (tx: Prisma.TransactionClient, entityId: string) => Promise<void>;
@@ -135,4 +139,6 @@ export const REJECT_EFFECTS: Partial<Record<ApprovalModule, RejectEffect>> = {
   DEMO_LOAN_RETURN: (tx, entityId, options) => rejectVerifiedReturn(tx, entityId, options.actorId ?? null),
   // 2026-11-30: planning ditolak → pemohon merevisi lalu mengajukan ulang (atau membatalkannya).
   OVERTIME_PLAN: (tx, entityId) => rejectPlan(tx, entityId),
+  // 2026-12-08: pengembalian sebagian ditolak → unit tetap tertahan; Operational bisa mengajukan lagi.
+  DEMO_LOAN_RELEASE: (tx, entityId, options) => rejectRelease(tx, entityId, options.actorId ?? null),
 };

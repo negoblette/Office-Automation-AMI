@@ -416,7 +416,8 @@ export async function revokeApproval(db: PrismaClient, input: { requestId: strin
   return db.$transaction(async (tx) => {
     await lockApprovalRequest(tx, input.requestId);
     const request = await tx.approvalRequest.findUnique({ where: { id: input.requestId }, include: { steps: true } });
-    if (!request) throw new ServiceError("Pengajuan tidak ditemukan");
+    // Entitasnya dihapus Admin (2026-12-08) → tidak boleh "dihidupkan" lagi lewat pembatalan persetujuan.
+    if (!request || request.entityDeletedAt) throw new ServiceError("Pengajuan tidak ditemukan");
     const actor = await tx.user.findUnique({
       where: { id: input.actorId },
       select: { id: true, role: true, isActive: true, email: true, employee: { select: { fullName: true } } },

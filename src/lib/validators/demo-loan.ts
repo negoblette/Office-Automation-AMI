@@ -98,19 +98,65 @@ export type ReturnDemoLoanInput = z.infer<typeof returnDemoLoanSchema>;
 /**
  * Selesaikan tindak lanjut (2026-11-20, Operational): hasil tiap unit bermasalah (sudah lengkap / diperbaiki, atau tetap
  * rusak / tidak lengkap) + catatan penyelesaian wajib. Unit dicocokkan dengan unit bermasalah peminjaman di service.
+ * Sejak 2026-12-08 boleh kosong bila hasil semua unit sudah diisi per unit (dicocokkan di service).
  */
 export const resolveFollowUpSchema = z.object({
   note: textSchema("Catatan tindak lanjut", { min: 5, max: 500 }),
-  items: z
-    .array(
-      z.object({
-        itemId: z.string().min(1),
-        result: z.enum(["RESOLVED", "UNRESOLVED"], { error: "Pilih hasil tindak lanjut" }),
-      }),
-    )
-    .min(1, { error: "Belum ada unit yang diisi hasilnya" }),
+  items: z.array(
+    z.object({
+      itemId: z.string().min(1),
+      result: z.enum(["RESOLVED", "UNRESOLVED"], { error: "Pilih hasil tindak lanjut" }),
+    }),
+  ),
 });
 export type ResolveFollowUpInput = z.infer<typeof resolveFollowUpSchema>;
+
+/** Unit peminjaman yang dicentang (penyelesaian sebagian, 2026-12-08); kecocokan dengan peminjaman dicek di service. */
+const loanItemIdsSchema = (emptyMessage: string) =>
+  z
+    .array(z.string().min(1))
+    .min(1, { error: emptyMessage })
+    .max(MAX_LOAN_ITEMS, { error: `Maksimal ${MAX_LOAN_ITEMS} unit` })
+    .refine((ids) => new Set(ids).size === ids.length, { error: "Ada unit yang terpilih dua kali" });
+
+/**
+ * Hasil tindak lanjut per unit (2026-12-08, Operational): unit rusak / tidak lengkap yang dicentang diberi hasil yang
+ * sama + catatan wajib (mis. dua unit yang tadinya masih di customer sudah diambil & lengkap).
+ */
+export const unitFollowUpSchema = z.object({
+  itemIds: loanItemIdsSchema("Centang minimal 1 unit"),
+  result: z.enum(["RESOLVED", "UNRESOLVED"], { error: "Pilih hasil tindak lanjut" }),
+  note: textSchema("Catatan tindak lanjut", { min: 5, max: 300 }),
+});
+export type UnitFollowUpInput = z.infer<typeof unitFollowUpSchema>;
+
+/**
+ * Selesaikan unit yang sudah kembali (2026-12-08, Operational): unit dicentang (Baik, atau hasil tindak lanjutnya sudah
+ * diisi — dicek ulang di service) + catatan opsional → verifikasi pengembalian sebagian.
+ */
+export const loanReleaseSchema = z.object({
+  itemIds: loanItemIdsSchema("Centang minimal 1 unit yang sudah kembali"),
+  note: optionalField(textSchema("Catatan", { max: 500 })),
+});
+export type LoanReleaseInput = z.infer<typeof loanReleaseSchema>;
+
+/**
+ * Jadwalkan pengambilan sisa unit (2026-12-08, Operational): unit yang masih di peminjam (rusak / tidak lengkap, hasil
+ * belum diisi) + tanggal & kurir. HAF nomor sama, hanya memuat unit ini.
+ */
+export const remainingPickupSchema = loanPickupSchema.extend({
+  itemIds: loanItemIdsSchema("Centang minimal 1 unit yang akan diambil"),
+});
+export type RemainingPickupInput = z.infer<typeof remainingPickupSchema>;
+
+/**
+ * Hapus peminjaman / penerimaan barang (2026-12-08, hanya Admin — mis. data uji coba di produksi): alasan wajib, tercatat
+ * di audit log bersama isi data yang dihapus.
+ */
+export const inventoryDeleteSchema = z.object({
+  reason: textSchema("Alasan menghapus", { min: 5, max: 300 }),
+});
+export type InventoryDeleteInput = z.infer<typeof inventoryDeleteSchema>;
 
 /**
  * Ajukan perpanjangan jatuh tempo (Tahap 16.4): tanggal selesai baru (hari terakhir pinjam) + alasan. Batas tanggal

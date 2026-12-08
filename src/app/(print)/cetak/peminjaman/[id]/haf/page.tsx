@@ -16,10 +16,20 @@ export const metadata: Metadata = { title: "Hardware Admission Form" };
  * tanggal pengambilan, PIC, Prepared By = Operational yang menerbitkan, unit per part number (Qty & S/N), Remarks
  * (rujukan PTF & kegunaan), Returned By (peminjam, ditandatangani di tempat) / Received By (kurir). Hasil Pengecekan
  * Unit tercatat di sistem, tidak di form ini. Sekali cetak = 2 lembar A4 (asli + copy). Semua user Inventaris boleh membuka.
+ *
+ * Pengambilan susulan (2026-12-08): `?pengambilan=<id>` = HAF nomor sama tetapi hanya unit pengambilan itu (tanggal,
+ * kurir, Prepared By miliknya). Tanpa parameter = pengambilan pertama, tanpa unit yang diambil susulan ("kuantitas
+ * disesuaikan").
  */
-export default async function HardwareAdmissionPrintPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function HardwareAdmissionPrintPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ pengambilan?: string }>;
+}) {
   await requireInventory("view");
-  const { id } = await params;
+  const [{ id }, { pengambilan }] = await Promise.all([params, searchParams]);
   const loan = await getDemoLoanDetail(prisma, id);
   if (!loan) notFound();
   const backHref = `/inventory/peminjaman/${loan.id}`;
@@ -33,19 +43,28 @@ export default async function HardwareAdmissionPrintPage({ params }: { params: P
     );
   }
 
+  const laterPickup = pengambilan ? loan.pickups.find((pickup) => pickup.id === pengambilan) : undefined;
+  if (pengambilan && !laterPickup) notFound();
+  const items = loan.items.filter((item) => (laterPickup ? item.laterPickupId === laterPickup.id : !item.laterPickupId));
+
   // Tanggal pengambilan; peminjaman lama (sebelum 2026-11-19) belum punya → tanggal kembali.
-  const dateIso = loan.pickupDate ?? loan.returnedAt;
+  const dateIso = laterPickup ? laterPickup.pickupDate : (loan.pickupDate ?? loan.returnedAt);
   const data: HafSheetData = {
     number: loan.hafNumber,
     from: loan.borrowerName,
     contact: loan.contactName,
     date: dateIso ? formatEnglishDate(dateIso) : "",
     pic: loan.picName,
-    preparedBy: loan.hafPreparerName ?? loan.returnReceiverName ?? "",
-    groups: groupLoanItems(loan.items),
-    remarks: [`Ref. Product Trial Form\nNo. ${loan.number}`, loanPurposeText(loan.purpose, loan.purposeDetail)].join("\n\n"),
-    returnedBy: loan.returnedByName,
-    receivedBy: loan.courierName ?? loan.returnReceiverName,
+    preparedBy: laterPickup ? laterPickup.preparedByName : (loan.hafPreparerName ?? loan.returnReceiverName ?? ""),
+    groups: groupLoanItems(items),
+    remarks: [
+      `Ref. Product Trial Form\nNo. ${loan.number}`,
+      loanPurposeText(loan.purpose, loan.purposeDetail),
+      // Pengambilan susulan: jelaskan bahwa unit lain sudah diambil lebih dulu.
+      ...(laterPickup ? [`Remaining units — ${items.length} of ${loan.items.length}`] : []),
+    ].join("\n\n"),
+    returnedBy: laterPickup ? null : loan.returnedByName,
+    receivedBy: laterPickup ? laterPickup.courierName : (loan.courierName ?? loan.returnReceiverName),
   };
 
   return (

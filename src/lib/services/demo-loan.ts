@@ -57,11 +57,14 @@ async function assertCanView(tx: Tx, actor: LoanActor) {
   if (!(await inventoryAccess(tx, actor)).canView) throw new ServiceError("Anda tidak punya akses ke Inventaris");
 }
 
-/** Kunci baris peminjaman: revisi, pembatalan, dan langkah Operational bersamaan dijalankan berurutan. */
+/**
+ * Kunci baris peminjaman: revisi, pembatalan, dan langkah Operational bersamaan dijalankan berurutan. Peminjaman yang
+ * dihapus Admin (2026-12-08) dianggap tidak ada — mis. revisi pengajuan Ditolak yang sudah dihapus.
+ */
 async function lockLoan(tx: Tx, loanId: string) {
   await tx.$queryRaw`SELECT id FROM "DemoLoan" WHERE id = ${loanId} FOR UPDATE`;
   const loan = await tx.demoLoan.findUnique({ where: { id: loanId }, include: { items: true } });
-  if (!loan) throw new ServiceError("Peminjaman tidak ditemukan");
+  if (!loan || loan.deletedAt) throw new ServiceError("Peminjaman tidak ditemukan");
   return loan;
 }
 
@@ -401,7 +404,7 @@ export async function returnDemoLoan(db: PrismaClient, actor: LoanActor, loanId:
     }
 
     // Pengecekan (ulang) = hasil tindak lanjut sebelumnya tidak berlaku lagi.
-    await tx.demoLoanItem.updateMany({ where: { loanId }, data: { resolvedCondition: null } });
+    await tx.demoLoanItem.updateMany({ where: { loanId }, data: { resolvedCondition: null, resolvedNote: null, resolvedAt: null } });
     // Keputusan user 2026-11-20 (revisi): ada unit Rusak / Tidak lengkap → tindak lanjut DULU (Perlu Tindak Lanjut, email
     // ke PIC & Operational dikirim action setelah commit; pengingat berikutnya 7 hari lagi), approval engineer setelah
     // tindak lanjut selesai (resolveLoanFollowUp). Semua Baik → langsung diverifikasi engineer (approval DEMO_LOAN_RETURN,
@@ -443,22 +446,29 @@ async function startReturnVerification(tx: Tx, loanId: string, number: string, r
  * sudah lengkap / diperbaiki (kondisi akhir Baik) atau tetap rusak / tidak lengkap (kondisi akhir sama, unit tetap
  * ditandai di Daftar Unit) — dengan catatan penyelesaian. Lalu hasil pengecekan + tindak lanjut diverifikasi engineer
  * (approval DEMO_LOAN_RETURN, revisi 2026-11-20); disetujui → Selesai & unit bebas. Kirim `notifications` setelah commit.
- * Audit memuat unit (Riwayat Unit: "Tindak lanjut selesai").
+ * Audit memuat unit (Riwayat Unit: "Tindak lanjut selesai"). Unit yang hasilnya sudah diisi per unit (2026-12-08) tidak
+ * perlu diisi lagi. Tidak dipakai bila sudah ada verifikasi pengembalian sebagian yang menunggu / disetujui: unit yang
+ * sudah bebas tidak boleh ikut diverifikasi (dan dicek ulang bila ditolak) — sisanya diselesaikan lewat "Selesaikan unit
+ * yang sudah kembali" (services/demo-loan-release.ts).
  */
 export async function resolveLoanFollowUp(db: PrismaClient, actor: LoanActor, loanId: string, input: ResolveFollowUpInput) {
   return db.$transaction(async (tx) => {
     await assertOperational(tx, actor);
     const before = await lockLoan(tx, loanId);
     if (before.status !== "FOLLOW_UP") throw new ServiceError("Peminjaman ini tidak sedang menunggu tindak lanjut");
+    if (await tx.demoLoanRelease.count({ where: { loanId, status: { in: ["PENDING", "APPROVED"] } } })) {
+      throw new ServiceError("Sebagian unit sudah diselesaikan lebih dulu — selesaikan unit sisanya lewat \"Selesaikan unit yang sudah kembali\"");
+    }
     const problems = before.items.filter((item) => isProblemCondition(item.returnCondition) && !item.resolvedCondition);
     const results = new Map(input.items.map((item) => [item.itemId, item.result]));
     if (results.size !== input.items.length || results.size !== problems.length || problems.some((item) => !results.has(item.id))) {
       throw new ServiceError("Isi hasil tindak lanjut untuk setiap unit yang rusak / tidak lengkap", "items");
     }
+    const now = new Date();
     for (const item of problems) {
       await tx.demoLoanItem.update({
         where: { id: item.id },
-        data: { resolvedCondition: results.get(item.id) === "RESOLVED" ? "GOOD" : item.returnCondition },
+        data: { resolvedCondition: results.get(item.id) === "RESOLVED" ? "GOOD" : item.returnCondition, resolvedAt: now },
       });
     }
     const after = await tx.demoLoan.update({
@@ -475,7 +485,10 @@ export async function resolveLoanFollowUp(db: PrismaClient, actor: LoanActor, lo
 // Nomor Product Trial Form & Hardware Admission Form (Setting → Inventaris & Rak, Admin)
 // ---------------------------------------------------------------------
 
-/** PTF = Product Trial Form (terbit saat diajukan); HAF = Hardware Admission Form (terbit saat pengambilan dijadwalkan). */
+/**
+ * PTF = Product Trial Form, barang KELUAR dari AMI (peminjaman saat diajukan; pengembalian ke principal / distributor
+ * sejak 2026-12-08). HAF = Hardware Admission Form, barang MASUK ke AMI (pengambilan peminjaman; penerimaan barang).
+ */
 export type FormKind = "PTF" | "HAF";
 
 const FORM_PREFIX: Record<FormKind, string> = { PTF: TRIAL_FORM_PREFIX, HAF: HAF_PREFIX };
@@ -493,18 +506,25 @@ export async function getFormCounter(db: PrismaClient, kind: FormKind, at: Date 
 
 export const getTrialFormCounter = (db: PrismaClient, at: Date = new Date()) => getFormCounter(db, "PTF", at);
 
-/** Urutan tertinggi yang sudah dipakai form `kind` tahun `year`. */
+/**
+ * Urutan tertinggi yang sudah dipakai form `kind` tahun `year`. PTF = barang keluar dari AMI: peminjaman + pengembalian
+ * ke principal / distributor (sejak 2026-12-08). HAF = barang masuk: pengambilan peminjaman + penerimaan barang
+ * (2026-11-20), ditambah pengembalian lama yang masih bernomor HAF. Nomor pengembalian dibaca dengan parser jenisnya,
+ * jadi nomor PTF tidak terhitung di HAF dan sebaliknya.
+ */
 async function highestUsedSequence(tx: Tx, kind: FormKind, year: number): Promise<number> {
+  const thisYear = { endsWith: `/${year}` };
+  const returns = await tx.goodsReturn.findMany({ where: { number: thisYear }, select: { number: true } });
   if (kind === "PTF") {
-    const loans = await tx.demoLoan.findMany({ where: { number: { endsWith: `/${year}` } }, select: { number: true } });
-    return Math.max(0, ...loans.map((loan) => parseTrialFormNumber(loan.number)?.sequence ?? 0));
+    const loans = await tx.demoLoan.findMany({ where: { number: thisYear }, select: { number: true } });
+    return Math.max(0, ...[...loans, ...returns].map((row) => parseTrialFormNumber(row.number)?.sequence ?? 0));
   }
-  // HAF dipakai pengambilan peminjaman & penerimaan barang principal / distributor (2026-11-20) — satu counter.
   const [loans, receipts] = await Promise.all([
-    tx.demoLoan.findMany({ where: { hafNumber: { endsWith: `/${year}` } }, select: { hafNumber: true } }),
-    tx.goodsReceipt.findMany({ where: { hafNumber: { endsWith: `/${year}` } }, select: { hafNumber: true } }),
+    tx.demoLoan.findMany({ where: { hafNumber: thisYear }, select: { hafNumber: true } }),
+    tx.goodsReceipt.findMany({ where: { hafNumber: thisYear }, select: { hafNumber: true } }),
   ]);
-  return Math.max(0, ...[...loans, ...receipts].map((row) => (row.hafNumber ? (parseHafNumber(row.hafNumber)?.sequence ?? 0) : 0)));
+  const hafNumbers = [...loans.map((loan) => loan.hafNumber), ...receipts.map((receipt) => receipt.hafNumber), ...returns.map((row) => row.number)];
+  return Math.max(0, ...hafNumbers.map((number) => (number ? (parseHafNumber(number)?.sequence ?? 0) : 0)));
 }
 
 /**

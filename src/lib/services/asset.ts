@@ -93,7 +93,11 @@ export async function deleteAsset(db: PrismaClient, actorId: string, assetId: st
   return db.$transaction(async (tx) => {
     // Dikunci: pengajuan peminjaman yang sedang berjalan menunggu, jadi unit tidak terhapus di tengah pengajuan.
     await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${assetId} FOR UPDATE`;
-    const asset = await tx.asset.findUnique({ where: { id: assetId }, include: { _count: { select: { assignments: true, loanItems: true } } } });
+    // Peminjaman yang dihapus Admin (2026-12-08, mis. uji coba) tidak dihitung sebagai riwayat.
+    const asset = await tx.asset.findUnique({
+      where: { id: assetId },
+      include: { _count: { select: { assignments: true, loanItems: { where: { loan: { deletedAt: null } } } } } },
+    });
     if (!asset || asset.deletedAt) throw new ServiceError("Aset tidak ditemukan");
     if (asset._count.assignments > 0) throw new ServiceError("Aset yang sudah punya riwayat serah terima tidak bisa dihapus");
     if (asset._count.loanItems > 0) throw new ServiceError("Unit yang pernah diajukan pinjam tidak bisa dihapus — riwayat peminjamannya tetap disimpan");

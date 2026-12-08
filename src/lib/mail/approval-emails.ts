@@ -100,6 +100,24 @@ async function detailLines(db: PrismaClient, module: ApprovalModule, entityId: s
         ...(loan.followUpNote ? [`Catatan tindak lanjut: ${loan.followUpNote}`] : []),
       ];
     }
+    case "DEMO_LOAN_RELEASE": {
+      // Pengembalian sebagian (2026-12-08): hanya unit yang diajukan, + sisa unit yang masih ditahan.
+      const release = await db.demoLoanRelease.findUnique({
+        where: { id: entityId },
+        include: {
+          loan: { select: { borrowerName: true, hafNumber: true, items: { select: { releasedAt: true } } } },
+          items: { orderBy: { itemId: "asc" }, include: { item: { include: { returnRack: { select: { name: true } } } } } },
+        },
+      });
+      if (!release) return [];
+      const held = release.loan.items.filter((item) => !item.releasedAt).length - release.items.length;
+      return [
+        `Peminjam: ${release.loan.borrowerName}${release.loan.hafNumber ? ` · HAF ${release.loan.hafNumber}` : ""}`,
+        `Diselesaikan lebih dulu: ${release.items.length} dari ${release.loan.items.length} unit${held > 0 ? ` (${held} unit lain masih ditindaklanjuti)` : ""}`,
+        ...release.items.map(({ item }) => `${returnCheckLine(item)}${item.resolvedNote ? ` (${item.resolvedNote})` : ""}`),
+        ...(release.note ? [`Catatan: ${release.note}`] : []),
+      ];
+    }
     default:
       return [];
   }
@@ -150,7 +168,9 @@ export async function buildApprovalEmails(db: PrismaClient, notification: Approv
           ? "Jatuh tempo tidak berubah; ajukan perpanjangan baru bila unit masih dipakai."
           : request.module === "DEMO_LOAN_RETURN"
             ? "Cek ulang unit sesuai catatan, lalu simpan Pengecekan Unit lagi."
-            : "Silakan revisi lalu ajukan ulang."
+            : request.module === "DEMO_LOAN_RELEASE"
+              ? "Unit tetap tertahan di peminjaman. Perbaiki sesuai catatan, lalu ajukan Selesaikan unit yang sudah kembali lagi."
+              : "Silakan revisi lalu ajukan ulang."
       }`;
       path = meta.path(request.entityId);
       break;

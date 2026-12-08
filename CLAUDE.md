@@ -224,7 +224,7 @@ belum lengkap → `HealthClaim.draftForm` tanpa baris, `categoryId`/`claimDate` 
 Draft hanya terlihat pemiliknya, dihapus soft delete (`deletedAt`); query klaim WAJIB memfilter `deletedAt: null`.
 
 **Hapus data = soft delete** (`deletedAt`, NFR v1.14): Document, Certificate, FamilyMember, Candidate, Customer,
-Holiday, Reimbursement (draft), HealthClaim (draft), ApprovalFlow, Asset. Setiap query WAJIB memfilter `deletedAt: null` (termasuk
+Holiday, Reimbursement (draft), HealthClaim (draft), ApprovalFlow, Asset, DemoLoan & GoodsReceipt (2026-12-08). Setiap query WAJIB memfilter `deletedAt: null` (termasuk
 include relasi); file di storage tidak dihapus. Tambah ulang libur/customer yang pernah dihapus → dipulihkan.
 Reimburse: 6 tipe untuk semua divisi. Dokumen: Kelompok I & II (`DOCUMENT_GROUP_I/II`).
 
@@ -439,6 +439,22 @@ menu, halaman, aksi, dashboard & job `reminder.asset` nonaktif; kode & data teta
 menu, halaman & aksinya (`inventoryEnabled(user)`). **Asset Kantor** (Profil & tab karyawan, 2026-11-02 satu tampilan) =
 catatan langsung Admin (`EmployeeAsset`) + unit Inventory yang diserahkan ke karyawan (`AssetAssignment`, read-only di sana);
 "Inventory Saya" / tab Inventory terpisah dihapus (`/profil/inventory` → redirect).
+**Peminjaman — penyelesaian sebagian (2026-12-08):** selama Perlu Tindak Lanjut, Operational bisa mengisi hasil tindak lanjut
+per unit, **Selesaikan Unit yang Sudah Kembali** (centang + "Pilih semua yang sudah kembali" → approval `DEMO_LOAN_RELEASE`,
+flow `DEMO_LOAN_RETURN`; disetujui → `DemoLoanItem.releasedAt`, unit bebas; semua bebas → Selesai), dan **Jadwalkan Pengambilan
+Sisa Unit** (`DemoLoanPickup`, HAF nomor sama `?pengambilan=`). Unit yang masih di customer = Tidak lengkap + keterangan (tidak ada
+kondisi baru). Aturan tahan unit `heldLoanItemWhere` WAJIB menyaring `releasedAt: null`. Ada verifikasi sebagian menunggu/disetujui →
+"Selesaikan Tindak Lanjut" sekaligus diblok. Detail: Tech Spec §6 Peminjaman (`services/demo-loan-release.ts`).
+**Nomor form inventaris (2026-12-08):** barang **keluar** dari AMI = **PTF** (peminjaman ke customer + pengembalian ke principal /
+distributor, satu counter `PTF`), barang **masuk** = **HAF** (penerimaan barang + pengambilan peminjaman, counter `HAF`).
+`GoodsReturn.number` (dulu `hafNumber`); pengembalian lama tetap bernomor HAF & dicetak sebagai HAF (`goodsReturnFormKind`). Lembar
+PTF bersama: `components/print/trial-form-sheet.tsx` ("Lend To" / "Return To").
+**Hapus peminjaman & penerimaan (2026-12-08, membersihkan data uji coba di produksi):** hanya **Admin**, alasan wajib, soft delete
+(`services/inventory-delete.ts`). Peminjaman hanya Selesai/Dibatalkan/Ditolak (`isDeletableLoanStatus`); approval-nya disembunyikan
+lewat `ApprovalRequest.entityDeletedAt` (daftar Approval, lonceng, detail WAJIB memfilter `entityDeletedAt: null`). Penerimaan: unitnya
+ikut dihapus & serial dikosongkan; ditolak bila ada unit dengan riwayat peminjaman yang belum dihapus / serah terima. Nomor PTF/HAF
+dibebaskan (`freedFormNumber`, akhiran `#dihapus-<id>`) supaya counter bisa diatur ulang. Riwayat Unit, kondisi terakhir unit &
+hitungan "pernah dipinjam" mengabaikan peminjaman yang dihapus.
 
 **Resign/Rehire:** tombol Resign mengisi `endDate` periode aktif dan status
 RESIGNED (data tidak dihapus). Rehire dari halaman Arsip ("Aktifkan kembali") →

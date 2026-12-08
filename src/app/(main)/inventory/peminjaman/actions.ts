@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 import { type ActionResult, toActionError } from "@/lib/actions";
 import { requireUser } from "@/lib/auth/guards";
@@ -8,6 +9,8 @@ import { prisma } from "@/lib/db";
 import { inventoryEnabled } from "@/lib/features";
 import { enqueueApprovalNotifications } from "@/lib/mail/approval-emails";
 import { enqueueLoanFollowUpEmails } from "@/lib/mail/demo-loan-emails";
+import { requestMeta } from "@/lib/request-meta";
+import { deleteDemoLoan } from "@/lib/services/inventory-delete";
 import {
   cancelDemoLoan,
   cancelLoanPickup,
@@ -20,14 +23,19 @@ import {
   submitDemoLoan,
 } from "@/lib/services/demo-loan";
 import { cancelLoanExtension, requestLoanExtension } from "@/lib/services/demo-loan-extension";
+import { resolveLoanUnits, scheduleRemainingPickup, submitLoanRelease } from "@/lib/services/demo-loan-release";
 import {
   deliverDemoLoanSchema,
   demoLoanExtensionSchema,
   demoLoanSchema,
+  inventoryDeleteSchema,
   itemSenderSchema,
   loanPickupSchema,
+  loanReleaseSchema,
+  remainingPickupSchema,
   resolveFollowUpSchema,
   returnDemoLoanSchema,
+  unitFollowUpSchema,
 } from "@/lib/validators/demo-loan";
 
 // Peminjaman unit demo (Fase 16, Tahap 16.2). Persetujuan lewat Approval Center (approval engine, modul DEMO_LOAN);
@@ -70,6 +78,14 @@ export async function cancelDemoLoanAction(loanId: string): Promise<ActionResult
     await cancelDemoLoan(prisma, user, id(loanId));
     return undefined;
   });
+}
+
+/**
+ * Admin: hapus peminjaman yang Selesai / Dibatalkan / Ditolak (2026-12-08, mis. data uji coba). Soft delete, alasan
+ * wajib; hak akses & status dicek ulang di service.
+ */
+export async function deleteDemoLoanAction(loanId: string, values: unknown): Promise<ActionResult<{ number: string }>> {
+  return run(async (user) => deleteDemoLoan(prisma, user, id(loanId), inventoryDeleteSchema.parse(values), requestMeta(await headers())));
 }
 
 /** Operational: barang sudah diantar → status Dipinjam (Tahap 16.3). */
@@ -120,6 +136,31 @@ export async function resolveFollowUpAction(loanId: string, values: unknown): Pr
     await enqueueApprovalNotifications(prisma, result.notifications);
     return { status: result.status };
   });
+}
+
+/** Operational: isi hasil tindak lanjut unit yang dicentang (2026-12-08, per unit; peminjaman tetap Perlu Tindak Lanjut). */
+export async function resolveLoanUnitsAction(loanId: string, values: unknown): Promise<ActionResult<{ count: number }>> {
+  return run(async (user) => {
+    const result = await resolveLoanUnits(prisma, user, id(loanId), unitFollowUpSchema.parse(values));
+    return { count: result.count };
+  });
+}
+
+/**
+ * Operational: selesaikan unit yang sudah kembali (2026-12-08) → verifikasi pengembalian sebagian (approval flow
+ * Verifikasi Pengembalian Unit). Email approval setelah commit. `completed` = unit terakhir ikut bebas → Selesai.
+ */
+export async function submitLoanReleaseAction(loanId: string, values: unknown): Promise<ActionResult<{ approved: boolean; completed: boolean }>> {
+  return run(async (user) => {
+    const result = await submitLoanRelease(prisma, user, id(loanId), loanReleaseSchema.parse(values));
+    await enqueueApprovalNotifications(prisma, result.notifications);
+    return { approved: result.status === "APPROVED", completed: result.loanStatus === "RETURNED" };
+  });
+}
+
+/** Operational: jadwalkan pengambilan sisa unit yang masih di peminjam (2026-12-08; HAF nomor sama, unit pengambilan ini saja). */
+export async function scheduleRemainingPickupAction(loanId: string, values: unknown): Promise<ActionResult<{ pickupId: string; hafNumber: string }>> {
+  return run(async (user) => scheduleRemainingPickup(prisma, user, id(loanId), remainingPickupSchema.parse(values)));
 }
 
 /**

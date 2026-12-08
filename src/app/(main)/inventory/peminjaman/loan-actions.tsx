@@ -1,11 +1,10 @@
 "use client";
 
-import { CalendarPlus, CircleCheckBig, ClipboardCheck, FileCheckCorner, Loader2, PackageCheck, Pencil, Printer, Truck, Undo2 } from "lucide-react";
+import { CalendarPlus, CircleCheckBig, ClipboardCheck, FileCheckCorner, Loader2, PackageCheck, Pencil, Printer, Trash2, Truck, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Controller, useFormContext } from "react-hook-form";
-import type { z } from "zod";
 import { DateInputField, SelectInputField, TextareaField, TextInputField } from "@/components/form/fields";
 import { FormDialog } from "@/components/form/form-dialog";
 import { fieldDescriptionId } from "@/components/form/form-field";
@@ -26,11 +25,19 @@ import {
 import { formatDate, toJakartaIsoDate } from "@/lib/format";
 import { snLabel } from "@/lib/inventory";
 import { cn } from "@/lib/utils";
-import { deliverDemoLoanSchema, demoLoanExtensionSchema, itemSenderSchema, loanPickupSchema, resolveFollowUpSchema } from "@/lib/validators/demo-loan";
+import {
+  deliverDemoLoanSchema,
+  demoLoanExtensionSchema,
+  inventoryDeleteSchema,
+  itemSenderSchema,
+  loanPickupSchema,
+  resolveFollowUpSchema,
+} from "@/lib/validators/demo-loan";
 import {
   cancelDemoLoanAction,
   cancelLoanExtensionAction,
   cancelLoanPickupAction,
+  deleteDemoLoanAction,
   markDeliveredAction,
   requestLoanExtensionAction,
   resolveFollowUpAction,
@@ -56,11 +63,21 @@ export function CheckUnitsLink({ loanId }: { loanId: string }) {
   );
 }
 
-/** Hardware Admission Form siap cetak (asli + copy) — terbit saat pengambilan dijadwalkan. */
-export function PrintHafLink({ loanId, primary }: { loanId: string; primary?: boolean }) {
+/**
+ * Hardware Admission Form siap cetak (asli + copy) — terbit saat pengambilan dijadwalkan. `pickupId` = HAF pengambilan
+ * susulan (2026-12-08): nomor sama, hanya unit pengambilan itu.
+ */
+export function PrintHafLink({ loanId, primary, pickupId, label = "Cetak HAF", size = "lg" }: {
+  loanId: string;
+  primary?: boolean;
+  pickupId?: string;
+  label?: string;
+  size?: "lg" | "sm";
+}) {
+  const href = `/cetak/peminjaman/${loanId}/haf${pickupId ? `?pengambilan=${encodeURIComponent(pickupId)}` : ""}`;
   return (
-    <Link href={`/cetak/peminjaman/${loanId}/haf`} className={buttonVariants({ size: "lg", variant: primary ? "default" : "outline" })}>
-      <FileCheckCorner aria-hidden /> Cetak HAF
+    <Link href={href} className={buttonVariants({ size, variant: primary ? "default" : "outline" })}>
+      <FileCheckCorner aria-hidden /> {label}
     </Link>
   );
 }
@@ -154,7 +171,6 @@ export function CancelPickupButton({ loanId }: { loanId: string }) {
 /** Unit yang kembali Rusak / Tidak lengkap & perlu diisi hasil tindak lanjutnya. */
 export type FollowUpUnit = { itemId: string; deviceName: string; serialNo: string | null; condition: ReturnCondition; note: string | null };
 
-type ResolveInput = z.input<typeof resolveFollowUpSchema>;
 const RESULTS: FollowUpResult[] = ["RESOLVED", "UNRESOLVED"];
 const RESULT_STYLE: Record<FollowUpResult, string> = {
   RESOLVED: "bg-green-soft text-green-deep shadow-[inset_0_0_0_2px_var(--green-deep)]",
@@ -200,11 +216,8 @@ export function ResolveFollowUpDialog({ loanId, units }: { loanId: string; units
   );
 }
 
-/** Satu unit bermasalah: kondisi & catatan saat dicek, lalu pilihan hasil (radio asli, bisa dipilih dengan keyboard). */
+/** Satu unit bermasalah: kondisi & catatan saat dicek, lalu pilihan hasil. */
 function FollowUpUnitField({ index, unit }: { index: number; unit: FollowUpUnit }) {
-  const { control, formState } = useFormContext<ResolveInput>();
-  const name = `items.${index}.result` as const;
-  const error = formState.errors.items?.[index]?.result?.message;
   return (
     <li className="rounded-[14px] p-3.5 shadow-[inset_0_0_0_1px_var(--edge)]">
       <p className="font-semibold wrap-anywhere text-ink">{unit.deviceName}</p>
@@ -213,53 +226,67 @@ function FollowUpUnitField({ index, unit }: { index: number; unit: FollowUpUnit 
         {RETURN_CONDITION_LABEL[unit.condition]}
         {unit.note && `: ${unit.note}`}
       </p>
-      <Controller
-        control={control}
-        name={name}
-        render={({ field }) => (
-          <fieldset className="mt-3" aria-describedby={error ? fieldDescriptionId(name) : undefined}>
-            <legend className="mb-2 text-[13px] font-bold text-ink-2">
-              Hasil tindak lanjut{" "}
-              <span className="text-red-ink" aria-hidden>
-                *
-              </span>
-            </legend>
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              {RESULTS.map((value, optionIndex) => {
-                const checked = field.value === value;
-                return (
-                  <label
-                    key={value}
-                    className={cn(
-                      "inline-flex min-h-11 cursor-pointer items-center rounded-full bg-white px-4 text-sm font-bold text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] transition-[box-shadow,background-color,color] duration-200 hover:shadow-[inset_0_0_0_1px_var(--ink)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink",
-                      checked && RESULT_STYLE[value],
-                      error && !checked && "shadow-[inset_0_0_0_1px_var(--red)]",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name={field.name}
-                      value={value}
-                      checked={checked}
-                      onChange={() => field.onChange(value)}
-                      onBlur={field.onBlur}
-                      ref={optionIndex === 0 ? field.ref : undefined}
-                      className="sr-only"
-                    />
-                    {FOLLOW_UP_RESULT_LABEL[value]}
-                  </label>
-                );
-              })}
-            </div>
-            {error && (
-              <p id={fieldDescriptionId(name)} className="mt-2 text-[12.5px] font-semibold text-red-ink">
-                {error}
-              </p>
-            )}
-          </fieldset>
-        )}
-      />
+      <FollowUpResultField name={`items.${index}.result`} className="mt-3" />
     </li>
+  );
+}
+
+/**
+ * Pilihan hasil tindak lanjut (radio asli, bisa dipilih dengan keyboard). Dipakai "Selesaikan tindak lanjut" (per baris)
+ * dan hasil per unit (2026-12-08, satu pilihan untuk unit yang dicentang).
+ */
+export function FollowUpResultField({ name, className }: { name: string; className?: string }) {
+  // Nama field bebas (`items.N.result` atau `result`); tipe form dipersempit hanya untuk API react-hook-form.
+  const { control, formState, getFieldState } = useFormContext<{ result: FollowUpResult }>();
+  const fieldName = name as "result";
+  const error = getFieldState(fieldName, formState).error?.message;
+  return (
+    <Controller
+      control={control}
+      name={fieldName}
+      render={({ field }) => (
+        <fieldset className={className} aria-describedby={error ? fieldDescriptionId(name) : undefined}>
+          <legend className="mb-2 text-[13px] font-bold text-ink-2">
+            Hasil tindak lanjut{" "}
+            <span className="text-red-ink" aria-hidden>
+              *
+            </span>
+          </legend>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            {RESULTS.map((value, optionIndex) => {
+              const checked = field.value === value;
+              return (
+                <label
+                  key={value}
+                  className={cn(
+                    "inline-flex min-h-11 cursor-pointer items-center rounded-full bg-white px-4 text-sm font-bold text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] transition-[box-shadow,background-color,color] duration-200 hover:shadow-[inset_0_0_0_1px_var(--ink)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink",
+                    checked && RESULT_STYLE[value],
+                    error && !checked && "shadow-[inset_0_0_0_1px_var(--red)]",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={field.name}
+                    value={value}
+                    checked={checked}
+                    onChange={() => field.onChange(value)}
+                    onBlur={field.onBlur}
+                    ref={optionIndex === 0 ? field.ref : undefined}
+                    className="sr-only"
+                  />
+                  {FOLLOW_UP_RESULT_LABEL[value]}
+                </label>
+              );
+            })}
+          </div>
+          {error && (
+            <p id={fieldDescriptionId(name)} className="mt-2 text-[12.5px] font-semibold text-red-ink">
+              {error}
+            </p>
+          )}
+        </fieldset>
+      )}
+    />
   );
 }
 
@@ -418,5 +445,33 @@ export function CancelLoanButton({ loanId, borrowerName }: { loanId: string; bor
     >
       {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Undo2 aria-hidden />} Batalkan
     </Button>
+  );
+}
+
+/**
+ * Admin: hapus peminjaman yang Selesai / Dibatalkan / Ditolak (2026-12-08, mis. data uji coba di produksi). Alasan wajib;
+ * setelah terhapus kembali ke daftar peminjaman. Status & hak akses dicek ulang di server.
+ */
+export function DeleteLoanDialog({ loanId, number, borrowerName, hafNumber }: { loanId: string; number: string; borrowerName: string; hafNumber: string | null }) {
+  const router = useRouter();
+  const freed = hafNumber ? `${number} dan HAF ${hafNumber}` : number;
+  return (
+    <FormDialog
+      trigger={
+        <Button size="lg" variant="ghost" className="text-red-ink hover:text-red-ink">
+          <Trash2 aria-hidden /> Hapus
+        </Button>
+      }
+      title="Hapus peminjaman ini?"
+      description={`Peminjaman ${number} ke ${borrowerName} hilang dari daftar, dashboard, halaman Approval, dan Riwayat Unit. Nomor ${freed} bebas dipakai lagi — atur ulang counter di Setting → Inventaris bila perlu. Data tetap tersimpan di sistem dan tercatat di audit log, jadi IT masih bisa memulihkannya.`}
+      schema={inventoryDeleteSchema}
+      defaults={{ reason: "" }}
+      submitLabel="Hapus peminjaman"
+      successMessage={`Peminjaman ${number} dihapus`}
+      onSuccess={() => router.replace("/inventory/peminjaman")}
+      action={(values) => deleteDemoLoanAction(loanId, values)}
+    >
+      <TextareaField name="reason" label="Alasan menghapus" required rows={3} maxLength={300} placeholder="mis. Data dummy uji coba sebelum aplikasi dipakai" />
+    </FormDialog>
   );
 }

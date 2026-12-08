@@ -3,6 +3,7 @@ import type {
   AssetCategory,
   AssetOwnership,
   DemoLoanExtensionStatus,
+  DemoLoanReleaseStatus,
   DemoLoanStatus,
   LoanPurpose,
   PrismaClient,
@@ -12,7 +13,7 @@ import type {
 import type { ApprovalStepView } from "@/components/shared/approval-stepper";
 import { approverRoleLabel } from "@/components/shared/approval-status";
 import type { SelectOption } from "@/components/form/select-field";
-import { DEMO_LOAN_STATUS_LABEL, daysUntilDue, finalCondition, formatLoanDuration, groupLoanItems } from "@/lib/demo-loan";
+import { DEMO_LOAN_STATUS_LABEL, daysUntilDue, finalCondition, formatLoanDuration, groupLoanItems, snSuffix } from "@/lib/demo-loan";
 import { toJakartaIsoDate } from "@/lib/format";
 import { INVENTORY_DIVISIONS, ownershipText, rackLocationLabel } from "@/lib/inventory";
 import { heldLoanItemWhere } from "./demo-loan-hold";
@@ -104,9 +105,9 @@ function toRow(loan: RowSource, today: string): LoanRow {
   };
 }
 
-/** Semua peminjaman, terbaru dulu. Semua user Inventaris boleh melihat (transparansi lokasi unit). */
+/** Semua peminjaman (kecuali yang dihapus Admin), terbaru dulu. Semua user Inventaris boleh melihat (transparansi lokasi unit). */
 export async function listDemoLoans(db: PrismaClient, today = toJakartaIsoDate()): Promise<LoanRow[]> {
-  const loans = await db.demoLoan.findMany({ orderBy: { submittedAt: "desc" }, include: rowInclude });
+  const loans = await db.demoLoan.findMany({ where: { deletedAt: null }, orderBy: { submittedAt: "desc" }, include: rowInclude });
   return loans.map((loan) => toRow(loan, today));
 }
 
@@ -128,8 +129,39 @@ export type LoanItemView = {
   returnNote: string | null;
   /** Kondisi akhir setelah tindak lanjut (2026-11-20); null = tidak perlu / belum ditindaklanjuti. */
   resolvedCondition: ReturnCondition | null;
+  /** Catatan hasil tindak lanjut per unit (2026-12-08); null bila diisi sekaligus (catatannya di followUpNote). */
+  resolvedNote: string | null;
   /** Posisi rak tempat unit ditaruh kembali. */
   returnLocation: string | null;
+  /** Sudah diselesaikan lebih dulu (verifikasi pengembalian sebagian disetujui, 2026-12-08) — ISO datetime. */
+  releasedAt: string | null;
+  /** Sedang diajukan di verifikasi pengembalian sebagian yang menunggu approval. */
+  releasePending: boolean;
+  /** Pengambilan susulan unit ini (2026-12-08); null = ikut pengambilan pertama. */
+  laterPickupId: string | null;
+  laterPickupDate: string | null;
+};
+
+/** Verifikasi pengembalian sebagian (2026-12-08), terbaru dulu. */
+export type LoanReleaseView = {
+  id: string;
+  status: DemoLoanReleaseStatus;
+  note: string | null;
+  requesterName: string;
+  createdAt: string;
+  decidedAt: string | null;
+  /** Unit yang diajukan: "Switch · SN X". */
+  units: string[];
+  approval: LoanApprovalView;
+};
+
+/** Pengambilan susulan (2026-12-08) yang masih memuat unit, urut tanggal. HAF nomor sama, hanya memuat unit ini. */
+export type LoanPickupView = {
+  id: string;
+  pickupDate: string;
+  courierName: string;
+  preparedByName: string;
+  units: string[];
 };
 
 export type LoanDetail = LoanRow & {
@@ -166,6 +198,10 @@ export type LoanDetail = LoanRow & {
   items: LoanItemView[];
   /** Perpanjangan jatuh tempo (Tahap 16.4), terbaru dulu. */
   extensions: LoanExtensionView[];
+  /** Verifikasi pengembalian sebagian (2026-12-08), terbaru dulu. */
+  releases: LoanReleaseView[];
+  /** Pengambilan susulan (2026-12-08) yang masih memuat unit. */
+  pickups: LoanPickupView[];
 };
 
 export type LoanApprovalView = {
@@ -197,7 +233,7 @@ export type LoanExtensionView = {
 async function approvalOf(
   db: PrismaClient,
   loanId: string,
-  module: "DEMO_LOAN" | "DEMO_LOAN_EXTENSION" | "DEMO_LOAN_RETURN" = "DEMO_LOAN",
+  module: "DEMO_LOAN" | "DEMO_LOAN_EXTENSION" | "DEMO_LOAN_RETURN" | "DEMO_LOAN_RELEASE" = "DEMO_LOAN",
 ): Promise<LoanApprovalView> {
   const request = await db.approvalRequest.findUnique({
     where: { module_entityId: { module, entityId: loanId } },
@@ -234,8 +270,9 @@ async function approvalOf(
 }
 
 export async function getDemoLoanDetail(db: PrismaClient, loanId: string, today = toJakartaIsoDate()): Promise<LoanDetail | null> {
+  // Yang dihapus Admin (2026-12-08) = tidak ada: detail, form ubah, cetak PTF / HAF ikut 404.
   const loan = await db.demoLoan.findUnique({
-    where: { id: loanId },
+    where: { id: loanId, deletedAt: null },
     include: {
       ...rowInclude,
       itemSender: { select: { fullName: true } },
@@ -245,17 +282,35 @@ export async function getDemoLoanDetail(db: PrismaClient, loanId: string, today 
       receivedBy: { select: { email: true, employee: { select: { fullName: true } } } },
       followUpResolvedBy: { select: { email: true, employee: { select: { fullName: true } } } },
       extensions: { orderBy: { createdAt: "desc" }, include: { requester: { select: { email: true, employee: { select: { fullName: true } } } } } },
+      releases: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          requester: { select: { email: true, employee: { select: { fullName: true } } } },
+          items: { orderBy: { itemId: "asc" }, select: { item: { select: { deviceName: true, serialNo: true } } } },
+        },
+      },
+      pickups: {
+        orderBy: [{ pickupDate: "asc" }, { createdAt: "asc" }],
+        include: {
+          courier: { select: { fullName: true } },
+          preparedBy: { select: { email: true, employee: { select: { fullName: true } } } },
+          items: { orderBy: { id: "asc" }, select: { deviceName: true, serialNo: true } },
+        },
+      },
       items: {
         orderBy: { id: "asc" },
         include: {
           rack: { select: { name: true } },
           returnRack: { select: { name: true } },
           asset: { select: { category: true, rackId: true, rackPosition: true, rack: { select: { name: true } } } },
+          releaseItems: { where: { release: { status: "PENDING" } }, select: { id: true } },
+          pickup: { select: { pickupDate: true } },
         },
       },
     },
   });
   if (!loan) return null;
+  const unitText = (unit: { deviceName: string; serialNo: string | null }) => `${unit.deviceName}${snSuffix(unit.serialNo)}`;
   return {
     ...toRow(loan, today),
     customerId: loan.customerId,
@@ -294,8 +349,34 @@ export async function getDemoLoanDetail(db: PrismaClient, loanId: string, today 
       returnCondition: item.returnCondition,
       returnNote: item.returnNote,
       resolvedCondition: item.resolvedCondition,
+      resolvedNote: item.resolvedNote,
       returnLocation: rackLocationLabel(item.returnRack?.name, item.returnRackPosition),
+      releasedAt: item.releasedAt?.toISOString() ?? null,
+      releasePending: item.releaseItems.length > 0,
+      laterPickupId: item.pickupId,
+      laterPickupDate: item.pickup ? iso(item.pickup.pickupDate) : null,
     })),
+    releases: await Promise.all(
+      loan.releases.map(async (release) => ({
+        id: release.id,
+        status: release.status,
+        note: release.note,
+        requesterName: personName(release.requester),
+        createdAt: release.createdAt.toISOString(),
+        decidedAt: release.decidedAt?.toISOString() ?? null,
+        units: release.items.map(({ item }) => unitText(item)),
+        approval: await approvalOf(db, release.id, "DEMO_LOAN_RELEASE"),
+      })),
+    ),
+    pickups: loan.pickups
+      .filter((pickup) => pickup.items.length > 0)
+      .map((pickup) => ({
+        id: pickup.id,
+        pickupDate: iso(pickup.pickupDate),
+        courierName: pickup.courier.fullName,
+        preparedByName: personName(pickup.preparedBy),
+        units: pickup.items.map(unitText),
+      })),
     extensions: await Promise.all(
       loan.extensions.map(async (extension) => ({
         id: extension.id,
@@ -413,10 +494,10 @@ export type AssetLoanHistoryRow = {
   durationLabel: string;
 };
 
-/** Peminjaman yang memuat unit ini (halaman detail unit), terbaru dulu. */
+/** Peminjaman yang memuat unit ini (halaman detail unit; tanpa yang dihapus Admin), terbaru dulu. */
 export async function assetLoanHistory(db: PrismaClient, assetId: string): Promise<AssetLoanHistoryRow[]> {
   const items = await db.demoLoanItem.findMany({
-    where: { assetId },
+    where: { assetId, loan: { deletedAt: null } },
     orderBy: { loan: { submittedAt: "desc" } },
     select: {
       loan: { select: { id: true, number: true, status: true, purpose: true, purposeDetail: true, borrowerName: true, startDate: true, dueDate: true } },
@@ -443,7 +524,8 @@ export type LastReturn = { condition: ReturnCondition; note: string | null; retu
  */
 export async function lastReturnConditions(db: PrismaClient, assetIds?: string[]): Promise<Map<string, LastReturn>> {
   const items = await db.demoLoanItem.findMany({
-    where: { returnCondition: { not: null }, ...(assetIds ? { assetId: { in: assetIds } } : {}) },
+    // Peminjaman yang dihapus Admin (2026-12-08, mis. uji coba) tidak ikut menandai kondisi unit.
+    where: { returnCondition: { not: null }, loan: { deletedAt: null }, ...(assetIds ? { assetId: { in: assetIds } } : {}) },
     orderBy: [{ loan: { returnedAt: "desc" } }, { loan: { updatedAt: "desc" } }],
     select: { assetId: true, returnCondition: true, resolvedCondition: true, returnNote: true, loan: { select: { returnedAt: true } } },
   });

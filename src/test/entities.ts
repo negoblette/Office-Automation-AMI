@@ -167,5 +167,30 @@ export async function createApprovalEntity(module: ApprovalModule, requesterUser
       });
       return loan.id;
     }
+    case "DEMO_LOAN_RELEASE": {
+      // Verifikasi pengembalian sebagian (2026-12-08): peminjaman Perlu Tindak Lanjut + verifikasi berisi satu unit Baik.
+      const loan = await testDb.demoLoan.create({
+        data: {
+          number: `UJI-${randomUUID()}`,
+          status: "FOLLOW_UP",
+          purpose: "POC",
+          requesterId: requesterUserId,
+          picId: user.employeeId!,
+          unitOwner: "AMI",
+          borrowerName: "PT Uji",
+          contactName: "Kontak Uji",
+          contactEmail: "kontak@uji.test",
+          startDate: new Date(),
+          dueDate: new Date(Date.now() + 30 * 86_400_000),
+          submittedAt: new Date(),
+          deliveredAt: new Date(),
+          returnedAt: new Date(),
+        },
+      });
+      const asset = await testDb.asset.create({ data: { deviceName: `Unit Uji ${randomUUID()}`, category: "DEMO_UNIT" } });
+      const item = await testDb.demoLoanItem.create({ data: { loanId: loan.id, assetId: asset.id, deviceName: asset.deviceName, returnCondition: "GOOD" } });
+      const release = await testDb.demoLoanRelease.create({ data: { loanId: loan.id, requesterId: requesterUserId, items: { create: [{ itemId: item.id }] } } });
+      return release.id;
+    }
   }
 }

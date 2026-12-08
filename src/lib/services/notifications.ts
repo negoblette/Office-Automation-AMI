@@ -19,7 +19,7 @@
 // (`sales-notifications.ts`).
 import { Prisma, type PrismaClient, type Role } from "@/generated/prisma/client";
 import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
-import { addDaysIso, daysUntilDue, DUE_SOON_DAYS, dueLabel, dueNotificationStage, followUpWeek, isProblemCondition } from "@/lib/demo-loan";
+import { addDaysIso, daysUntilDue, DUE_SOON_DAYS, dueLabel, dueNotificationStage, followUpWeek, needsFollowUp } from "@/lib/demo-loan";
 import { inventoryEnabled } from "@/lib/features";
 import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import { canApprove } from "@/lib/roles";
@@ -118,16 +118,37 @@ async function loanFollowUpItems(db: PrismaClient, user: NotificationUser, today
     where: { status: "FOLLOW_UP", ...(seesAll ? {} : { picId: user.employeeId! }) },
     orderBy: [{ returnedAt: "asc" }, { id: "asc" }],
     take: 20,
-    select: { id: true, number: true, borrowerName: true, returnedAt: true, items: { select: { returnCondition: true, resolvedCondition: true } } },
+    select: {
+      id: true,
+      number: true,
+      borrowerName: true,
+      returnedAt: true,
+      items: {
+        select: {
+          returnCondition: true,
+          resolvedCondition: true,
+          releasedAt: true,
+          releaseItems: { where: { release: { status: "PENDING" } }, select: { id: true } },
+        },
+      },
+    },
   });
   return loans.map((loan) => {
-    const problems = loan.items.filter((item) => isProblemCondition(item.returnCondition) && !item.resolvedCondition).length;
+    // Penyelesaian sebagian (2026-12-08): hanya unit yang masih perlu ditindaklanjuti; sisanya "belum diselesaikan".
+    const progress = loan.items.map((item) => ({
+      returnCondition: item.returnCondition,
+      resolvedCondition: item.resolvedCondition,
+      released: Boolean(item.releasedAt),
+      releasePending: item.releaseItems.length > 0,
+    }));
+    const problems = progress.filter(needsFollowUp).length;
+    const waiting = progress.filter((item) => !item.released && !needsFollowUp(item)).length;
     const week = loan.returnedAt ? followUpWeek(toJakartaIsoDate(loan.returnedAt), todayIso) : 0;
     return {
       key: `loanfollowup:${loan.id}:${week}`,
       kind: "loan" as const,
       title: `Peminjaman ${loan.number} perlu tindak lanjut`,
-      detail: `${loan.borrowerName} · ${problems} unit rusak / tidak lengkap${week ? ` · ${week * 7}+ hari` : ""}`,
+      detail: `${loan.borrowerName} · ${problems ? `${problems} unit rusak / tidak lengkap` : `${waiting} unit belum diselesaikan`}${week ? ` · ${week * 7}+ hari` : ""}`,
       href: `/inventory/peminjaman/${loan.id}`,
       tone: "danger" as const,
     };
@@ -220,7 +241,7 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
     isAdmin ? expiryAlerts(db, todayIso) : user.employeeId ? expiryAlerts(db, todayIso, user.employeeId) : [],
     canApprove(user.role) ? pendingApprovalIds(db, user.id) : [],
     db.approvalRequest.findMany({
-      where: { requesterId: user.id, status: "REJECTED", completedAt: { gte: since } },
+      where: { requesterId: user.id, status: "REJECTED", completedAt: { gte: since }, entityDeletedAt: null },
       orderBy: { completedAt: "desc" },
       take: 10,
       select: { id: true, module: true, entityId: true, entityNumber: true, completedAt: true },
@@ -272,7 +293,9 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
           ? "Jatuh tempo tidak berubah"
           : r.module === "DEMO_LOAN_RETURN"
             ? "Cek ulang unit lalu simpan Pengecekan Unit lagi"
-            : "Revisi lalu ajukan ulang",
+            : r.module === "DEMO_LOAN_RELEASE"
+              ? "Unit tetap tertahan — perbaiki lalu ajukan lagi"
+              : "Revisi lalu ajukan ulang",
       href: meta.path(r.entityId),
       tone: "danger",
     });

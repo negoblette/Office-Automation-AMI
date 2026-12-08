@@ -3,7 +3,7 @@
 // tercatat permanen di sana beserta pelakunya, jadi tidak ada tabel riwayat terpisah yang bisa tidak sinkron.
 import type { AuditLog, Prisma, PrismaClient } from "@/generated/prisma/client";
 import type { AssetCategory, AssetOwnership, DemoLoanStatus, LoanPurpose, ReturnCondition } from "@/generated/prisma/enums";
-import { loanPurposeText, RETURN_CONDITION_LABEL } from "@/lib/demo-loan";
+import { goodsReturnFormKind, loanPurposeText, RETURN_CONDITION_LABEL } from "@/lib/demo-loan";
 import { formatDate } from "@/lib/format";
 import { ASSET_OWNERSHIP_LABEL, rackLocationLabel } from "@/lib/inventory";
 import { ASSET_CATEGORY_LABEL } from "@/lib/labels";
@@ -52,17 +52,27 @@ type LogWithUser = AuditLog & { user: { email: string; employee: { fullName: str
 export async function assetHistory(db: PrismaClient, assetId: string): Promise<AssetHistoryEvent[]> {
   const userInclude = { user: { select: { email: true, employee: { select: { fullName: true } } } } } as const;
   const containsAsset = [{ assetId }];
-  const [assetLogs, loanLogs] = await Promise.all([
+  const [assetLogs, allLoanLogs] = await Promise.all([
     db.auditLog.findMany({ where: { entity: "Asset", entityId: assetId }, include: userInclude }),
     // Pengajuan / revisi / pembatalan peminjaman yang memuat unit ini (sebelum atau sesudah perubahan).
     db.auditLog.findMany({
       where: {
         entity: "DemoLoan",
+        action: { not: "DELETE" },
         OR: [{ after: { path: ["items"], array_contains: containsAsset } }, { before: { path: ["items"], array_contains: containsAsset } }],
       },
       include: userInclude,
     }),
   ]);
+  // Peminjaman yang dihapus Admin (2026-12-08, mis. data uji coba) tidak tampil lagi di riwayat unit — audit log-nya tetap
+  // ada (permanen), hanya disaring di sini.
+  const loggedLoanIds = [...new Set(allLoanLogs.map((log) => log.entityId))];
+  const deletedLoanIds = new Set(
+    loggedLoanIds.length
+      ? (await db.demoLoan.findMany({ where: { id: { in: loggedLoanIds }, deletedAt: { not: null } }, select: { id: true } })).map((loan) => loan.id)
+      : [],
+  );
+  const loanLogs = allLoanLogs.filter((log) => !deletedLoanIds.has(log.entityId));
 
   // Keputusan approval peminjaman-peminjaman itu (dicocokkan lewat nomor form di audit approval).
   const loanNumbers = [...new Set(loanLogs.map((log) => str(obj(log.after).number) ?? str(obj(log.before).number)).filter((n): n is string => Boolean(n)))];
@@ -102,12 +112,14 @@ export async function assetHistory(db: PrismaClient, assetId: string): Promise<A
     const returnedToOwner = log.action === "UPDATE" && str(after.returnedToOwnerAt) && !str(before.returnedToOwnerAt);
     const receivedAgain = log.action === "UPDATE" && str(before.returnedToOwnerAt) && !str(after.returnedToOwnerAt);
     if (returnedToOwner) {
+      // Nomor form pengembalian: `returnNumber` (PTF sejak 2026-12-08), entri lama `returnHafNumber`.
+      const returnNumber = str(after.returnNumber) ?? str(after.returnHafNumber);
       events.push({
         ...base(log),
         kind: "deleted",
         title: `Dikembalikan ke ${ownerOf(before)}`,
         changes: [],
-        note: [str(after.returnHafNumber) && `HAF ${after.returnHafNumber}`, `Keluar dari Daftar Unit · lokasi terakhir: ${location(before)}`].filter(Boolean).join(" · "),
+        note: [returnNumber && `${goodsReturnFormKind(returnNumber)} ${returnNumber}`, `Keluar dari Daftar Unit · lokasi terakhir: ${location(before)}`].filter(Boolean).join(" · "),
         href: str(before.receiptId) ? `/inventory/penerimaan/${before.receiptId as string}` : null,
       });
     } else if (receivedAgain) {
@@ -157,6 +169,38 @@ export async function assetHistory(db: PrismaClient, assetId: string): Promise<A
     const status = str(after.status) as DemoLoanStatus | null;
     const unitOf = (snapshot: Json) =>
       Array.isArray(snapshot.items) ? snapshot.items.map((item) => obj(item as Prisma.JsonValue)).find((item) => item.assetId === assetId) : undefined;
+    // Penyelesaian sebagian (2026-12-08): audit berpenanda `event` hanya memuat unit yang terlibat — dibaca di sini dulu,
+    // bukan sebagai perubahan status / isi pengajuan.
+    const event = str(after.event);
+    if (event) {
+      const unit = unitOf(after);
+      if (!unit) continue;
+      const final = (str(unit.resolvedCondition) ?? str(unit.returnCondition)) as ReturnCondition | null;
+      const resolvedText = final ? `Kondisi akhir ${RETURN_CONDITION_LABEL[final]}` : null;
+      const where = `${borrower} · ${number}`;
+      const titles: Record<string, string> = {
+        UNIT_FOLLOW_UP: "Hasil tindak lanjut diisi",
+        REMAINING_PICKUP: "Dijadwalkan diambil susulan",
+        RELEASE_APPROVED: "Diselesaikan lebih dulu (pengembalian sebagian disetujui)",
+        RELEASE_REJECTED: "Verifikasi pengembalian sebagian ditolak",
+      };
+      const notes: Record<string, string> = {
+        UNIT_FOLLOW_UP: [resolvedText, str(unit.resolvedNote), where].filter(Boolean).join(" · "),
+        REMAINING_PICKUP: [`Diambil ${dateText(after.pickupDate)}`, str(after.hafNumber) && `HAF ${after.hafNumber}`, where].filter(Boolean).join(" · "),
+        RELEASE_APPROVED: [resolvedText, "unit bebas", after.completed === true && "peminjaman Selesai", where].filter(Boolean).join(" · "),
+        RELEASE_REJECTED: `Unit tetap tertahan · ${where}`,
+      };
+      if (!titles[event]) continue;
+      events.push({
+        ...base(log),
+        kind: event === "RELEASE_APPROVED" ? "approved" : event === "RELEASE_REJECTED" ? "rejected" : "loan",
+        title: titles[event],
+        changes: [],
+        note: notes[event],
+        href: `/inventory/peminjaman/${log.entityId}`,
+      });
+      continue;
+    }
     // Tindak lanjut selesai (2026-11-20): hanya untuk unit yang memang bermasalah; unit Baik di peminjaman itu dilewati.
     // Sejak revisi 2026-11-20 lanjut ke Menunggu verifikasi; data lama langsung Selesai.
     const followUpDone = (status === "RETURN_REVIEW" || status === "RETURNED") && before.status === "FOLLOW_UP";

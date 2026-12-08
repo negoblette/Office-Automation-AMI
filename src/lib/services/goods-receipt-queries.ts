@@ -1,12 +1,30 @@
 // Query halaman Penerimaan Barang (2026-11-20). Tanggal sebagai ISO string (aman ke client).
-import type { AssetCategory, AssetOwnership, Prisma, PrismaClient } from "@/generated/prisma/client";
+import type { AssetCategory, AssetOwnership, DemoLoanStatus, Prisma, PrismaClient, ReturnCondition } from "@/generated/prisma/client";
 import type { SelectOption } from "@/components/form/select-field";
-import { DEMO_LOAN_STATUS_LABEL } from "@/lib/demo-loan";
+import { DEMO_LOAN_STATUS_LABEL, isProblemCondition } from "@/lib/demo-loan";
 import { toJakartaIsoDate } from "@/lib/format";
 import { INVENTORY_DIVISIONS, rackLocationLabel } from "@/lib/inventory";
 import { heldLoanItemWhere } from "./demo-loan-hold";
 
 const personName = (user: { email: string; employee: { fullName: string } | null }) => user.employee?.fullName ?? user.email;
+
+/**
+ * Alasan unit belum bisa dikembalikan karena masih tertahan peminjaman. Peminjaman Perlu Tindak Lanjut dibedakan
+ * (2026-12-08): unit yang sudah kembali tinggal diselesaikan di halaman peminjamannya (Selesaikan Unit yang Sudah
+ * Kembali), yang sedang diverifikasi menunggu approval, sisanya masih ditindaklanjuti.
+ */
+function busyLoanLabel(item: {
+  returnCondition: ReturnCondition | null;
+  resolvedCondition: ReturnCondition | null;
+  releaseItems: unknown[];
+  loan: { status: DemoLoanStatus; borrowerName: string; number: string };
+}): string {
+  const where = `${item.loan.borrowerName} · ${item.loan.number}`;
+  if (item.loan.status !== "FOLLOW_UP") return `${DEMO_LOAN_STATUS_LABEL[item.loan.status]} · ${item.loan.borrowerName}`;
+  if (item.releaseItems.length) return `Menunggu verifikasi pengembalian sebagian · ${where}`;
+  if (isProblemCondition(item.returnCondition) && !item.resolvedCondition) return `Masih ditindaklanjuti · ${where}`;
+  return `Sudah kembali, belum diselesaikan di peminjaman · ${where}`;
+}
 
 export type GoodsReceiptRow = {
   id: string;
@@ -46,10 +64,12 @@ const countedAsset = { OR: [{ deletedAt: null }, { returnedToOwnerAt: { not: nul
 
 /**
  * Semua penerimaan, terbaru dulu. Semua user Inventaris boleh melihat. Penerimaan yang semua unitnya sudah dihapus tidak
- * ditampilkan (detailnya masih bisa dibuka lewat tautan langsung; nomor HAF-nya tetap terpakai).
+ * ditampilkan (detailnya masih bisa dibuka lewat tautan langsung; nomor HAF-nya tetap terpakai). Penerimaan yang dihapus
+ * Admin (2026-12-08) tidak ada sama sekali.
  */
 export async function listGoodsReceipts(db: PrismaClient): Promise<GoodsReceiptRow[]> {
   const receipts = await db.goodsReceipt.findMany({
+    where: { deletedAt: null },
     orderBy: [{ receivedDate: "desc" }, { createdAt: "desc" }],
     include: {
       pic: { select: { fullName: true } },
@@ -87,7 +107,7 @@ export async function listGoodsReceipts(db: PrismaClient): Promise<GoodsReceiptR
 export type GoodsReceiptUnitStatus =
   | { kind: "AVAILABLE" }
   | { kind: "BUSY"; label: string }
-  | { kind: "RETURNED"; date: string; hafNumber: string; returnId: string };
+  | { kind: "RETURNED"; date: string; returnNumber: string; returnId: string };
 
 export type GoodsReceiptUnit = {
   id: string;
@@ -101,7 +121,8 @@ export type GoodsReceiptUnit = {
 
 export type GoodsReturnView = {
   id: string;
-  hafNumber: string;
+  /** Nomor form pengembalian: PTF (sejak 2026-12-08) atau HAF (pengembalian lama). */
+  number: string;
   returnedDate: string;
   contactName: string;
   returnedByName: string;
@@ -131,8 +152,9 @@ const returnInclude = {
 } as const;
 
 export async function getGoodsReceipt(db: PrismaClient, id: string): Promise<GoodsReceiptDetail | null> {
+  // Yang dihapus Admin (2026-12-08) = tidak ada: detail, Kembalikan, cetak HAF ikut 404.
   const receipt = await db.goodsReceipt.findUnique({
-    where: { id },
+    where: { id, deletedAt: null },
     include: {
       pic: { select: { fullName: true } },
       receiver: { select: { fullName: true } },
@@ -142,7 +164,16 @@ export async function getGoodsReceipt(db: PrismaClient, id: string): Promise<Goo
         orderBy: { id: "asc" },
         include: {
           rack: { select: { name: true } },
-          loanItems: { where: heldLoanItemWhere(), select: { loan: { select: { status: true, borrowerName: true } } }, take: 1 },
+          loanItems: {
+            where: heldLoanItemWhere(),
+            select: {
+              returnCondition: true,
+              resolvedCondition: true,
+              releaseItems: { where: { release: { status: "PENDING" } }, select: { id: true } },
+              loan: { select: { status: true, borrowerName: true, number: true } },
+            },
+            take: 1,
+          },
           assignments: { where: { returnedAt: null }, select: { employee: { select: { fullName: true } } }, take: 1 },
         },
       },
@@ -157,14 +188,14 @@ export async function getGoodsReceipt(db: PrismaClient, id: string): Promise<Goo
   const isDeleted = (asset: { deletedAt: Date | null; returnedToOwnerAt: Date | null }) => Boolean(asset.deletedAt && !asset.returnedToOwnerAt);
   const deletedCount = receipt.assets.filter(isDeleted).length;
   const units: GoodsReceiptUnit[] = receipt.assets.filter((asset) => !isDeleted(asset)).map((asset) => {
-    const busyLoan = asset.loanItems[0]?.loan;
+    const busyItem = asset.loanItems[0];
     const assignee = asset.assignments[0]?.employee.fullName;
     const goodsReturn = returnOf.get(asset.id);
     const status: GoodsReceiptUnitStatus =
       asset.returnedToOwnerAt && goodsReturn
-        ? { kind: "RETURNED", date: goodsReturn.returnedDate, hafNumber: goodsReturn.hafNumber, returnId: goodsReturn.id }
-        : busyLoan
-          ? { kind: "BUSY", label: `${DEMO_LOAN_STATUS_LABEL[busyLoan.status]} · ${busyLoan.borrowerName}` }
+        ? { kind: "RETURNED", date: goodsReturn.returnedDate, returnNumber: goodsReturn.number, returnId: goodsReturn.id }
+        : busyItem
+          ? { kind: "BUSY", label: busyLoanLabel(busyItem) }
           : assignee
             ? { kind: "BUSY", label: `Diserahkan ke ${assignee}` }
             : { kind: "AVAILABLE" };
@@ -188,7 +219,7 @@ export async function getGoodsReceipt(db: PrismaClient, id: string): Promise<Goo
         category: null,
         location: null,
         notes: null,
-        status: { kind: "RETURNED", date: goodsReturn.returnedDate, hafNumber: goodsReturn.hafNumber, returnId: goodsReturn.id },
+        status: { kind: "RETURNED", date: goodsReturn.returnedDate, returnNumber: goodsReturn.number, returnId: goodsReturn.id },
       });
     }
   }
@@ -216,7 +247,7 @@ export async function getGoodsReceipt(db: PrismaClient, id: string): Promise<Goo
 function toReturnView(goodsReturn: Prisma.GoodsReturnGetPayload<{ include: typeof returnInclude }>): GoodsReturnView {
   return {
     id: goodsReturn.id,
-    hafNumber: goodsReturn.hafNumber,
+    number: goodsReturn.number,
     returnedDate: toJakartaIsoDate(goodsReturn.returnedDate),
     contactName: goodsReturn.contactName,
     returnedByName: goodsReturn.returnedBy.fullName,
@@ -228,13 +259,14 @@ function toReturnView(goodsReturn: Prisma.GoodsReturnGetPayload<{ include: typeo
   };
 }
 
-/** Satu pengembalian + penerimaannya (halaman cetak HAF pengembalian). */
+/** Satu pengembalian + penerimaannya (halaman cetak form pengembalian: PTF, atau HAF untuk pengembalian lama). */
 export async function getGoodsReturn(db: PrismaClient, id: string) {
   const goodsReturn = await db.goodsReturn.findUnique({
     where: { id },
     include: { ...returnInclude, receipt: { include: { pic: { select: { fullName: true } } } } },
   });
-  if (!goodsReturn) return null;
+  // Penerimaannya dihapus Admin (2026-12-08) → pengembaliannya ikut tidak ada.
+  if (!goodsReturn || goodsReturn.receipt.deletedAt) return null;
   return {
     ...toReturnView(goodsReturn),
     receipt: {
@@ -259,7 +291,13 @@ export type GoodsReceiptFormOptions = {
 export async function getGoodsReceiptFormOptions(db: PrismaClient): Promise<GoodsReceiptFormOptions> {
   const [employees, owners] = await Promise.all([
     db.employee.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true, position: true, division: true } }),
-    db.asset.findMany({ where: { ownerName: { not: null } }, distinct: ["ownerName"], select: { ownerName: true }, orderBy: { ownerName: "asc" } }),
+    // Tanpa unit dari penerimaan yang dihapus Admin (2026-12-08, mis. uji coba) supaya ejaan uji coba tidak jadi saran.
+    db.asset.findMany({
+      where: { ownerName: { not: null }, OR: [{ receiptId: null }, { receipt: { deletedAt: null } }] },
+      distinct: ["ownerName"],
+      select: { ownerName: true },
+      orderBy: { ownerName: "asc" },
+    }),
   ]);
   const option = (employee: { id: string; fullName: string; position: string }) => ({ value: employee.id, label: `${employee.fullName} — ${employee.position}` });
   return {

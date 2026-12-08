@@ -5,7 +5,8 @@
 //   AMI tetap lewat Tambah Unit biasa (tanpa HAF), dan kepemilikan tidak bisa diubah lewat Ubah Unit.
 // - Nomor `NNN/AMI-HAF/<nama pemilik>/<tahun>` dari counter HAF yang sama dengan pengambilan peminjaman.
 // - Selama di AMI, unit titipan dipinjamkan ke customer atas nama AMI (milik AMI untuk sementara, 2026-11-20); keluar
-//   lagi lewat Pengembalian (`returnGoods`, HAF baru). Serial yang sama diterima lagi → baris Asset lama dipakai lagi.
+//   lagi lewat Pengembalian (`returnGoods`, Product Trial Form sejak 2026-12-08 — barang keluar = PTF, barang masuk =
+//   HAF). Serial yang sama diterima lagi → baris Asset lama dipakai lagi.
 // - Serial number boleh kosong (2026-11-25); yang diisi tetap unik.
 import { type Asset, Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
@@ -17,7 +18,7 @@ import type { LoanActor } from "./demo-loan";
 import { heldLoanItemWhere } from "./demo-loan-hold";
 import { onRow, ServiceError } from "./errors";
 import { assertInventoryPic, assertOperational } from "./inventory-access";
-import { nextHafNumber } from "./numbering";
+import { nextHafNumber, nextTrialFormNumber } from "./numbering";
 import { assertRackPosition } from "./storage-rack";
 
 type Tx = Prisma.TransactionClient;
@@ -93,16 +94,17 @@ export async function receiveGoods(db: PrismaClient, actor: LoanActor, input: Go
 }
 
 /**
- * Kembalikan barang pinjaman ke principal / distributor (2026-11-20, keputusan user: per unit, boleh sebagian; pakai
- * Hardware Admission Form). Hanya Operational. Unit harus milik penerimaan ini, masih di AMI, tidak sedang ada di
- * peminjaman aktif / tindak lanjut, dan tidak sedang diserahkan ke karyawan. Nomor HAF terbit dari counter HAF yang sama;
- * unit keluar dari inventaris (`returnedToOwnerAt` + `deletedAt`, rak dikosongkan). Audit memuat nomor HAF (Riwayat Unit).
+ * Kembalikan barang pinjaman ke principal / distributor (2026-11-20, keputusan user: per unit, boleh sebagian). Hanya
+ * Operational. Unit harus milik penerimaan ini, masih di AMI, tidak sedang ada di peminjaman aktif / tindak lanjut, dan
+ * tidak sedang diserahkan ke karyawan. Sejak 2026-12-08 menerbitkan Product Trial Form (barang keluar dari AMI) dari
+ * counter PTF yang sama dengan peminjaman; unit keluar dari inventaris (`returnedToOwnerAt` + `deletedAt`, rak
+ * dikosongkan). Audit unit memuat nomor form (`returnNumber`, Riwayat Unit; entri lama `returnHafNumber`).
  */
 export async function returnGoods(db: PrismaClient, actor: LoanActor, receiptId: string, input: GoodsReturnInput, today = toJakartaIsoDate()) {
   return db.$transaction(async (tx: Tx) => {
     await assertOperational(tx, actor, "Hanya Operational yang bisa mencatat pengembalian barang. Operational ditunjuk Admin di Setting → Inventaris & Rak.");
     const receipt = await tx.goodsReceipt.findUnique({ where: { id: receiptId } });
-    if (!receipt) throw new ServiceError("Penerimaan barang tidak ditemukan");
+    if (!receipt || receipt.deletedAt) throw new ServiceError("Penerimaan barang tidak ditemukan");
     if (input.returnedDate > today) throw new ServiceError("Tanggal pengembalian tidak boleh di masa depan", "returnedDate");
     if (input.returnedDate < toJakartaIsoDate(receipt.receivedDate)) {
       throw new ServiceError(`Tanggal pengembalian tidak boleh sebelum tanggal terima (${toJakartaIsoDate(receipt.receivedDate)})`, "returnedDate");
@@ -129,7 +131,7 @@ export async function returnGoods(db: PrismaClient, actor: LoanActor, receiptId:
     const ordered = input.assetIds.map((id) => byId.get(id)!);
     const goodsReturn = await tx.goodsReturn.create({
       data: {
-        hafNumber: await nextHafNumber(tx, receipt.ownerName, fromIsoDate(today)),
+        number: await nextTrialFormNumber(tx, receipt.ownerName, fromIsoDate(today)),
         receiptId: receipt.id,
         returnedDate: fromIsoDate(input.returnedDate),
         contactName: input.contactName,
@@ -143,7 +145,7 @@ export async function returnGoods(db: PrismaClient, actor: LoanActor, receiptId:
     const now = new Date();
     for (const unit of ordered) {
       const after = await tx.asset.update({ where: { id: unit.id }, data: { returnedToOwnerAt: now, deletedAt: now, rackId: null, rackPosition: null } });
-      await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "Asset", entityId: unit.id, before: unit, after: { ...after, returnHafNumber: goodsReturn.hafNumber } });
+      await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "Asset", entityId: unit.id, before: unit, after: { ...after, returnNumber: goodsReturn.number } });
     }
     await logAudit(tx, {
       actorId: actor.id,

@@ -12,8 +12,8 @@ import {
   formatLoanDuration,
   groupLoanItems,
   loanItemGroupText,
-  isProblemCondition,
   loanPurposeText,
+  needsFollowUp,
   RETURN_CONDITION_LABEL,
   snSuffix,
 } from "@/lib/demo-loan";
@@ -196,11 +196,24 @@ export async function buildLoanFollowUpEmails(db: PrismaClient, loanId: string, 
       requester: { select: { email: true, employee: { select: { fullName: true } } } },
       pic: { select: { fullName: true } },
       receivedBy: { select: { email: true, employee: { select: { fullName: true } } } },
-      items: { orderBy: { id: "asc" } },
+      items: {
+        orderBy: { id: "asc" },
+        include: { releaseItems: { where: { release: { status: "PENDING" } }, select: { id: true } }, pickup: { select: { pickupDate: true } } },
+      },
     },
   });
   if (loan?.status !== "FOLLOW_UP") return [];
-  const problems = loan.items.filter((item) => isProblemCondition(item.returnCondition) && !item.resolvedCondition);
+  // Penyelesaian sebagian (2026-12-08): hanya unit yang masih perlu ditindaklanjuti yang dirinci; unit yang sudah bebas /
+  // tinggal diselesaikan cukup dihitung.
+  const progress = (item: (typeof loan.items)[number]) => ({
+    returnCondition: item.returnCondition,
+    resolvedCondition: item.resolvedCondition,
+    released: Boolean(item.releasedAt),
+    releasePending: item.releaseItems.length > 0,
+  });
+  const problems = loan.items.filter((item) => needsFollowUp(progress(item)));
+  const released = loan.items.filter((item) => item.releasedAt).length;
+  const waiting = loan.items.filter((item) => !item.releasedAt && !needsFollowUp(progress(item))).length;
   const returnedIso = loan.returnedAt ? toJakartaIsoDate(loan.returnedAt) : todayIso;
   const days = daysBetween(returnedIso, todayIso);
   const reminder = days >= FOLLOW_UP_REPEAT_DAYS;
@@ -208,13 +221,22 @@ export async function buildLoanFollowUpEmails(db: PrismaClient, loanId: string, 
     `Peminjam: ${loan.borrowerName} (up: ${loan.contactName}, ${loan.contactEmail})`,
     ...(loan.hafNumber ? [`Hardware Admission Form: ${loan.hafNumber}`] : []),
     `Tiba & dicek: ${formatDate(`${returnedIso}T00:00:00Z`)}${loan.receivedBy ? ` oleh ${personName(loan.receivedBy)}` : ""}`,
-    ...problems.map((item) => `${item.deviceName}${snSuffix(item.serialNo)} — ${RETURN_CONDITION_LABEL[item.returnCondition!]}: ${item.returnNote ?? "-"}`),
+    ...problems.map(
+      (item) =>
+        `${item.deviceName}${snSuffix(item.serialNo)} — ${RETURN_CONDITION_LABEL[item.returnCondition!]}: ${item.returnNote ?? "-"}${
+          item.pickup ? ` (dijadwalkan diambil ${formatDate(item.pickup.pickupDate)})` : ""
+        }`,
+    ),
+    ...(released ? [`Sudah diselesaikan lebih dulu: ${released} dari ${loan.items.length} unit`] : []),
+    ...(waiting && (released || !problems.length) ? [`Sudah kembali, tinggal diselesaikan / diverifikasi: ${waiting} unit`] : []),
     ...(loan.returnNote ? [`Catatan pengembalian: ${loan.returnNote}`] : []),
     `PIC: ${loan.pic.fullName}`,
   ];
   const subject = reminder
     ? `[Pengingat Tindak Lanjut] Peminjaman ${loan.number} (${loan.borrowerName}) belum selesai — ${days} hari`
-    : `[Tindak Lanjut] Peminjaman ${loan.number} (${loan.borrowerName}) — ${problems.length} unit rusak / tidak lengkap`;
+    : `[Tindak Lanjut] Peminjaman ${loan.number} (${loan.borrowerName}) — ${
+        problems.length ? `${problems.length} unit rusak / tidak lengkap` : `${waiting} unit belum diselesaikan`
+      }`;
   const heading = reminder ? `Tindak lanjut belum selesai (${days} hari)` : undefined;
 
   const [pics, operational] = await Promise.all([

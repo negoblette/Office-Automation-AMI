@@ -302,13 +302,39 @@ bertahap (docs/05-TAHAPAN.md Fase 16); Tahap 1 = data, akses, rak; Tahap 2 = pen
   `services/goods-receipt.ts#returnGoods`, halaman `/inventory/penerimaan/[id]/kembali`): **hanya Operational**, **per
   unit, boleh sebagian**. Isian: unit (milik penerimaan itu, masih di AMI — bukan di peminjaman aktif / tindak lanjut
   `heldLoanItemWhere`, bukan sedang diserahkan ke karyawan), tanggal (≥ tanggal terima, ≤ hari ini), kontak (up:,
-  bawaan kontak penerimaan), karyawan AMI yang menyerahkan (Returned By), penerima di principal (opsional), catatan.
-  Simpan → **Hardware Admission Form** baru `NNN/AMI-HAF/<pemilik>/<tahun>` (counter HAF yang sama); `GoodsReturnItem`
-  menyalin nama & S/N; unit keluar dari inventaris (`Asset.returnedToOwnerAt` + `deletedAt`, rak dikosongkan) sehingga
-  **hilang dari Daftar Unit** & pilihan pinjam; audit `Asset` UPDATE (+ `returnHafNumber`, Riwayat Unit "Dikembalikan ke
-  …") & `GoodsReturn` CREATE. Detail penerimaan: status per unit (Di AMI / dipakai / Dikembalikan + HAF), daftar
-  pengembalian; daftar penerimaan: "x/y dikembalikan". Cetak `/cetak/pengembalian/[id]` (HAF, label **To :**, Remarks
-  merujuk HAF penerimaan).
+  bawaan kontak penerimaan), karyawan AMI yang menyerahkan (Item Sender), penerima di principal (opsional), catatan.
+  Simpan → **Product Trial Form** baru `NNN/AMI-PTF/<pemilik>/<tahun>` (2026-12-08, keputusan user: barang **keluar**
+  dari AMI = PTF, HAF hanya barang **masuk**; counter PTF yang sama dengan peminjaman, `GoodsReturn.number`);
+  `GoodsReturnItem` menyalin nama & S/N; unit keluar dari inventaris (`Asset.returnedToOwnerAt` + `deletedAt`, rak
+  dikosongkan) sehingga **hilang dari Daftar Unit** & pilihan pinjam; audit `Asset` UPDATE (+ `returnNumber`; entri lama
+  `returnHafNumber`, Riwayat Unit "Dikembalikan ke … · PTF/HAF …") & `GoodsReturn` CREATE. Detail penerimaan: status per
+  unit (Di AMI / dipakai / Dikembalikan + nomor form), daftar pengembalian + "Cetak PTF"; daftar penerimaan: "x/y
+  dikembalikan". Cetak `/cetak/pengembalian/[id]`: lembar PTF bersama peminjaman (`components/print/trial-form-sheet.tsx`):
+  **Return To :** + up:, Date / PIC / Prepared By (tanpa Trial Periode), Remarks merujuk HAF penerimaan + catatan, tanda
+  tangan Operational (yang mencatat) / PIC / Item Sender, Received By = penerima di principal. **Pengembalian lama**
+  (2026-11-20 s.d. 2026-12-07) tetap bernomor HAF (tidak dinomori ulang — kertas & audit sudah menyebutnya) dan dicetak
+  dengan lembar HAF lama ("To :"); jenis form dibaca dari nomornya (`goodsReturnFormKind`). `highestUsedSequence`
+  memeriksa nomor pengembalian untuk PTF maupun HAF lama.
+- **Hapus peminjaman & penerimaan barang** (2026-12-08, keputusan user — membersihkan data uji coba di produksi;
+  `services/inventory-delete.ts`, migrasi `20261208110000_inventory_soft_delete`): **hanya Admin** (dicek di server),
+  tombol **Hapus** di halaman detail, **alasan wajib** (5–300 karakter), **soft delete** (`deletedAt`), audit `DELETE`
+  berisi isi lengkap + alasan + IP. Setelah terhapus kembali ke daftar.
+  - **Peminjaman** (`deleteDemoLoan`): hanya status **Selesai / Dibatalkan / Ditolak** (`isDeletableLoanStatus`) — tidak
+    menahan unit & tidak ada approval berjalan; yang masih berjalan diselesaikan dulu lewat alurnya. Kunci approval
+    `DEMO_LOAN` → baris peminjaman. Semua approval-nya (DEMO_LOAN, DEMO_LOAN_RETURN, perpanjangan, pengembalian sebagian)
+    diberi `ApprovalRequest.entityDeletedAt` → hilang dari antrian / monitor / "pengajuan saya" / lonceng ditolak, detail
+    `/approval/[id]` 404, `revokeApproval` menolak. Daftar, detail (termasuk ubah, Pengecekan, cetak PTF/HAF), riwayat
+    peminjaman unit, kondisi terakhir unit (`lastReturnConditions`), Riwayat Unit (audit peminjaman itu disaring, audit
+    DELETE dilewati), dan hitungan "pernah dipinjam" (`deleteAsset`, `loanCount`) mengabaikannya; revisi pengajuan
+    Ditolak yang sudah dihapus ditolak (`lockLoan`).
+  - **Penerimaan barang** (`deleteGoodsReceipt`): kunci unit → penerimaan (urutan sama dengan `returnGoods`). Ditolak bila
+    ada unit penerimaan itu yang punya riwayat peminjaman yang **belum dihapus** atau pernah diserahkan ke karyawan. Unit yang
+    masih di AMI ikut dihapus (rak dikosongkan); **serial number semua unitnya dikosongkan** supaya unit aslinya kelak bisa
+    dicatat lagi (nilai asli di audit). Pengembalian ke principal / distributor-nya ikut tersembunyi (detail & cetak 404).
+    Daftar, detail, Kembalikan, cetak HAF, dan saran nama principal / distributor mengabaikannya.
+  - **Nomor dibebaskan** (`freedFormNumber`): nomor PTF / HAF data yang dihapus diberi akhiran `#dihapus-<id>` (kolom unik,
+    tidak terbaca parser nomor) sehingga Admin bisa mengatur ulang counter di Setting → Inventaris. Memulihkan data (oleh IT)
+    = kosongkan `deletedAt` + kembalikan nomor & serial dari audit log (`entityDeletedAt` approval ikut dikosongkan).
 - **Lokasi unit:** `Asset.rackId` + `rackPosition` opsional tapi berpasangan, posisi harus di dalam rak (dicek service).
   Nama perangkat tampil sebagai "Part number / deskripsi" (sesuai kolom Product Trial Form). Posisi rak tetap melekat
   selama unit dipinjam = tempat kembalinya.
@@ -374,14 +400,44 @@ bertahap (docs/05-TAHAPAN.md Fase 16); Tahap 1 = data, akses, rak; Tahap 2 = pen
     commit), `followUpNote` / `followUpResolvedAt` / `followUpResolvedById`; audit `items` (Riwayat Unit
     "Tindak lanjut selesai", hanya untuk unit bermasalah). Migrasi `…_demo_loan_follow_up_data` memindahkan peminjaman
     `RETURNED` lama yang punya unit bermasalah ke `FOLLOW_UP` (email pertamanya dikirim job harian).
+  - **Penyelesaian sebagian** (2026-12-08, permintaan user: 26 dari 28 unit distributor sudah kembali & harus segera
+    dikembalikan ke distributor, 2 masih di customer; `services/demo-loan-release.ts`, migrasi
+    `20261208090000_demo_loan_partial_release`). Unit yang masih di peminjam **tidak punya kondisi sendiri** — dicatat
+    `INCOMPLETE` + keterangan (mis. "masih ada di customer") dan rak dikosongkan. Selama `FOLLOW_UP`, Operational bisa:
+    (1) **Isi Hasil Tindak Lanjut** per unit (`resolveLoanUnits`, `unitFollowUpSchema`: centang unit bermasalah → satu
+    hasil + catatan 5–300 → `resolvedCondition` + `resolvedNote` + `resolvedAt`; boleh diubah selama unit belum bebas /
+    tidak sedang diverifikasi); (2) **Selesaikan Unit yang Sudah Kembali** (`submitLoanRelease`, `loanReleaseSchema`:
+    centang + "Pilih semua yang sudah kembali", catatan opsional) → `DemoLoanRelease` (`PENDING/APPROVED/REJECTED`) +
+    `DemoLoanReleaseItem`, approval engine modul **`DEMO_LOAN_RELEASE`** ("Verifikasi Pengembalian Sebagian") dengan
+    `flowModule = DEMO_LOAN_RETURN` (FLOWLESS, tidak diatur di Setting). Syarat unit (`lib/demo-loan.ts#releaseBlockReason`,
+    dicek ulang di server dengan baris `DemoLoan` dikunci): `GOOD`, atau bermasalah yang hasil tindak lanjutnya sudah
+    diisi; belum bebas & tidak sedang di verifikasi lain. Efek (`demo-loan-release-effects.ts`): final →
+    `DemoLoanItem.releasedAt` (unit **bebas**: `heldLoanItemWhere` menyaring `releasedAt: null`, jadi otomatis bisa
+    dipinjam lagi / dikembalikan ke principal / distributor); semua unit bebas → `RETURNED` (+ `followUpResolvedAt/ById`);
+    ditolak → `REJECTED`, unit tetap tertahan & bisa diajukan lagi. Tanpa REVERT_EFFECTS. (3) **Jadwalkan Pengambilan
+    Sisa Unit** (`scheduleRemainingPickup`, `remainingPickupSchema`): unit yang masih perlu tindak lanjut (`needsFollowUp`)
+    + tanggal (≥ tanggal pengecekan, ≤ 90 hari) + kurir → `DemoLoanPickup`, `DemoLoanItem.pickupId`. HAF **nomor sama**:
+    `/cetak/peminjaman/[id]/haf?pengambilan=<id>` hanya memuat unit pengambilan itu (Remarks "Remaining units — n of N");
+    HAF tanpa parameter = pengambilan pertama tanpa unit susulan. Begitu ada verifikasi sebagian `PENDING`/`APPROVED`,
+    **Selesaikan Tindak Lanjut** sekaligus (`resolveLoanFollowUp` → `RETURN_REVIEW`) ditolak: unit yang sudah bebas tidak
+    boleh ikut dicek ulang bila verifikasi seluruh peminjaman ditolak; sisa unit diselesaikan lewat (2). Alur lama (semua
+    Baik, atau tindak lanjut sekaligus tanpa penyelesaian sebagian) tidak berubah. Pengingat tetap email tindak lanjut
+    mingguan ke PIC & Operational (merinci hanya unit yang masih perlu ditindaklanjuti, menghitung yang sudah bebas /
+    tinggal diselesaikan); lonceng sama. Riwayat Unit: audit `DemoLoan` berpenanda `event` (`UNIT_FOLLOW_UP`,
+    `REMAINING_PICKUP`, `RELEASE_APPROVED`, `RELEASE_REJECTED`) yang hanya memuat unit terlibat
+    (`asset-history.ts`). Halaman detail: bagian **Penyelesaian unit** (`#pengembalian-sebagian`; ringkasan jumlah,
+    tombol, pengambilan susulan + Cetak HAF, riwayat verifikasi + Setujui / Tolak). Penerimaan Barang → Kembalikan:
+    label unit yang masih tertahan membedakan "Sudah kembali, belum diselesaikan di peminjaman" / "Menunggu verifikasi
+    pengembalian sebagian" / "Masih ditindaklanjuti". Link `/inventory/peminjaman/pengembalian/[id]` → detail peminjaman.
   - **Hardware Admission Form** (HAF): nomor `NNN/AMI-HAF/<pemilik unit>/<tahun>` terbit saat **pengambilan
     dijadwalkan** (bukan lagi saat barang kembali), counter `NumberSequence` prefix `HAF`, `month = 0`, bisa diatur Admin
     seperti PTF (`getFormCounter` / `setFormCounter`, `FormKind`; pratinjau memakai segmen contoh `pemilik`). Cetak di
     `/cetak/peminjaman/[id]/haf` (`PICKUP` / `RETURNED`) — dibawa kurir AMI, jadi berisi data sebelum dicek: From / up,
     Date (tanggal pengambilan) / PIC / Prepared By (`hafPreparedBy`), unit per part number + S/N (tanpa kondisi), Remarks
     (rujukan nomor PTF, kegunaan), Returned By (peminjam, diisi tangan) / Received By (kurir).
-  - **Cetak** (Tahap 16.3; asli + copy 2026-11-19): `/cetak/peminjaman/[id]` (layout `(print)`), sejak `APPROVED`, semua
-    user Inventaris. Sekali cetak = **2 lembar A4**: asli, lalu copy bertanda **COPY** di atas judul
+  - **Cetak** (Tahap 16.3; asli + copy 2026-11-19): `/cetak/peminjaman/[id]` (layout `(print)`, lembar
+    `components/print/trial-form-sheet.tsx` — dipakai juga PTF pengembalian ke principal / distributor), sejak `APPROVED`,
+    semua user Inventaris. Sekali cetak = **2 lembar A4**: asli, lalu copy bertanda **COPY** di atas judul
     (`components/print/form-copy.tsx`); berlaku juga untuk HAF. Lembar pertama `print:break-after-page`, tinggi tetap
     268 mm. Ukuran A4 lewat `<style>@page</style>` di halaman itu saja (bukan `@page` bernama — elemen kosong sebelum form
     membuat Chrome menyisipkan lembar kosong). Identitas kantor di `lib/company.ts`, logo `src/assets/brand/`.
@@ -406,7 +462,8 @@ bertahap (docs/05-TAHAPAN.md Fase 16); Tahap 1 = data, akses, rak; Tahap 2 = pen
     diperpanjang"); revert → kembali bila belum berubah lagi; reject → `REJECTED`. Batal oleh pengaju / pengambilan
     dijadwalkan (`closePendingExtensions` di `scheduleLoanPickup`) → `CANCELLED`, approval ditutup seperti pembatalan peminjaman. Final →
     email `loan-extended` ke Operational. Link `/inventory/peminjaman/perpanjangan/[id]` → detail peminjaman.
-  - Unit di peminjaman `PENDING` / `APPROVED` / `ON_LOAN` / `PICKUP`, serta unit bermasalah di `FOLLOW_UP`, tidak bisa diajukan lagi; baris `Asset` dikunci `FOR UPDATE`
+  - Unit di peminjaman `PENDING` / `APPROVED` / `ON_LOAN` / `PICKUP` / `RETURN_REVIEW` / `FOLLOW_UP` (kecuali unit yang
+    sudah diselesaikan lebih dulu, `releasedAt`, 2026-12-08) tidak bisa diajukan lagi; baris `Asset` dikunci `FOR UPDATE`
     (urut id) saat mengajukan, merevisi, dan menghapus unit. Unit yang pernah diajukan tidak bisa dihapus.
   - `DemoLoanItem` menyalin nama, SN, rak & posisi saat diajukan (form cetak & riwayat tidak berubah walau data unit
     diubah belakangan).
@@ -430,8 +487,9 @@ bertahap (docs/05-TAHAPAN.md Fase 16); Tahap 1 = data, akses, rak; Tahap 2 = pen
     "-"). **Satu form = satu pemilik** (`loanUnitOwners`, beda huruf besar/kecil dianggap sama; campur ditolak dengan
     pesan & ditandai di form). Revisi yang mengganti pemilik mengganti segmennya (urutan & tahun tetap, `entityNumber`
     approval ikut). Nomor lama tidak diubah; `parseTrialFormNumber` / `parseHafNumber` menerima segmen tengah apa pun.
-    Counter `NumberSequence` prefix `PTF`, `month = 0` (urut per tahun). Admin mengatur nomor terakhir tahun berjalan
-    (Setting → Inventaris & Rak), minimal nomor tertinggi yang sudah dipakai.
+    Counter `NumberSequence` prefix `PTF`, `month = 0` (urut per tahun) — **dipakai bersama pengembalian barang ke
+    principal / distributor** sejak 2026-12-08 (satu urutan untuk semua barang keluar). Admin mengatur nomor terakhir
+    tahun berjalan (Setting → Inventaris & Rak), minimal nomor tertinggi yang sudah dipakai peminjaman maupun pengembalian.
 - **Riwayat Unit** (`services/asset-history.ts`, halaman detail unit): disusun dari AuditLog — `Asset` CREATE/UPDATE/DELETE
   (pelaku, waktu, kolom sebelum → sesudah; lokasi memakai nama rak), `DemoLoan` yang memuat unit di `before`/`after.items`
   (diajukan, diajukan ulang, ditambahkan/dikeluarkan saat revisi, dibatalkan, diantar, pengambilan, kembali), dan keputusan

@@ -52,7 +52,8 @@ export async function listAssets(db: PrismaClient, assetId?: string): Promise<As
     include: {
       rack: { select: { name: true } },
       receipt: { select: { id: true, hafNumber: true } },
-      _count: { select: { assignments: true, loanItems: true } },
+      // Peminjaman yang dihapus Admin (2026-12-08) tidak dihitung — unit uji cobanya bisa dihapus lagi.
+      _count: { select: { assignments: true, loanItems: { where: { loan: { deletedAt: null } } } } },
       loanItems: {
         where: heldLoanItemWhere(),
         select: { loan: { select: { id: true, status: true, borrowerName: true } } },

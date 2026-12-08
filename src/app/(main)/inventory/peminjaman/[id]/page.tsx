@@ -16,24 +16,33 @@ import {
   EXTENSION_STATUS_LABEL,
   EXTENSION_STATUS_VARIANT,
   finalCondition,
+  followUpBlockReason,
+  isDeletableLoanStatus,
   isEditableLoanStatus,
   isProblemCondition,
   LOAN_PURPOSE_LABEL,
+  type LoanItemProgress,
   loanPurposeDescription,
   loanPurposeText,
   maxLoanEnd,
+  needsFollowUp,
+  RELEASE_STATUS_LABEL,
+  RELEASE_STATUS_VARIANT,
+  releaseBlockReason,
   RETURN_CONDITION_LABEL,
   RETURN_CONDITION_VARIANT,
 } from "@/lib/demo-loan";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { getApprovalForEntity } from "@/lib/services/approval-queries";
-import { getDemoLoanDetail, getItemSenderOptions, type LoanDetail, type LoanExtensionView } from "@/lib/services/demo-loan-queries";
+import { type ApprovalRow, getApprovalForEntity } from "@/lib/services/approval-queries";
+import { getDemoLoanDetail, getItemSenderOptions, type LoanDetail, type LoanExtensionView, type LoanItemView } from "@/lib/services/demo-loan-queries";
 import { cn } from "@/lib/utils";
+import { ReleaseUnitsDialog, RemainingPickupDialog, type UnitChoice, UnitFollowUpDialog } from "../release-actions";
 import {
   CancelExtensionButton,
   CancelLoanButton,
   CancelPickupButton,
   CheckUnitsLink,
+  DeleteLoanDialog,
   DeliverDialog,
   EditLoanLink,
   ExtendLoanDialog,
@@ -80,23 +89,52 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
   const followUpUnits = loan.items
     .filter((item) => isProblemCondition(item.returnCondition) && !item.resolvedCondition)
     .map((item) => ({ itemId: item.id, deviceName: item.deviceName, serialNo: item.serialNo, condition: item.returnCondition!, note: item.returnNote }));
-  const canResolve = isOperational && followUp && followUpUnits.length > 0;
+  // Penyelesaian sebagian (2026-12-08): ada verifikasi sebagian yang menunggu / disetujui → "Selesaikan Tindak Lanjut"
+  // sekaligus (verifikasi seluruh peminjaman) tidak dipakai lagi; unit sisanya diselesaikan per unit.
+  const partial = loan.releases.some((release) => release.status !== "REJECTED");
+  const canResolve = isOperational && followUp && !partial && followUpUnits.length > 0;
+  const choice = (item: LoanItemView, blocked: string | null): UnitChoice => ({
+    itemId: item.id,
+    deviceName: item.deviceName,
+    serialNo: item.serialNo,
+    status: unitStatusText(item),
+    blocked,
+  });
+  const unreleased = loan.items.filter((item) => !item.releasedAt);
+  const releaseChoices = unreleased.map((item) => choice(item, releaseBlockReason(progressOf(item))));
+  const followUpChoices = unreleased.filter((item) => isProblemCondition(item.returnCondition)).map((item) => choice(item, followUpBlockReason(progressOf(item))));
+  const pickupChoices = unreleased
+    .filter((item) => isProblemCondition(item.returnCondition) && !item.releasePending)
+    .map((item) => choice(item, needsFollowUp(progressOf(item)) ? null : "Hasil tindak lanjutnya sudah diisi (unit sudah kembali)"));
+  const canReleaseUnits = isOperational && followUp && releaseChoices.some((unit) => !unit.blocked);
+  const canResolveUnits = isOperational && followUp && followUpChoices.some((unit) => !unit.blocked);
+  const canPickupRemaining = isOperational && followUp && Boolean(loan.hafNumber) && pickupChoices.some((unit) => !unit.blocked);
   // Perpanjangan (Tahap 16.4): pemohon / Operational selama dipinjam, satu yang menunggu sekaligus, maks. 2 tahun.
   const pendingExtension = loan.extensions.find((extension) => extension.status === "PENDING") ?? null;
   const canExtend = loan.status === "ON_LOAN" && !pendingExtension && (isRequester || isOperational) && maxLoanEnd(loan.startDate) > loan.dueDate;
-  const [approval, returnApprovalRow, senders, extensionApprovals] = await Promise.all([
+  // Hapus (2026-12-08, mis. data uji coba): hanya Admin, hanya Selesai / Dibatalkan / Ditolak. Dicek ulang di server.
+  const canDelete = user.role === "ADMIN" && isDeletableLoanStatus(loan.status);
+  const [approval, returnApprovalRow, senders, extensionApprovals, releaseApprovals] = await Promise.all([
     user.role !== "STAFF" ? getApprovalForEntity(prisma, "DEMO_LOAN", loan.id, user) : null,
     // Verifikasi hasil Pengecekan Unit (2026-11-20): Setujui / Tolak untuk approver-nya (Ko Yosep).
     user.role !== "STAFF" && loan.returnApproval.steps.length ? getApprovalForEntity(prisma, "DEMO_LOAN_RETURN", loan.id, user) : null,
-    canPrepare || canSchedulePickup || canManagePickup ? getItemSenderOptions(prisma) : [],
+    canPrepare || canSchedulePickup || canManagePickup || canPickupRemaining ? getItemSenderOptions(prisma) : [],
     // Keputusan perpanjangan (Setujui / Tolak / Batalkan persetujuan) untuk approver & Admin.
     user.role !== "STAFF"
       ? Promise.all(loan.extensions.map((extension) => getApprovalForEntity(prisma, "DEMO_LOAN_EXTENSION", extension.id, user)))
       : [],
+    // Keputusan verifikasi pengembalian sebagian (2026-12-08).
+    user.role !== "STAFF" ? Promise.all(loan.releases.map((release) => getApprovalForEntity(prisma, "DEMO_LOAN_RELEASE", release.id, user))) : [],
   ]);
   const extensionActions = new Map(
     loan.extensions.map((extension, index) => [extension.id, extensionApprovals[index] ?? null] as const).filter(([, row]) => row && (row.canApprove || row.canRevoke)),
   );
+  const releaseActions = new Map(
+    loan.releases
+      .map((release, index) => [release.id, releaseApprovals[index] ?? null] as const)
+      .filter((entry): entry is readonly [string, ApprovalRow] => Boolean(entry[1] && (entry[1].canApprove || entry[1].canRevoke))),
+  );
+  const showPartial = followUp || loan.releases.length > 0 || loan.pickups.length > 0;
   const showApprovalActions = Boolean(approval && (approval.canApprove || approval.canRevoke));
   const showReturnActions = Boolean(returnApprovalRow && (returnApprovalRow.canApprove || returnApprovalRow.canRevoke));
 
@@ -121,14 +159,16 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
           </span>
         }
         actions={
-          (showApprovalActions || showReturnActions || canPrepare || canPrint || canPrintHaf || canSchedulePickup || canManagePickup || canResolve || canEdit || canCancel || canExtend) && (
+          (showApprovalActions || showReturnActions || canPrepare || canPrint || canPrintHaf || canSchedulePickup || canManagePickup || canResolve || canEdit || canCancel || canExtend || canDelete) && (
             <>
               {showApprovalActions && approval && <RowActions row={approval} />}
               {showReturnActions && returnApprovalRow && <RowActions row={returnApprovalRow} />}
               {canResolve && <ResolveFollowUpDialog loanId={loan.id} units={followUpUnits} />}
               {canPrepare && <ItemSenderDialog loanId={loan.id} senders={senders} current={loan.itemSenderId} />}
               {canPrint && <PrintFormLink loanId={loan.id} primary={canPrepare && Boolean(loan.itemSenderId)} />}
-              {canPrintHaf && <PrintHafLink loanId={loan.id} primary={pickingUp && !canManagePickup} />}
+              {canPrintHaf && (
+                <PrintHafLink loanId={loan.id} primary={pickingUp && !canManagePickup} label={loan.pickups.length ? "Cetak HAF Pengambilan Pertama" : undefined} />
+              )}
               {canManagePickup && <CheckUnitsLink loanId={loan.id} />}
               {canSchedulePickup && <PickupDialog loanId={loan.id} couriers={senders} deliveredAt={loan.deliveredAt} current={null} />}
               {canManagePickup && loan.pickupDate && (
@@ -139,6 +179,7 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
               {canManagePickup && <CancelPickupButton loanId={loan.id} />}
               {canCancel && <CancelLoanButton loanId={loan.id} borrowerName={loan.borrowerName} />}
               {canEdit && <EditLoanLink loanId={loan.id} rejected={loan.status === "REJECTED"} />}
+              {canDelete && <DeleteLoanDialog loanId={loan.id} number={loan.number} borrowerName={loan.borrowerName} hafNumber={loan.hafNumber} />}
             </>
           )
         }
@@ -269,6 +310,22 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
         </section>
       )}
 
+      {showPartial && (
+        <PartialReleaseSection
+          loan={loan}
+          releaseActions={releaseActions}
+          actions={
+            canResolveUnits || canReleaseUnits || canPickupRemaining ? (
+              <>
+                {canReleaseUnits && <ReleaseUnitsDialog loanId={loan.id} units={releaseChoices} />}
+                {canResolveUnits && <UnitFollowUpDialog loanId={loan.id} units={followUpChoices} />}
+                {canPickupRemaining && <RemainingPickupDialog loanId={loan.id} units={pickupChoices} couriers={senders} checkedAt={loan.returnedAt} />}
+              </>
+            ) : null
+          }
+        />
+      )}
+
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">Unit ({loan.itemCount})</h2>
         <TableScroll as="div" label="Unit yang dipinjam" className="rounded-2xl bg-card shadow-card">
@@ -309,8 +366,17 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
                               Setelah tindak lanjut: {item.resolvedCondition === "GOOD" ? "lengkap / sudah diperbaiki" : `tetap ${RETURN_CONDITION_LABEL[item.resolvedCondition].toLowerCase()}`}
                             </span>
                           )}
-                          {followUp && isProblemCondition(item.returnCondition) && !item.resolvedCondition && (
+                          {item.resolvedNote && <span className="block text-xs wrap-anywhere text-muted-foreground">{item.resolvedNote}</span>}
+                          {/* Penyelesaian sebagian (2026-12-08). */}
+                          {item.laterPickupDate && !item.resolvedCondition && (
+                            <span className="mt-1 block text-xs font-semibold text-ink-2">Diambil susulan {date(item.laterPickupDate)}</span>
+                          )}
+                          {followUp && !item.releasedAt && !item.releasePending && isProblemCondition(item.returnCondition) && !item.resolvedCondition && (
                             <span className="mt-1 block text-xs font-semibold text-red-deep">Ditindaklanjuti · unit tertahan</span>
+                          )}
+                          {item.releasePending && <span className="mt-1 block text-xs font-semibold text-amber-deep">Menunggu verifikasi pengembalian sebagian</span>}
+                          {item.releasedAt && loan.status === "FOLLOW_UP" && (
+                            <span className="mt-1 block text-xs font-semibold text-green-deep">Sudah diselesaikan {formatDate(item.releasedAt, "short")} · unit bebas</span>
                           )}
                         </>
                       ) : (
@@ -352,6 +418,135 @@ function Info({
       <p className={cn("mt-1 font-medium wrap-anywhere whitespace-pre-line", muted && "text-muted-foreground")}>{value}</p>
       {sub && <p className="text-xs wrap-anywhere text-muted-foreground">{sub}</p>}
     </div>
+  );
+}
+
+/** Keadaan unit untuk aturan penyelesaian sebagian (2026-12-08). */
+const progressOf = (item: LoanItemView): LoanItemProgress => ({
+  returnCondition: item.returnCondition,
+  resolvedCondition: item.resolvedCondition,
+  released: Boolean(item.releasedAt),
+  releasePending: item.releasePending,
+});
+
+/** "Tidak lengkap: masih di customer → diambil susulan 10 Des 2026", "Baik", "Rusak: … → tindak lanjut: sudah …". */
+function unitStatusText(item: LoanItemView): string {
+  if (!item.returnCondition) return "Belum dicek";
+  const parts = [`${RETURN_CONDITION_LABEL[item.returnCondition]}${item.returnNote ? `: ${item.returnNote}` : ""}`];
+  if (item.resolvedCondition) {
+    const result = item.resolvedCondition === "GOOD" ? "sudah lengkap / diperbaiki" : `tetap ${RETURN_CONDITION_LABEL[item.resolvedCondition].toLowerCase()}`;
+    parts.push(`tindak lanjut: ${result}${item.resolvedNote ? ` (${item.resolvedNote})` : ""}`);
+  } else if (item.laterPickupDate) {
+    parts.push(`diambil susulan ${date(item.laterPickupDate)}`);
+  }
+  return parts.join(" → ");
+}
+
+/**
+ * Penyelesaian unit (2026-12-08): ringkasan jumlah unit per keadaan, tombol Operational, pengambilan susulan (HAF per
+ * pengambilan), dan riwayat verifikasi pengembalian sebagian beserta Setujui / Tolak untuk approver-nya.
+ */
+function PartialReleaseSection({
+  loan,
+  releaseActions,
+  actions,
+}: {
+  loan: LoanDetail;
+  releaseActions: Map<string, ApprovalRow>;
+  actions: React.ReactNode;
+}) {
+  const total = loan.items.length;
+  const counts = [
+    { label: "Sudah diselesaikan", value: loan.items.filter((item) => item.releasedAt).length, tone: "text-green-deep" },
+    { label: "Menunggu verifikasi", value: loan.items.filter((item) => item.releasePending).length, tone: "text-amber-deep" },
+    {
+      label: "Siap diselesaikan",
+      value: loan.items.filter((item) => !item.releasedAt && !item.releasePending && !releaseBlockReason(progressOf(item))).length,
+      tone: "text-ink",
+    },
+    { label: "Masih ditindaklanjuti", value: loan.items.filter((item) => needsFollowUp(progressOf(item))).length, tone: "text-red-deep" },
+  ];
+  return (
+    <section id="pengembalian-sebagian" className="flex scroll-mt-24 flex-col gap-3" aria-labelledby="pengembalian-sebagian-title">
+      <h2 id="pengembalian-sebagian-title" className="text-lg font-semibold">
+        Penyelesaian unit
+      </h2>
+      <div className="flex flex-col gap-4 rounded-2xl bg-card p-5 shadow-card">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+          {counts.map((count) => (
+            <div key={count.label}>
+              <dt className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{count.label}</dt>
+              <dd className={cn("mt-1 text-xl font-semibold tabular-nums", count.value ? count.tone : "text-muted-foreground")}>
+                {count.value} <span className="text-sm font-medium text-muted-foreground">/ {total}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {loan.status === "FOLLOW_UP" && (
+          <p className="text-sm text-muted-foreground">
+            Unit yang sudah kembali bisa diselesaikan lebih dulu tanpa menunggu unit lain: setelah diverifikasi engineer, unitnya bebas (bisa dipinjam lagi
+            atau dikembalikan ke distributor). Unit yang masih di peminjam dicatat Tidak lengkap dengan keterangannya, lalu dijadwalkan diambil susulan.
+          </p>
+        )}
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </div>
+
+      {loan.pickups.length > 0 && (
+        <ul className="flex flex-col gap-3" aria-label="Pengambilan susulan">
+          {loan.pickups.map((pickup) => (
+            <li key={pickup.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-card p-5 shadow-card">
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  Pengambilan susulan {date(pickup.pickupDate)} · {pickup.units.length} unit
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Kurir {pickup.courierName} · HAF {loan.hafNumber} (unit ini saja) diterbitkan {pickup.preparedByName}
+                </p>
+                <p className="mt-2 text-sm wrap-anywhere">{pickup.units.join(" · ")}</p>
+              </div>
+              <PrintHafLink loanId={loan.id} pickupId={pickup.id} size="sm" label="Cetak HAF" />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {loan.releases.length > 0 && (
+        <ul className="flex flex-col gap-3" aria-label="Verifikasi pengembalian sebagian">
+          {loan.releases.map((release) => {
+            const row = releaseActions.get(release.id);
+            return (
+              <li key={release.id} className="flex flex-col gap-4 rounded-2xl bg-card p-5 shadow-card">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">
+                      Verifikasi pengembalian sebagian · {release.units.length} unit
+                      <StatusBadge variant={RELEASE_STATUS_VARIANT[release.status]}>{RELEASE_STATUS_LABEL[release.status]}</StatusBadge>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Diajukan {release.requesterName}, {formatDateTime(release.createdAt)}
+                      {release.decidedAt && ` · diputuskan ${formatDateTime(release.decidedAt)}`}
+                    </p>
+                    <p className="mt-2 text-sm wrap-anywhere">{release.units.join(" · ")}</p>
+                    {release.note && <p className="mt-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">{release.note}</p>}
+                    {release.approval.rejection && (
+                      <p className="mt-2 text-sm text-red-deep">
+                        Ditolak {release.approval.rejection.by}: {release.approval.rejection.reason}
+                      </p>
+                    )}
+                  </div>
+                  {row && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RowActions row={row} />
+                    </div>
+                  )}
+                </div>
+                {release.approval.steps.length > 0 && <ApprovalStepper steps={release.approval.steps} requestStatus={release.approval.status ?? "PENDING"} />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -520,30 +715,40 @@ function StatusNote({
       break;
     }
     case "FOLLOW_UP": {
-      // Tindak lanjut (2026-11-20): unit Rusak / Tidak lengkap belum diselesaikan — belum Selesai.
-      const problems = loan.items.filter((item) => isProblemCondition(item.returnCondition) && !item.resolvedCondition);
+      // Tindak lanjut (2026-11-20): unit Rusak / Tidak lengkap belum diselesaikan — belum Selesai. Sejak 2026-12-08 unit
+      // yang sudah kembali bisa diselesaikan lebih dulu (verifikasi pengembalian sebagian).
+      const problems = loan.items.filter((item) => needsFollowUp(progressOf(item)));
+      const released = loan.items.filter((item) => item.releasedAt).length;
+      const partial = loan.releases.some((release) => release.status !== "REJECTED");
       tone = "danger";
       icon = CircleAlert;
       body = (
         <>
           <span className="font-semibold">
-            Perlu tindak lanjut — {problems.length} unit kembali rusak / tidak lengkap (tiba {loan.returnedAt ? date(loan.returnedAt) : "—"}
-            {loan.returnReceiverName && `, dicek ${loan.returnReceiverName}`}).
+            {problems.length
+              ? `Perlu tindak lanjut — ${problems.length} unit rusak / tidak lengkap`
+              : `Perlu tindak lanjut — semua unit sudah kembali & diisi hasilnya, tinggal diselesaikan`}{" "}
+            (tiba {loan.returnedAt ? date(loan.returnedAt) : "—"}
+            {loan.returnReceiverName && `, dicek ${loan.returnReceiverName}`}
+            {released > 0 && `; ${released} dari ${loan.items.length} unit sudah diselesaikan lebih dulu`}).
           </span>
           <span className="mt-1 block">
             {problems.map((item) => (
               <span key={item.id} className="block">
                 {item.deviceName}{item.serialNo && ` (SN ${item.serialNo})`} — {item.returnCondition ? RETURN_CONDITION_LABEL[item.returnCondition] : ""}
                 {item.returnNote && `: ${item.returnNote}`}
+                {item.laterPickupDate && ` · diambil susulan ${date(item.laterPickupDate)}`}
               </span>
             ))}
           </span>
           <span className="block pt-1">
             {isOperational
-              ? "Tindak lanjuti bersama PIC; setelah beres, tekan Selesaikan Tindak Lanjut — hasilnya lalu diverifikasi engineer. Semua unit peminjaman ini tertahan sampai verifikasi disetujui."
+              ? partial
+                ? "Isi hasil tindak lanjut unit yang tersisa, lalu selesaikan lewat Selesaikan Unit yang Sudah Kembali. Peminjaman Selesai setelah semua unit diselesaikan."
+                : "Tindak lanjuti bersama PIC. Unit yang sudah kembali bisa diselesaikan lebih dulu lewat Selesaikan Unit yang Sudah Kembali (mis. untuk dikembalikan ke distributor); atau setelah semua beres, tekan Selesaikan Tindak Lanjut. Keduanya diverifikasi engineer."
               : isPic
-                ? "Anda PIC peminjaman ini — bantu tindak lanjuti dengan peminjam. Operational menutup tindak lanjut setelah beres, lalu engineer memverifikasi."
-                : "PIC & Operational sedang menindaklanjuti; setelah itu engineer memverifikasi. Semua unit peminjaman ini tertahan sampai verifikasi disetujui."}
+                ? "Anda PIC peminjaman ini — bantu tindak lanjuti dengan peminjam. Operational menyelesaikan unit yang sudah beres, lalu engineer memverifikasi."
+                : "PIC & Operational sedang menindaklanjuti; unit tertahan sampai diselesaikan & diverifikasi engineer."}
           </span>
         </>
       );
@@ -562,9 +767,10 @@ function StatusNote({
           </span>{" "}
           {flagged
             ? `${flagged} unit tetap rusak / tidak lengkap setelah tindak lanjut — lihat kolom Kondisi kembali.`
-            : loan.followUpNote
+            : loan.followUpNote || loan.items.some((item) => isProblemCondition(item.returnCondition))
               ? "Tindak lanjut selesai; semua unit sudah lengkap / diperbaiki dan bisa dipinjam lagi."
               : "Semua unit kembali dalam kondisi baik dan sudah ditaruh di rak."}
+          {loan.releases.some((release) => release.status === "APPROVED") && " Unit diselesaikan bertahap — lihat Penyelesaian unit."}
         </>
       );
       break;

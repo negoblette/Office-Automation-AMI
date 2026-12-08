@@ -22,8 +22,8 @@ async function isSuperAdmin(db: PrismaClient, userId: string) {
 /** Pengajuan yang menunggu keputusan user ini: step PENDING mencantumkan dia (super admin: semua). */
 async function pendingQueueWhere(db: PrismaClient, userId: string): Promise<Prisma.ApprovalRequestWhereInput> {
   return (await isSuperAdmin(db, userId))
-    ? { status: "PENDING", requesterId: { not: userId } }
-    : { status: "PENDING", steps: { some: { status: "PENDING", approverIds: { has: userId } } } };
+    ? { status: "PENDING", requesterId: { not: userId }, entityDeletedAt: null }
+    : { status: "PENDING", steps: { some: { status: "PENDING", approverIds: { has: userId } } }, entityDeletedAt: null };
 }
 
 /** Jumlah pengajuan yang sedang menunggu persetujuan user ini (step PENDING). */
@@ -174,6 +174,18 @@ async function toRows(db: PrismaClient, requests: RequestWithSteps[], viewerId: 
       })
     : [];
   const returnLoanOf = new Map(returnLoans.map((loan) => [loan.id, loan]));
+  // Pengembalian sebagian (2026-12-08): unit yang diajukan selesai lebih dulu + hasil cek / tindak lanjutnya.
+  const releaseIds = requests.filter((r) => r.module === "DEMO_LOAN_RELEASE").map((r) => r.entityId);
+  const releases = releaseIds.length
+    ? await db.demoLoanRelease.findMany({
+        where: { id: { in: releaseIds } },
+        include: {
+          loan: { select: { borrowerName: true, hafNumber: true, items: { select: { releasedAt: true } } } },
+          items: { orderBy: { itemId: "asc" }, include: { item: { include: { returnRack: { select: { name: true } } } } } },
+        },
+      })
+    : [];
+  const releaseOf = new Map(releases.map((release) => [release.id, release]));
 
   return requests.map((request) => ({
     id: request.id,
@@ -285,6 +297,23 @@ async function toRows(db: PrismaClient, requests: RequestWithSteps[], viewerId: 
           file: null,
         };
       }
+      const release = releaseOf.get(request.entityId);
+      if (request.module === "DEMO_LOAN_RELEASE" && release) {
+        const total = release.loan.items.length;
+        const held = release.loan.items.filter((item) => !item.releasedAt).length - release.items.length;
+        return {
+          headline: `Pengembalian sebagian · ${release.loan.borrowerName} · ${release.items.length} dari ${total} unit`,
+          summary: [
+            `Unit yang sudah kembali diselesaikan lebih dulu — peminjaman ke ${release.loan.borrowerName}${release.loan.hafNumber ? ` (HAF ${release.loan.hafNumber})` : ""}`,
+            `${release.items.length} dari ${total} unit${held > 0 ? ` · ${held} unit lain masih ditindaklanjuti` : ""}`,
+            ...release.items.map(({ item }) => `${returnCheckLine(item)}${item.resolvedNote ? ` (${item.resolvedNote})` : ""}`),
+            release.note && `Catatan: ${release.note}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          file: null,
+        };
+      }
       const extension = extensionOf.get(request.entityId);
       if (request.module === "DEMO_LOAN_EXTENSION" && extension) {
         const loan = extension.loan;
@@ -352,7 +381,8 @@ async function toRows(db: PrismaClient, requests: RequestWithSteps[], viewerId: 
  */
 export async function getApprovalDetail(db: PrismaClient, requestId: string, viewer: { id: string; role: string }): Promise<ApprovalRow | null> {
   const request = await db.approvalRequest.findUnique({ where: { id: requestId }, include });
-  if (!request) return null;
+  // Entitasnya dihapus Admin (2026-12-08, peminjaman unit) → dianggap tidak ada.
+  if (!request || request.entityDeletedAt) return null;
   const involved = request.steps.some((step) => step.approverIds.includes(viewer.id) || step.actedById === viewer.id);
   if (viewer.role !== "ADMIN" && !involved) return null;
   const [row] = await toRows(db, [request], viewer.id);
@@ -414,7 +444,7 @@ export async function listMyApprovalQueue(db: PrismaClient, userId: string): Pro
  */
 export async function listAllApprovals(db: PrismaClient, viewerId: string, limit = 500, onlyInvolving = false): Promise<ApprovalRow[]> {
   const requests = await db.approvalRequest.findMany({
-    where: onlyInvolving ? { steps: { some: { approverIds: { has: viewerId } } } } : undefined,
+    where: { entityDeletedAt: null, ...(onlyInvolving ? { steps: { some: { approverIds: { has: viewerId } } } } : {}) },
     orderBy: { createdAt: "desc" },
     take: limit,
     include,
@@ -425,7 +455,7 @@ export async function listAllApprovals(db: PrismaClient, viewerId: string, limit
 /** Pengajuan milik user (terbaru dulu) — dashboard Staf. */
 export async function listMyRequests(db: PrismaClient, userId: string, limit = 8): Promise<ApprovalRow[]> {
   const requests = await db.approvalRequest.findMany({
-    where: { requesterId: userId },
+    where: { requesterId: userId, entityDeletedAt: null },
     orderBy: { createdAt: "desc" },
     take: limit,
     include,

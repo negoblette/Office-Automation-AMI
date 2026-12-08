@@ -8,11 +8,13 @@ import { TableScroll } from "@/components/shared/table-scroll";
 import { buttonVariants } from "@/components/ui/button";
 import { requireInventory } from "@/lib/auth/inventory";
 import { prisma } from "@/lib/db";
+import { goodsReturnFormKind } from "@/lib/demo-loan";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { ASSET_OWNERSHIP_LABEL, snLabel } from "@/lib/inventory";
 import { ASSET_CATEGORY_LABEL } from "@/lib/labels";
 import { type GoodsReceiptUnit, getGoodsReceipt } from "@/lib/services/goods-receipt-queries";
 import { cn } from "@/lib/utils";
+import { DeleteReceiptDialog } from "./delete-receipt-dialog";
 
 export const metadata: Metadata = { title: "Detail Penerimaan Barang" };
 
@@ -20,15 +22,19 @@ const date = (iso: string) => formatDate(`${iso}T00:00:00Z`, "short");
 
 /**
  * Detail penerimaan barang principal / distributor (2026-11-20) + Cetak HAF. Semua user Inventaris boleh melihat.
- * Pengembalian ke principal / distributor (per unit, HAF baru) hanya untuk Operational.
+ * Pengembalian ke principal / distributor (per unit, Product Trial Form sejak 2026-12-08 — pengembalian lama tetap HAF)
+ * hanya untuk Operational.
  */
 export default async function GoodsReceiptDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { access } = await requireInventory("view");
+  const { user, access } = await requireInventory("view");
   const { id } = await params;
   const receipt = await getGoodsReceipt(prisma, id);
   if (!receipt) notFound();
   const returnable = receipt.units.filter((unit) => unit.status.kind === "AVAILABLE").length;
   const allReturned = receipt.unitCount > 0 && receipt.returnedCount === receipt.unitCount;
+  // Hapus (2026-12-08, mis. data uji coba): hanya Admin; syarat unitnya dicek di server.
+  const canDelete = user.role === "ADMIN";
+  const unitsInAmi = receipt.units.filter((unit) => unit.status.kind !== "RETURNED").length;
 
   const info: [string, React.ReactNode, React.ReactNode?][] = [
     ["Dari", receipt.ownerName, ASSET_OWNERSHIP_LABEL[receipt.ownership]],
@@ -76,6 +82,15 @@ export default async function GoodsReceiptDetailPage({ params }: { params: Promi
             <Link href={`/cetak/penerimaan/${receipt.id}`} className={buttonVariants({ size: "lg" })}>
               <FileCheckCorner aria-hidden /> Cetak HAF
             </Link>
+            {canDelete && (
+              <DeleteReceiptDialog
+                receiptId={receipt.id}
+                hafNumber={receipt.hafNumber}
+                ownerName={receipt.ownerName}
+                unitsInAmi={unitsInAmi}
+                returnCount={receipt.returns.length}
+              />
+            )}
           </div>
         }
       />
@@ -154,7 +169,7 @@ export default async function GoodsReceiptDetailPage({ params }: { params: Promi
               <li key={goodsReturn.id} className="flex flex-col gap-3 rounded-2xl bg-card p-5 shadow-card sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1 text-sm">
                   <p className="font-semibold">
-                    {date(goodsReturn.returnedDate)} · <span className="font-mono">{goodsReturn.hafNumber}</span>
+                    {date(goodsReturn.returnedDate)} · <span className="font-mono">{goodsReturn.number}</span>
                   </p>
                   <p className="text-muted-foreground">
                     Diserahkan {goodsReturn.returnedByName} ke {goodsReturn.receivedByName ?? receipt.ownerName} (up: {goodsReturn.contactName}) · dicatat{" "}
@@ -170,7 +185,7 @@ export default async function GoodsReceiptDetailPage({ params }: { params: Promi
                   {goodsReturn.note && <p className="wrap-anywhere whitespace-pre-line text-muted-foreground">Catatan: {goodsReturn.note}</p>}
                 </div>
                 <Link href={`/cetak/pengembalian/${goodsReturn.id}`} className={cn(buttonVariants({ variant: "outline" }), "shrink-0 self-start")}>
-                  <FileCheckCorner aria-hidden /> Cetak HAF
+                  <FileCheckCorner aria-hidden /> Cetak {goodsReturnFormKind(goodsReturn.number)}
                 </Link>
               </li>
             ))}
@@ -192,7 +207,7 @@ function UnitStatus({ unit }: { unit: GoodsReceiptUnit }) {
         <span className="flex flex-col items-start gap-1">
           <StatusBadge variant="neutral">Dikembalikan</StatusBadge>
           <span className="text-xs text-muted-foreground">
-            {date(unit.status.date)} · <span className="font-mono">{unit.status.hafNumber}</span>
+            {date(unit.status.date)} · <span className="font-mono">{unit.status.returnNumber}</span>
           </span>
         </span>
       );

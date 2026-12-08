@@ -9,7 +9,10 @@ import { ReturnGoodsForm } from "./return-goods-form";
 
 export const metadata: Metadata = { title: "Kembalikan Barang" };
 
-/** Kembalikan barang pinjaman ke principal / distributor (2026-11-20) — HANYA Operational (Admin tidak otomatis). */
+/**
+ * Kembalikan barang pinjaman ke principal / distributor (2026-11-20) — HANYA Operational (Admin tidak otomatis). Menerbitkan
+ * Product Trial Form (sejak 2026-12-08; barang keluar = PTF).
+ */
 export default async function ReturnGoodsPage({ params }: { params: Promise<{ id: string }> }) {
   const { user } = await requireInventory("operate");
   const { id } = await params;
@@ -33,7 +36,7 @@ export default async function ReturnGoodsPage({ params }: { params: Promise<{ id
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Kembalikan ke ${receipt.ownerName}`}
-        description={`Barang yang dipinjam AMI lewat ${receipt.hafNumber}. Unit yang dikembalikan keluar dari Daftar Unit dan Hardware Admission Form pengembalian terbit.`}
+        description={`Barang yang dipinjam AMI lewat ${receipt.hafNumber}. Unit yang dikembalikan keluar dari Daftar Unit dan Product Trial Form pengembalian terbit.`}
         breadcrumbs={[
           { label: "Operasional & Aset" },
           { label: "Inventaris / Unit Demo", href: "/inventory" },

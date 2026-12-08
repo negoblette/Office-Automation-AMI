@@ -1,7 +1,8 @@
 // Satu lembar Hardware Admission Form (A4), meniru form kertas AMI. HAF mendata barang yang MASUK ke AMI (2026-11-20):
 // unit pinjaman yang diambil kembali dari peminjam (/cetak/peminjaman/[id]/haf) dan barang yang dipinjam AMI dari
-// principal / distributor (/cetak/penerimaan/[id]) — juga pengembaliannya ke principal / distributor
-// (/cetak/pengembalian/[id], "To :", keputusan user 2026-11-20). Halaman cetak merender 2 lembar: asli, lalu copy.
+// principal / distributor (/cetak/penerimaan/[id]). Pengembalian ke principal / distributor memakai Product Trial Form
+// sejak 2026-12-08 (`TrialFormSheet`); "To :" hanya untuk cetak ulang pengembalian lama yang bernomor HAF.
+// Halaman cetak merender 2 lembar: asli, lalu copy.
 import Image from "next/image";
 import { Fragment } from "react";
 import logo from "@/assets/brand/artha-mitra-logo.png";
@@ -14,7 +15,7 @@ const COLUMNS = "grid-cols-[13mm_14mm_minmax(0,1fr)_60mm]";
 
 export type HafSheetData = {
   number: string;
-  /** Label pihak lawan: "From" (barang masuk ke AMI, bawaan) atau "To" (pengembalian ke principal / distributor, 2026-11-20). */
+  /** Label pihak lawan: "From" (barang masuk ke AMI, bawaan) atau "To" (pengembalian lama ke principal / distributor). */
   partyLabel?: "From" | "To";
   /** "From :" / "To :" (pihak lawan) & "up :" (kontaknya). */
   from: string;
