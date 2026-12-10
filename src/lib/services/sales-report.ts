@@ -434,10 +434,17 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   };
 }
 
-/** Pipeline per stage (opportunity Pending yang terlihat): jumlah, nilai, dan forecast tertimbang. */
-export async function pipelineByStage(db: Db, viewer: Actor, options: { onlyMine?: boolean } = {}) {
+/** Revenue vs target milik `viewer` sendiri (Dashboard Sales). Admin yang bukan akun Sales tidak punya target → kosong. */
+export async function ownTargetProgress(db: Db, viewer: Actor, year: number, period: ReportPeriod) {
+  // Dicari per id: untuk viewer yang bukan akun Sales, salesReport memakai semua sales.
+  const own = (await salesReport(db, viewer, year, period, [viewer.id])).rows.find((row) => row.id === viewer.id);
+  return { revenue: own?.revenue ?? 0, target: own?.target ?? null, achievement: own?.achievement ?? null };
+}
+
+/** Pipeline per stage milik `viewer` sendiri (opportunity Pending): jumlah, nilai, dan forecast tertimbang. */
+export async function ownPipelineByStage(db: Db, viewer: Actor) {
   const pending = await db.salesOpportunity.findMany({
-    where: { ...(await visibleOpportunityWhere(db, viewer)), status: "PENDING", ...(options.onlyMine ? { ownerId: viewer.id } : {}) },
+    where: { ...(await visibleOpportunityWhere(db, viewer)), status: "PENDING", ownerId: viewer.id },
     select: { stage: true, amount: true },
   });
   return SALES_STAGES.map((stage) => {

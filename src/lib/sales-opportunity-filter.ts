@@ -7,9 +7,6 @@ export type OpportunityFilter = { years: string[]; quarters: string[]; sales: st
 
 export const EMPTY_OPPORTUNITY_FILTER: OpportunityFilter = { years: [], quarters: [], sales: [], processes: [], statuses: [] };
 
-/** Nilai filter untuk opportunity lama yang sales process-nya belum diisi. */
-export const NO_PROCESS = "NONE";
-
 type FilterableRow = Pick<OpportunityListRow, "closedDate" | "expectedCloseDate" | "ownerId" | "salesProcess" | "status">;
 
 const closingDate = (row: Pick<FilterableRow, "closedDate" | "expectedCloseDate">) => row.closedDate ?? row.expectedCloseDate;
@@ -24,7 +21,7 @@ export function filterOpportunities<T extends FilterableRow>(rows: readonly T[],
       matches(filter.years, closingYear(row)) &&
       matches(filter.quarters, closingQuarter(row)) &&
       matches(filter.sales, row.ownerId) &&
-      matches(filter.processes, row.salesProcess ?? NO_PROCESS) &&
+      matches(filter.processes, row.salesProcess ?? "") &&
       matches(filter.statuses, row.status),
   );
 }

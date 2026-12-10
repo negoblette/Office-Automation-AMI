@@ -7,9 +7,9 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { DataTable, dataTableColumnHelper } from "@/components/table/data-table";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { OPPORTUNITY_STATUS_LABEL, OPPORTUNITY_STATUS_VARIANT, SALES_PROCESS_LABEL, SALES_STAGE_LABEL } from "@/lib/sales";
-import { closingYear, EMPTY_OPPORTUNITY_FILTER, filterOpportunities, NO_PROCESS, type OpportunityFilter } from "@/lib/sales-opportunity-filter";
+import { closingYear, EMPTY_OPPORTUNITY_FILTER, filterOpportunities, type OpportunityFilter } from "@/lib/sales-opportunity-filter";
 import type { OpportunityListRow } from "@/lib/services/sales-opportunity";
-import { ActiveFilters, MultiFilter, type MultiFilterGroup, uniqueOptions } from "../filter-chips";
+import { ActiveFilters, type FilterOption, MultiFilter, type MultiFilterGroup, salesOptions, uniqueOptions } from "../filter-chips";
 
 const col = dataTableColumnHelper<OpportunityListRow>();
 const shortDate = (iso: string) => formatDate(`${iso}T00:00:00Z`, "short");
@@ -98,36 +98,32 @@ type GroupKey = keyof OpportunityFilter;
 
 /**
  * Daftar opportunity. Filter (2026-12-10) boleh beberapa pilihan sekaligus: tahun & kuartal closing, sales, sales process, status.
- * `showOwner` untuk Kepala Divisi Sales & Admin: kolom Sales + filter per sales.
+ * `owners` (semua akun Sales) diisi untuk Kepala Divisi Sales & Admin: kolom Sales + filter per sales.
  */
 export function OpportunityTable({
   rows,
-  showOwner = false,
+  owners,
   showCustomer = true,
   compact = false,
 }: {
   rows: OpportunityListRow[];
-  showOwner?: boolean;
+  owners?: FilterOption[];
   showCustomer?: boolean;
   /** Tanpa filter (dipakai di halaman contact). */
   compact?: boolean;
 }) {
-  const columns = useMemo(() => buildColumns(showOwner, showCustomer), [showOwner, showCustomer]);
+  const columns = useMemo(() => buildColumns(Boolean(owners), showCustomer), [owners, showCustomer]);
   const [filter, setFilter] = useState(EMPTY_OPPORTUNITY_FILTER);
   const data = useMemo(() => filterOpportunities(rows, filter), [rows, filter]);
   const groups = useMemo<MultiFilterGroup<GroupKey>[]>(
     () => [
       { key: "years", label: "Tahun closing", options: uniqueOptions(rows, (row) => ({ value: closingYear(row), label: closingYear(row) })) },
       { key: "quarters", label: "Kuartal", options: QUARTER_OPTIONS },
-      ...(showOwner ? [{ key: "sales" as const, label: "Sales", options: uniqueOptions(rows, (row) => ({ value: row.ownerId, label: row.ownerName })) }] : []),
-      {
-        key: "processes",
-        label: "Sales process",
-        options: rows.some((row) => !row.salesProcess) ? [...PROCESS_OPTIONS, { value: NO_PROCESS, label: "Belum diisi" }] : PROCESS_OPTIONS,
-      },
+      ...(owners ? [{ key: "sales" as const, label: "Sales", options: salesOptions(owners, rows) }] : []),
+      { key: "processes", label: "Sales process", options: PROCESS_OPTIONS },
       { key: "statuses", label: "Status", options: STATUS_OPTIONS },
     ],
-    [rows, showOwner],
+    [rows, owners],
   );
   const toggle = (key: GroupKey, value: string) =>
     setFilter((current) => ({ ...current, [key]: current[key].includes(value) ? current[key].filter((item) => item !== value) : [...current[key], value] }));

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { SALES_ITEM_GROUP_LABEL } from "@/lib/sales";
 import { EMPTY_INVOICE_FILTER, type InvoiceFilter, invoiceUnitYear } from "@/lib/sales-invoice-filter";
 import type { InvoiceUnitRow } from "@/lib/services/sales-opportunity";
-import { ActiveFilters, MultiFilter, type MultiFilterGroup, uniqueOptions } from "../filter-chips";
+import { ActiveFilters, type FilterOption, MultiFilter, type MultiFilterGroup, salesOptions, uniqueOptions } from "../filter-chips";
 
 type GroupKey = Exclude<keyof InvoiceFilter, "search">;
 
@@ -18,22 +18,23 @@ const TYPE_OPTIONS = (["HARDWARE", "NON_HARDWARE", "SERVICE"] as const).map((val
  */
 export function InvoiceFilterBar({
   units,
-  showOwner,
+  owners,
   filter,
   onChange,
 }: {
   units: InvoiceUnitRow[];
-  showOwner: boolean;
+  /** Semua akun Sales (Kepala Divisi Sales & Admin); kosong = tanpa filter Sales. */
+  owners?: FilterOption[];
   filter: InvoiceFilter;
   onChange: (filter: InvoiceFilter) => void;
 }) {
   const groups = useMemo<MultiFilterGroup<GroupKey>[]>(
     () => [
       { key: "years", label: "Tahun", options: uniqueOptions(units, (u) => ({ value: invoiceUnitYear(u), label: invoiceUnitYear(u) })) },
-      ...(showOwner ? [{ key: "sales" as const, label: "Sales", options: uniqueOptions(units, (u) => ({ value: u.ownerId, label: u.ownerName })) }] : []),
+      ...(owners ? [{ key: "sales" as const, label: "Sales", options: salesOptions(owners, units) }] : []),
       { key: "types", label: "Jenis barang", options: TYPE_OPTIONS },
     ],
-    [units, showOwner],
+    [units, owners],
   );
   const toggle = (key: GroupKey, value: string) =>
     onChange({ ...filter, [key]: filter[key].includes(value) ? filter[key].filter((item) => item !== value) : [...filter[key], value] });

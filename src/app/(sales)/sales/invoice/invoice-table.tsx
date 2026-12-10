@@ -13,6 +13,7 @@ import type { InvoiceUnitRow } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
 import { invoiceUnitSchema } from "@/lib/validators/sales";
 import { setInvoiceUnitAction } from "../opportunity/actions";
+import type { FilterOption } from "../filter-chips";
 import { InvoiceFilterBar } from "./invoice-filter-bar";
 
 const TH = "px-3 py-3 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase";
@@ -83,7 +84,8 @@ function InvoiceCheckbox({ unit, today }: { unit: InvoiceUnitRow; today: string 
  * yang sudah lewat/hari ini ditandai) / Sudah di-invoice (terbaru dulu). Kolom pertama: Jatuh tempo di tab Belum, No SO di tab
  * Sudah (2026-12-10).
  */
-export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRow[]; showOwner: boolean; today: string }) {
+export function InvoiceTable({ units, owners, today }: { units: InvoiceUnitRow[]; owners?: FilterOption[]; today: string }) {
+  const showOwner = Boolean(owners);
   const [tab, setTab] = useState<"PENDING" | "DONE">("PENDING");
   const [filter, setFilter] = useState<InvoiceFilter>(EMPTY_INVOICE_FILTER);
   const filtered = useMemo(() => filterInvoiceUnits(units, filter), [units, filter]);
@@ -101,7 +103,7 @@ export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRo
 
   return (
     <section className="rounded-2xl bg-card shadow-card">
-      <InvoiceFilterBar units={units} showOwner={showOwner} filter={filter} onChange={setFilter} />
+      <InvoiceFilterBar units={units} owners={owners} filter={filter} onChange={setFilter} />
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-2">
         <div role="tablist" aria-label="Status invoice" className="inline-flex rounded-lg bg-muted p-1">
           {(

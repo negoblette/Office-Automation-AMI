@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closingQuarter, EMPTY_OPPORTUNITY_FILTER, filterOpportunities, NO_PROCESS } from "@/lib/sales-opportunity-filter";
+import { closingQuarter, EMPTY_OPPORTUNITY_FILTER, filterOpportunities } from "@/lib/sales-opportunity-filter";
 
 const rows = [
   { id: "a", status: "PENDING" as const, expectedCloseDate: "2027-03-01", closedDate: null, ownerId: "darwin", salesProcess: "RENEWAL" as const },
@@ -26,7 +26,8 @@ describe("filter daftar Opportunity (2026-12-10)", () => {
   it("sales, sales process, dan status: sekelompok = ATAU, antar kelompok = DAN", () => {
     expect(ids({ statuses: ["WON", "LOST"] })).toEqual(["c", "d"]);
     expect(ids({ processes: ["RENEWAL"], sales: ["felix"] })).toEqual(["d"]);
-    expect(ids({ processes: ["RENEWAL", NO_PROCESS] })).toEqual(["a", "c", "d"]);
+    // "c" belum punya sales process → tidak ikut bila sales process dipilih.
+    expect(ids({ processes: ["NEW_CUSTOMER", "NEW_SOLUTION", "EXPANSION", "RENEWAL"] })).toEqual(["a", "b", "d"]);
     expect(ids({ sales: ["darwin"], statuses: ["LOST"] })).toEqual([]);
   });
 });

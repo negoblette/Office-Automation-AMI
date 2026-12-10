@@ -393,11 +393,13 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
   menampilkan No SO (tanpa jatuh tempo). Filter di browser (`lib/sales-invoice-filter.ts`) hanya Tahun (tahun jatuh tempo bila belum /
   tahun invoice bila sudah), Sales, dan Jenis barang (Hardware / Non Hardware / Services) saja (permintaan user).
 - **Daftar Opportunity:** tanpa kartu % Win; filter beberapa pilihan (`lib/sales-opportunity-filter.ts`): tahun & kuartal closing (tanggal
-  closing, atau perkiraan bila Pending), sales, sales process, status. Komponen filter bersama: `MultiFilter` (`sales/filter-chips.tsx`).
+  closing, atau perkiraan bila Pending), sales, sales process, status. Komponen filter bersama: `MultiFilter` (`sales/filter-chips.tsx`);
+  pilihan Sales di Opportunity & Pending Invoice = semua akun Sales aktif, walau belum punya data (`salesOptions`).
 - **Tampilan ringkas (permintaan user):** teks penjelasan di Portal Sales seminimal mungkin — tanpa deskripsi halaman/tabel yang bisa
   dipahami dari judulnya; arti kolom cukup lewat `title`. Laporan dibagi tab Ringkasan / Revenue & COGS / Win & Lost (`ReportTabs`); kolom
   Aktivitas dihapus, "Opp baru" = "Oppy", "Revenue ÷ target" = "Pencapaian Revenue".
-- **Dashboard Sales** `?lihat=saya` ("Punya saya") untuk Kepala Divisi / Admin yang juga akun Sales.
+- **Dashboard Sales** selalu hanya data pemilik akun, juga untuk Kepala Divisi & Admin (`ownTargetProgress`, `ownPipelineByStage`); data sales
+  lain dilihat di Laporan (Approver divisi Sales & Admin).
 - **Database Item** (`SalesCatalogItem`, `services/sales-catalog.ts`, `/sales/item`): hanya Admin yang melihat & mengisi (tanpa harga), soft
   delete; menjadi saran nama barang di form opportunity (mengisi SKU, jenis, vendor), mengetik sendiri tetap boleh.
 

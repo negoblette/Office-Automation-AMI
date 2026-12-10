@@ -5,7 +5,7 @@ import { StatCard } from "@/components/shared/stat-card";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
-import { seesAllSales } from "@/lib/services/portal";
+import { listSalesOwners, seesAllSales } from "@/lib/services/portal";
 import { type InvoiceUnitRow, listInvoiceUnits } from "@/lib/services/sales-opportunity";
 import { InvoiceTable } from "./invoice-table";
 
@@ -18,6 +18,7 @@ export const metadata: Metadata = { title: "Pending Invoice" };
 export default async function PendingInvoicePage() {
   const user = await requireSalesPortal();
   const [units, seeAll] = await Promise.all([listInvoiceUnits(prisma, user), seesAllSales(prisma, user)]);
+  const owners = seeAll ? (await listSalesOwners(prisma)).map((o) => ({ value: o.id, label: o.name })) : undefined;
   const today = toJakartaIsoDate();
   const pending = units.filter((unit) => !unit.invoicedAt);
   const due = pending.filter((unit) => unit.dueDate !== null && unit.dueDate <= today);
@@ -41,7 +42,7 @@ export default async function PendingInvoicePage() {
         />
         <StatCard label="Sudah di-invoice" value={formatRupiah(sum(done))} icon={FileCheck2} tone="success" footer={`${done.length} tagihan`} />
       </div>
-      <InvoiceTable units={units} showOwner={seeAll} today={today} />
+      <InvoiceTable units={units} owners={owners} today={today} />
     </div>
   );
 }

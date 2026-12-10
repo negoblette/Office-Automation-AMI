@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { saveActivity } from "@/lib/services/sales-activity";
 import { listInvoiceUnits, saveOpportunity, setInvoiceUnit, setOpportunityStatus } from "@/lib/services/sales-opportunity";
-import { effectiveTarget, listTargets, periodTarget, pipelineByStage, salesReport, saveTargets } from "@/lib/services/sales-report";
+import { effectiveTarget, listTargets, ownPipelineByStage, ownTargetProgress, periodTarget, salesReport, saveTargets } from "@/lib/services/sales-report";
 import { invoiceUnitSchema, opportunityStatusSchema, salesActivitySchema, salesOpportunitySchema, salesTargetSchema } from "@/lib/validators/sales";
 import { testDb } from "@/test/db";
 import { salesItem } from "@/test/sales";
@@ -134,7 +134,7 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     expect(year.quarterly[0]).toMatchObject({ revenue: 450, wonAmount: 450 });
   });
 
-  it("staf hanya melihat barisnya sendiri; pipeline per stage dari opportunity Pending yang terlihat", async () => {
+  it("Laporan: staf hanya dirinya, Kepala Divisi (Approver) semua sales; Dashboard selalu milik sendiri", async () => {
     await opportunity("sinta", 100, undefined, "PROPOSAL");
     await opportunity("sinta", 40, undefined, "PROPOSAL");
     await opportunity("darwin", 500, undefined, "NEGOTIATION");
@@ -145,12 +145,22 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     expect(report.seesAll).toBe(false);
     expect(report.selectedIds).toEqual([]);
 
-    const stages = await pipelineByStage(testDb, sinta);
+    const stages = await ownPipelineByStage(testDb, sinta);
     expect(stages.find((s) => s.stage === "PROPOSAL")).toEqual({ stage: "PROPOSAL", count: 2, amount: 140, weighted: 84 });
     expect(stages.find((s) => s.stage === "NEGOTIATION")?.count).toBe(0);
-    expect((await pipelineByStage(testDb, await actor("darwin"))).find((s) => s.stage === "NEGOTIATION")).toMatchObject({ count: 1, amount: 500, weighted: 400 });
-    // Dashboard "Punya saya" (2026-12-10): Kepala Divisi hanya melihat miliknya.
-    expect((await pipelineByStage(testDb, await actor("darwin"), { onlyMine: true })).filter((s) => s.count).map((s) => [s.stage, s.amount])).toEqual([["NEGOTIATION", 500]]);
+
+    const darwin = await actor("darwin");
+    const ika = await actor("ika"); // Admin, bukan akun Sales
+    expect((await salesReport(testDb, darwin, 2026, { kind: "year" })).rows.map((r) => r.name)).toEqual(["Darwin", "Sinta Lestari"]);
+    const filled = async (viewer: typeof darwin) => (await ownPipelineByStage(testDb, viewer)).filter((s) => s.count).map((s) => [s.stage, s.amount]);
+    expect(await filled(darwin)).toEqual([["NEGOTIATION", 500]]);
+    expect(await filled(ika)).toEqual([]);
+
+    await saveTargets(testDb, darwin, u.darwin, 2026, salesTargetSchema.parse({ yearly: 1_000, quarters: [null, null, null, null] }));
+    await saveTargets(testDb, darwin, u.sinta, 2026, salesTargetSchema.parse({ yearly: 400, quarters: [null, null, null, null] }));
+    expect(await ownTargetProgress(testDb, darwin, 2026, { kind: "year" })).toEqual({ revenue: 0, target: 1_000, achievement: 0 });
+    expect(await ownTargetProgress(testDb, sinta, 2026, { kind: "quarter", quarter: 1 })).toEqual({ revenue: 0, target: 100, achievement: 0 });
+    expect(await ownTargetProgress(testDb, ika, 2026, { kind: "year" })).toEqual({ revenue: 0, target: null, achievement: null });
   });
 
   it("revenue = termin yang sudah di-invoice (di tanggal invoice); pending invoice per tahun jatuh tempo; per sales process; COGS per vendor", async () => {

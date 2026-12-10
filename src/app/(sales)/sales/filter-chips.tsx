@@ -46,6 +46,11 @@ export function uniqueOptions<T>(rows: readonly T[], pick: (row: T) => FilterOpt
   return [...new Map(rows.map(pick).map((option) => [option.value, option])).values()].filter((option) => option.value).sort((a, b) => a.label.localeCompare(b.label, "id"));
 }
 
+/** Pilihan filter Sales: semua akun Sales aktif (walau belum punya data) + pemilik lama yang masih ada di data. */
+export function salesOptions(owners: readonly FilterOption[], rows: readonly { ownerId: string; ownerName: string }[]): FilterOption[] {
+  return uniqueOptions([...rows.map((row) => ({ value: row.ownerId, label: row.ownerName })), ...owners], (option) => option);
+}
+
 /** Tombol "Filter" + panel pilihan (boleh lebih dari satu per kelompok, langsung berlaku). Klik di luar / Esc menutup panel. */
 export function MultiFilter<K extends string>({ groups, selected, onToggle, align = "start" }: MultiFilterProps<K> & { align?: "start" | "end" }) {
   const ref = useRef<HTMLDetailsElement>(null);

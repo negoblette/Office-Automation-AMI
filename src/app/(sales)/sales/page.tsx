@@ -10,10 +10,9 @@ import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDate, formatRupiah, toJakartaIsoDate } from "@/lib/format";
 import { SALES_STAGE_LABEL } from "@/lib/sales";
-import { listSalesOwners, seesAllSales } from "@/lib/services/portal";
 import { activityFormOptions, listActivities } from "@/lib/services/sales-activity";
 import { listOpportunities, summarizeOpportunities } from "@/lib/services/sales-opportunity";
-import { pipelineByStage, salesReport } from "@/lib/services/sales-report";
+import { ownPipelineByStage, ownTargetProgress } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
 import { ActivityList } from "./aktivitas/activity-ui";
 import { PipelineStageChart } from "./sales-charts";
@@ -34,58 +33,26 @@ function TargetCard({ title, revenue, target, achievement }: { title: string; re
   );
 }
 
-/** Pilihan "Semua sales / Punya saya" (2026-12-10) untuk yang melihat data semua sales. */
-function ScopeSwitch({ mine }: { mine: boolean }) {
-  return (
-    <nav aria-label="Data yang ditampilkan" className="inline-flex w-fit rounded-lg bg-muted p-1">
-      {[
-        { label: "Semua sales", href: "/sales", active: !mine },
-        { label: "Punya saya", href: "/sales?lihat=saya", active: mine },
-      ].map((item) => (
-        <Link
-          key={item.label}
-          href={item.href}
-          aria-current={item.active ? "page" : undefined}
-          className={cn("rounded-md px-4 py-1.5 text-sm font-medium", item.active ? "bg-background shadow-sm" : "text-muted-foreground")}
-        >
-          {item.label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
 /**
  * Dashboard Portal Sales (2026-12-01): pencapaian target kuartal & tahun berjalan, ringkasan & pipeline per stage,
- * aktivitas hari ini, dan closing terdekat. Staf melihat datanya sendiri; Kepala Divisi Sales & Admin seluruh tim.
- * `?lihat=saya` (2026-12-10): yang melihat seluruh tim bisa menampilkan datanya sendiri saja (hanya bila ia akun Sales).
+ * aktivitas hari ini, dan closing terdekat. Selalu data pemilik akun saja, juga untuk Kepala Divisi Sales & Admin (2026-12-10);
+ * data sales lain dilihat di Laporan.
  */
-export default async function SalesDashboardPage({ searchParams }: { searchParams: Promise<{ lihat?: string }> }) {
+export default async function SalesDashboardPage() {
   const user = await requireSalesPortal();
-  const [{ lihat }, seeAll, owners] = await Promise.all([searchParams, seesAllSales(prisma, user), listSalesOwners(prisma)]);
-  const canSwitch = seeAll && owners.some((owner) => owner.id === user.id);
-  const mine = canSwitch && lihat === "saya";
-  const reportIds = mine ? [user.id] : [];
   const today = toJakartaIsoDate();
   const year = Number(today.slice(0, 4));
   const quarter = Math.ceil(Number(today.slice(5, 7)) / 3);
-  const [allRows, allActivities, activityOptions, stages, quarterReport, yearReport] = await Promise.all([
+  const [visibleRows, visibleActivities, activityOptions, stages, quarterScope, yearScope] = await Promise.all([
     listOpportunities(prisma, user),
     listActivities(prisma, user),
     activityFormOptions(prisma, user),
-    pipelineByStage(prisma, user, { onlyMine: mine }),
-    salesReport(prisma, user, year, { kind: "quarter", quarter }, reportIds),
-    salesReport(prisma, user, year, { kind: "year" }, reportIds),
+    ownPipelineByStage(prisma, user),
+    ownTargetProgress(prisma, user, year, { kind: "quarter", quarter }),
+    ownTargetProgress(prisma, user, year, { kind: "year" }),
   ]);
-  const rows = mine ? allRows.filter((row) => row.ownerId === user.id) : allRows;
-  const activities = mine ? allActivities.filter((activity) => activity.ownerId === user.id) : allActivities;
-  // Kartu target: revenue dibandingkan dengan target (tim: hanya revenue sales yang punya target), sama dengan Laporan.
-  const targetScope = (report: typeof quarterReport) =>
-    report.rows.length > 1
-      ? { revenue: report.total.targetedRevenue, target: report.total.target, achievement: report.total.achievement }
-      : { revenue: report.rows[0]?.revenue ?? 0, target: report.rows[0]?.target ?? null, achievement: report.rows[0]?.achievement ?? null };
-  const quarterScope = targetScope(quarterReport);
-  const yearScope = targetScope(yearReport);
+  const rows = visibleRows.filter((row) => row.ownerId === user.id);
+  const activities = visibleActivities.filter((activity) => activity.ownerId === user.id);
   // Rencana yang terlambat atau dijadwalkan hari ini (sudah urut: terlambat paling atas).
   const todayActivities = activities.filter((a) => a.status === "PLANNED" && a.date <= today).slice(0, 8);
   const summary = summarizeOpportunities(rows, year);
@@ -105,8 +72,6 @@ export default async function SalesDashboardPage({ searchParams }: { searchParam
           </Link>
         }
       />
-
-      {canSwitch && <ScopeSwitch mine={mine} />}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Pipeline" value={formatRupiah(summary.pendingAmount)} icon={Handshake} footer={`${summary.pendingCount} opportunity`} />
