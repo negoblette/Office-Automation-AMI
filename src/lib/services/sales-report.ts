@@ -1,20 +1,20 @@
 // Target & laporan hasil penjualan Portal Sales (Tahap 5, 2026-12-01).
-// - Target per sales per tahun: `month` 0 = tahunan, 1–12 = bulanan. Diatur Kepala Divisi Sales & Admin (`seesAllSales`).
-//   Target efektif: tahunan = target tahunan, atau Σ bulanan bila tahunan kosong; bulanan = target bulan itu, atau
-//   tahunan ÷ 12 (ditandai turunan) bila bulan itu kosong.
-// - Pencapaian = Σ nilai opportunity Win menurut tanggal closing. Persentase keberhasilan = Win / (Win + Lost) di periode.
+// - Target per sales per tahun: `quarter` 0 = tahunan, 1–4 = kuartal (2026-12-10; dulu per bulan). Diatur Kepala Divisi Sales &
+//   Admin (`seesAllSales`). Target efektif: tahunan = target tahunan, atau Σ kuartal bila tahunan kosong; kuartal = target
+//   kuartal itu, atau tahunan ÷ 4 (ditandai turunan) bila kosong; laporan per bulan = target kuartalnya ÷ 3 (turunan).
+// - Pencapaian (2026-12-10) = REVENUE ÷ target, bukan lagi nilai Win. Persentase keberhasilan = Win / (Win + Lost) di periode.
 // - Staf Sales hanya melihat target & laporan dirinya; Kepala Divisi Sales & Admin melihat semua sales + total tim.
 // - Revisi 2026-12-02: periode bulan/kuartal/tahun, pilih beberapa sales sekaligus, revenue/COGS/gross profit, daftar Win/Lost.
 // - Revisi 2026-12-04: revenue hanya dari opportunity Win yang SUDAH di-invoice, diakui per tanggal termin (sisanya per tanggal
-//   invoice) — pembayaran 2027 masuk revenue 2027 (`revenueRecognition`); rekap revenue per tahun. Nilai Win & pencapaian
-//   target tetap menurut tanggal closing.
+//   invoice) — pembayaran 2027 masuk revenue 2027 (`revenueRecognition`); rekap revenue per tahun. Nilai PO Win tetap menurut
+//   tanggal closing.
 // - Revisi #3 2026-12-04: invoice per tagihan (termin / item tanpa termin) — revenue = tagihan yang sudah di-invoice, diakui
-//   di tanggal invoice-nya. Nilai Win (nilai kontrak) tetap menurut tanggal closing, ditambah pembagian menurut tahun jatuh
+//   di tanggal invoice-nya. Nilai PO Win (nilai kontrak) tetap menurut tanggal closing, ditambah pembagian menurut tahun jatuh
 //   tempo termin (supaya terlihat bagian 2027 dari kontrak yang closing 2026) dan rekap per sales process.
 import type { Prisma, PrismaClient, SalesProcess } from "@/generated/prisma/client";
 import { jakartaDateTime } from "@/lib/attendance";
 import { toJakartaIsoDate } from "@/lib/format";
-import { amountByDueYear, billingUnits, opportunityTitle, revenueRecognition, SALES_STAGES, weightedAmount } from "@/lib/sales";
+import { amountByDueYear, billingUnits, billLabel, grossProfitPercent, itemCategoryLabel, opportunityTitle, revenueRecognition, SALES_STAGES, weightedAmount } from "@/lib/sales";
 import type { SalesTargetInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
@@ -25,20 +25,20 @@ import { visibleOpportunityWhere } from "./sales-opportunity";
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
-export type YearTargets = { yearly: number | null; months: (number | null)[] };
+export type YearTargets = { yearly: number | null; quarters: (number | null)[] };
 
-const emptyTargets = (): YearTargets => ({ yearly: null, months: Array.from({ length: 12 }, () => null) });
+const emptyTargets = (): YearTargets => ({ yearly: null, quarters: [null, null, null, null] });
 
-/** Target efektif sebuah periode (`month` 0 = setahun). `derived` = dihitung dari target tahunan/bulanan lain. */
-export function effectiveTarget(targets: YearTargets, month: number): { amount: number | null; derived: boolean } {
-  if (month === 0) {
+/** Target efektif kuartal 1–4 (`quarter` 0 = setahun). `derived` = dihitung dari target tahunan/kuartal lain. */
+export function effectiveTarget(targets: YearTargets, quarter: number): { amount: number | null; derived: boolean } {
+  if (quarter === 0) {
     if (targets.yearly !== null) return { amount: targets.yearly, derived: false };
-    const filled = targets.months.filter((m): m is number => m !== null);
+    const filled = targets.quarters.filter((q): q is number => q !== null);
     return filled.length ? { amount: filled.reduce((a, b) => a + b, 0), derived: true } : { amount: null, derived: false };
   }
-  const own = targets.months[month - 1];
+  const own = targets.quarters[quarter - 1];
   if (own !== null) return { amount: own, derived: false };
-  return targets.yearly !== null ? { amount: Math.round(targets.yearly / 12), derived: true } : { amount: null, derived: false };
+  return targets.yearly !== null ? { amount: Math.round(targets.yearly / 4), derived: true } : { amount: null, derived: false };
 }
 
 async function loadTargets(db: Db, year: number, userIds: string[]): Promise<Map<string, YearTargets>> {
@@ -46,8 +46,8 @@ async function loadTargets(db: Db, year: number, userIds: string[]): Promise<Map
   const map = new Map<string, YearTargets>(userIds.map((id) => [id, emptyTargets()]));
   for (const row of rows) {
     const targets = map.get(row.userId)!;
-    if (row.month === 0) targets.yearly = Number(row.amount);
-    else targets.months[row.month - 1] = Number(row.amount);
+    if (row.quarter === 0) targets.yearly = Number(row.amount);
+    else targets.quarters[row.quarter - 1] = Number(row.amount);
   }
   return map;
 }
@@ -73,20 +73,20 @@ export async function saveTargets(db: PrismaClient, actor: Actor, userId: string
     const owners = await listSalesOwners(tx);
     if (!owners.some((owner) => owner.id === userId)) throw new ServiceError("Target hanya untuk akun Sales yang aktif");
 
-    const before = await tx.salesTarget.findMany({ where: { userId, year }, orderBy: { month: "asc" } });
-    const values = [input.yearly, ...input.months];
-    for (const [month, amount] of values.entries()) {
+    const before = await tx.salesTarget.findMany({ where: { userId, year }, orderBy: { quarter: "asc" } });
+    const values = [input.yearly, ...input.quarters];
+    for (const [quarter, amount] of values.entries()) {
       if (amount === null) {
-        await tx.salesTarget.deleteMany({ where: { userId, year, month } });
+        await tx.salesTarget.deleteMany({ where: { userId, year, quarter } });
       } else {
         await tx.salesTarget.upsert({
-          where: { userId_year_month: { userId, year, month } },
-          create: { userId, year, month, amount: BigInt(amount), updatedById: actor.id },
+          where: { userId_year_quarter: { userId, year, quarter } },
+          create: { userId, year, quarter, amount: BigInt(amount), updatedById: actor.id },
           update: { amount: BigInt(amount), updatedById: actor.id },
         });
       }
     }
-    const after = await tx.salesTarget.findMany({ where: { userId, year }, orderBy: { month: "asc" } });
+    const after = await tx.salesTarget.findMany({ where: { userId, year }, orderBy: { quarter: "asc" } });
     await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "SalesTarget", entityId: `${userId}:${year}`, before, after });
   });
 }
@@ -111,13 +111,12 @@ export function periodRange(year: number, period: ReportPeriod) {
   return { start: `${year}-${mm(first)}-01`, end: `${year}-${mm(last)}-${String(lastDay).padStart(2, "0")}` };
 }
 
-/** Target efektif periode: setahun = `effectiveTarget(…, 0)`; kuartal = Σ target efektif tiga bulannya. */
+/** Target efektif periode: setahun, kuartal, atau bulan (= target kuartalnya ÷ 3, selalu turunan). */
 export function periodTarget(targets: YearTargets, period: ReportPeriod): { amount: number | null; derived: boolean } {
   if (period.kind === "year") return effectiveTarget(targets, 0);
-  if (period.kind === "month") return effectiveTarget(targets, period.month);
-  const parts = periodMonths(period).map((m) => effectiveTarget(targets, m));
-  if (parts.every((p) => p.amount === null)) return { amount: null, derived: false };
-  return { amount: parts.reduce((sum, p) => sum + (p.amount ?? 0), 0), derived: parts.some((p) => p.derived || p.amount === null) };
+  if (period.kind === "quarter") return effectiveTarget(targets, period.quarter);
+  const { amount } = effectiveTarget(targets, Math.ceil(period.month / 3));
+  return amount === null ? { amount: null, derived: false } : { amount: Math.round(amount / 3), derived: true };
 }
 
 export type ReportRow = {
@@ -125,13 +124,13 @@ export type ReportRow = {
   name: string;
   target: number | null;
   targetDerived: boolean;
-  /** Nilai Win = nilai kontrak opportunity Win menurut tanggal closing (bukan revenue). */
+  /** Nilai PO Win = nilai kontrak opportunity Win menurut tanggal closing (bukan revenue). */
   wonAmount: number;
   wonCount: number;
   lostCount: number;
   /** Persentase keberhasilan = Win / (Win + Lost); null bila belum ada yang closing di periode. */
   winRate: number | null;
-  /** Pencapaian target (%); null bila tidak ada target. */
+  /** Pencapaian revenue (%) = revenue ÷ target; null bila tidak ada target. */
   achievement: number | null;
   /** Revenue diakui di periode: tagihan (termin / item tanpa termin) yang sudah di-invoice, menurut tanggal invoice. */
   revenue: number;
@@ -147,12 +146,13 @@ export type ReportRow = {
 };
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
-const marginOf = (grossProfit: number, revenue: number) => (revenue > 0 ? Math.round((grossProfit / revenue) * 1000) / 10 : null);
+const marginOf = grossProfitPercent;
 
 /**
  * Laporan hasil penjualan untuk satu periode (bulan / kuartal / tahun) dan sales terpilih (`userIds`, kosong = semua yang
  * terlihat; 2026-12-02 bisa beberapa sekaligus): per sales + total, revenue/COGS/gross profit, daftar Win/Lost, rekap
- * COGS per vendor, rincian bulanan setahun (grafik Win vs target), dan alasan Lost. Pipeline (Pending) = posisi saat ini.
+ * COGS per vendor, asal angka revenue per tagihan (`revenueItems`), revenue vs target per kuartal (grafik), dan alasan Lost.
+ * Pipeline (Pending) = posisi saat ini.
  */
 export async function salesReport(db: Db, viewer: Actor, year: number, period: ReportPeriod, userIds: string[] = []) {
   const seeAll = await seesAllSales(db, viewer);
@@ -178,14 +178,22 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
         closedDate: true,
         createdAt: true,
         lostReason: true,
+        salesOrderNo: true,
         salesProcess: true,
         customer: { select: { name: true } },
         items: {
           orderBy: { sortOrder: "asc" },
           select: {
+            id: true,
+            description: true,
+            category: true,
+            licenseTerm: true,
+            serviceProvider: true,
+            hardwareType: true,
             quantity: true,
             unitPrice: true,
             unitCost: true,
+            paymentMode: true,
             invoicedAt: true,
             vendor: { select: { name: true } },
             terms: { orderBy: { sortOrder: "asc" }, select: { dueDate: true, amount: true, cogsAmount: true, invoicedAt: true } },
@@ -210,6 +218,7 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     const iso = (date: Date | null) => (date ? toJakartaIsoDate(date) : null);
     // Tagihan per item (vendor ikut, untuk rekap COGS per vendor); revenue hanya tagihan yang sudah di-invoice.
     const itemUnits = o.items.map((item) => ({
+      item,
       vendor: item.vendor?.name ?? null,
       units: billingUnits({
         quantity: item.quantity,
@@ -225,7 +234,21 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
       }),
     }));
     const units = itemUnits.flatMap((entry) => entry.units);
-    const recognized = o.status === "WON" ? itemUnits.flatMap((entry) => revenueRecognition(entry.units).map((part) => ({ ...part, vendor: entry.vendor }))) : [];
+    const recognized =
+      o.status === "WON"
+        ? itemUnits.flatMap(({ item, vendor, units: bills }) =>
+            bills.flatMap((bill, index) =>
+              revenueRecognition([bill]).map((part) => ({
+                ...part,
+                vendor,
+                key: `${item.id}:${index}`,
+                itemName: item.description,
+                typeLabel: itemCategoryLabel(item),
+                termLabel: billLabel(item.paymentMode, index, item.terms.length),
+              })),
+            ),
+          )
+        : [];
     return {
       ...o,
       amount,
@@ -258,7 +281,7 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
       wonCount: won.length,
       lostCount: lost.length,
       winRate: pct(won.length, won.length + lost.length),
-      achievement: target.amount ? pct(wonAmount, target.amount) : null,
+      achievement: target.amount ? pct(revenue, target.amount) : null,
       revenue,
       cogs,
       grossProfit: revenue - cogs,
@@ -274,7 +297,7 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   const teamTarget = rows.some((row) => row.target !== null) ? sumOf("target") : null;
   const wonCount = sumOf("wonCount");
   const lostCount = sumOf("lostCount");
-  const targetedWonAmount = rows.filter((row) => row.target !== null).reduce((sum, row) => sum + row.wonAmount, 0);
+  const targetedRevenue = rows.filter((row) => row.target !== null).reduce((sum, row) => sum + row.revenue, 0);
   const wonAmount = sumOf("wonAmount");
   const revenue = sumOf("revenue");
   const cogs = sumOf("cogs");
@@ -285,9 +308,9 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     wonCount,
     lostCount,
     winRate: pct(wonCount, wonCount + lostCount),
-    // Pencapaian tim hanya dari sales yang punya target (Win sales tanpa target tidak menggelembungkan persentase).
-    targetedWonAmount,
-    achievement: teamTarget ? pct(targetedWonAmount, teamTarget) : null,
+    // Pencapaian tim hanya dari sales yang punya target (revenue sales tanpa target tidak menggelembungkan persentase).
+    targetedRevenue,
+    achievement: teamTarget ? pct(targetedRevenue, teamTarget) : null,
     revenue,
     cogs,
     grossProfit: revenue - cogs,
@@ -298,14 +321,43 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     activitiesDone: sumOf("activitiesDone"),
   };
 
-  // Rincian bulanan setahun (grafik) untuk sales terpilih.
-  const monthly = Array.from({ length: 12 }, (_, index) => {
-    const m = index + 1;
-    const range = periodRange(year, { kind: "month", month: m });
+  // Revenue vs target per kuartal setahun (grafik) untuk sales terpilih.
+  const quarterly = [1, 2, 3, 4].map((quarter) => {
+    const range = periodRange(year, { kind: "quarter", quarter });
     const won = deals.filter((o) => o.status === "WON" && inRange(o.closed, range.start, range.end));
-    const monthTargets = ids.map((id) => effectiveTarget(targets.get(id)!, m).amount).filter((t): t is number => t !== null);
-    return { month: m, wonAmount: won.reduce((sum, o) => sum + o.amount, 0), wonCount: won.length, target: monthTargets.length ? monthTargets.reduce((a, b) => a + b, 0) : null };
+    const parts = deals.flatMap((o) => o.recognized).filter((part) => inRange(part.date, range.start, range.end));
+    const quarterTargets = ids.map((id) => effectiveTarget(targets.get(id)!, quarter).amount).filter((t): t is number => t !== null);
+    return {
+      quarter,
+      revenue: parts.reduce((sum, part) => sum + part.revenue, 0),
+      wonAmount: won.reduce((sum, o) => sum + o.amount, 0),
+      wonCount: won.length,
+      target: quarterTargets.length ? quarterTargets.reduce((a, b) => a + b, 0) : null,
+    };
   });
+
+  // Asal angka revenue di periode: setiap tagihan yang sudah di-invoice (terbaru dulu). Jumlahnya = revenue di kartu & tabel.
+  const revenueItems = deals
+    .flatMap((o) =>
+      o.recognized
+        .filter((part) => inRange(part.date, start, end))
+        .map((part) => ({
+          key: part.key,
+          date: part.date,
+          opportunityId: o.id,
+          number: o.number,
+          title: opportunityTitle(o.customer.name, o.name),
+          salesOrderNo: o.salesOrderNo,
+          ownerId: o.ownerId,
+          ownerName: nameOf.get(o.ownerId) ?? "—",
+          itemName: part.itemName,
+          typeLabel: part.typeLabel,
+          termLabel: part.termLabel,
+          revenue: part.revenue,
+          cogs: part.cogs,
+        })),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date) || a.number.localeCompare(b.number));
 
   // Daftar Win / Lost di periode (terbaru dulu).
   const closedDeals = closedInPeriod
@@ -313,7 +365,19 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
       id: o.id,
       number: o.number,
       title: opportunityTitle(o.customer.name, o.name),
+      salesOrderNo: o.salesOrderNo,
+      ownerId: o.ownerId,
       ownerName: nameOf.get(o.ownerId) ?? "—",
+      /** Rincian barang penjualan ini (2026-12-10). */
+      items: o.items.map((item) => ({
+        id: item.id,
+        name: item.description,
+        typeLabel: itemCategoryLabel(item),
+        vendor: item.vendor?.name ?? null,
+        quantity: item.quantity,
+        total: item.quantity * Number(item.unitPrice),
+        cogs: item.unitCost === null ? 0 : item.quantity * Number(item.unitCost),
+      })),
       status: o.status as "WON" | "LOST",
       closedDate: o.closed!,
       amount: o.amount,
@@ -354,10 +418,6 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   // Tagihan opportunity Win yang belum di-invoice (belum masuk revenue), semua periode.
   const pendingUnits = deals.filter((o) => o.status === "WON").flatMap((o) => o.units.filter((u) => !u.invoicedAt));
 
-  // Nilai Win di periode menurut tahun jatuh tempo termin.
-  const wonInPeriod = closedInPeriod.filter((o) => o.status === "WON");
-  const wonByDueYear = amountByDueYear(wonInPeriod.flatMap((o) => o.units));
-
   // Win / Lost per sales process di periode (null = belum diisi, data lama).
   const processes = new Map<SalesProcess | null, { process: SalesProcess | null; wonCount: number; wonAmount: number; lostCount: number }>();
   for (const o of closedInPeriod) {
@@ -380,13 +440,13 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   return {
     rows,
     total,
-    monthly,
+    quarterly,
+    revenueItems,
     closedDeals,
     vendorCogs,
     revenueByYear,
-    wonByDueYear,
     byProcess,
-    pendingInvoice: { count: pendingUnits.length, amount: pendingUnits.reduce((sum, u) => sum + u.amount, 0) },
+    pendingInvoice: { count: pendingUnits.length, amount: pendingUnits.reduce((sum, u) => sum + u.amount, 0), byDueYear: amountByDueYear(pendingUnits) },
     lostReasons,
     seesAll: seeAll,
     people,
@@ -395,9 +455,9 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
 }
 
 /** Pipeline per stage (opportunity Pending yang terlihat): jumlah, nilai, dan forecast tertimbang. */
-export async function pipelineByStage(db: Db, viewer: Actor) {
+export async function pipelineByStage(db: Db, viewer: Actor, options: { onlyMine?: boolean } = {}) {
   const pending = await db.salesOpportunity.findMany({
-    where: { ...(await visibleOpportunityWhere(db, viewer)), status: "PENDING" },
+    where: { ...(await visibleOpportunityWhere(db, viewer)), status: "PENDING", ...(options.onlyMine ? { ownerId: viewer.id } : {}) },
     select: { stage: true, amount: true },
   });
   return SALES_STAGES.map((stage) => {
@@ -406,6 +466,8 @@ export async function pipelineByStage(db: Db, viewer: Actor) {
     return { stage, count: items.length, amount, weighted: weightedAmount(amount, stage, "PENDING") };
   });
 }
+
+export type SalesReport = Awaited<ReturnType<typeof salesReport>>;
 
 /** Tahun yang bisa dipilih di laporan/target: tahun berjalan ± data yang ada. */
 export async function reportYears(db: Db, currentYear: number): Promise<number[]> {

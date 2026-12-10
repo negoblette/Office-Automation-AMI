@@ -19,20 +19,19 @@ import { DraftNotice, useFormDraft, useUnsavedChangesGuard } from "@/components/
 import { useActionSubmit } from "@/components/form/use-action-submit";
 import { useFeedback } from "@/components/shared/feedback";
 import { Button, buttonVariants } from "@/components/ui/button";
-import type { SalesItemCategory, SalesPaymentMode } from "@/generated/prisma/enums";
+import type { SalesPaymentMode } from "@/generated/prisma/enums";
 import { formatDate, formatRupiah } from "@/lib/format";
 import {
   AMI_COMPANY_NAME,
+  formatPercent,
+  grossProfitPercent,
   opportunityCogs,
   opportunityTitle,
   opportunityTotal,
   PAYMENT_MODE_UNSET_LABEL,
   paymentSchedule,
-  SALES_ITEM_CATEGORY_LABEL,
-  SALES_LICENSE_TERM_LABEL,
   SALES_PAYMENT_MODE_LABEL,
   SALES_PROCESS_LABEL,
-  SALES_SERVICE_PROVIDER_LABEL,
   SALES_STAGE_LABEL,
   SALES_STAGE_PROBABILITY,
   SALES_STAGES,
@@ -41,6 +40,7 @@ import {
 import type { OpportunityFormOptions } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
 import { salesOpportunitySchema } from "@/lib/validators/sales";
+import { ItemTypeFields } from "../item-type-fields";
 import { saveOpportunityAction } from "./actions";
 import { emptyInstallment, emptyItem } from "./form-defaults";
 
@@ -53,9 +53,6 @@ const MAX_INSTALLMENTS = 36;
 
 const stageOptions = SALES_STAGES.map((stage) => ({ value: stage, label: `${SALES_STAGE_LABEL[stage]} · ${SALES_STAGE_PROBABILITY[stage]}%` }));
 const toOptions = <T extends string>(labels: Record<T, string>) => (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
-const categoryOptions = toOptions(SALES_ITEM_CATEGORY_LABEL);
-const licenseOptions = toOptions(SALES_LICENSE_TERM_LABEL);
-const serviceOptions = toOptions(SALES_SERVICE_PROVIDER_LABEL);
 const processOptions = toOptions(SALES_PROCESS_LABEL);
 
 /** Nilai item yang sedang diisi (qty × harga jual), 0 bila belum valid. */
@@ -195,7 +192,7 @@ export function OpportunityForm({
             />
             <SelectInputField name="salesProcess" label="Sales process" required options={processOptions} placeholder="Pilih sales process…" />
             <DateInputField name="expectedCloseDate" label="Perkiraan closing" required />
-            <TextInputField name="salesOrderNo" label="Nomor SO" placeholder="Opsional" autoComplete="off" />
+            <TextInputField name="salesOrderNo" label="Nomor SO" placeholder="Sesuai dengan no SO Ukirama" autoComplete="off" />
             {options.owners && <SelectInputField name="ownerId" label="Sales pemilik" required options={options.owners} />}
             <TextareaField name="notes" label="Catatan" rows={3} className="sm:col-span-2" />
           </FormSection>
@@ -257,24 +254,34 @@ function MoneyField({ name, label, required, hint, placeholder }: { name: string
   );
 }
 
-function SuggestField({ name, label, suggestions, placeholder }: { name: string; label: string; suggestions: readonly string[]; placeholder?: string }) {
+type CatalogItem = OpportunityFormOptions["catalog"][number];
+
+/** Nama barang dengan saran dari Database Item (2026-12-10); nama lain tetap boleh diketik. */
+function ItemNameField({ index, catalog, onPick }: { index: number; catalog: CatalogItem[]; onPick: (item: CatalogItem) => void }) {
   const form = useTypedForm();
+  const name = `items.${index}.description` as const;
   const error = useNestedError(name);
+  if (!catalog.length) return <TextInputField name={name} label="Nama barang / jasa" required placeholder="mis. Lisensi Microsoft 365 E3" />;
   return (
-    <FormField label={label} htmlFor={name} error={error}>
+    <FormField label="Nama barang / jasa" htmlFor={name} required error={error} hint="Pilih dari Database Item atau ketik sendiri.">
       <Controller
         control={form.control}
-        name={name as `items.${number}.hardwareType`}
+        name={name}
         render={({ field }) => (
           <AutocompleteInput
             id={name}
             value={(field.value as string) ?? ""}
             onChange={field.onChange}
+            onPick={(label) => {
+              const item = catalog.find((entry) => entry.label === label);
+              if (item) onPick(item);
+            }}
             onBlur={field.onBlur}
             inputRef={field.ref}
-            suggestions={suggestions}
-            placeholder={placeholder}
-            emptyText="Belum pernah dipakai — tetap bisa disimpan"
+            suggestions={catalog.map((entry) => entry.label)}
+            placeholder="mis. Lisensi Microsoft 365 E3"
+            emptyText="Tidak ada di Database Item — tetap bisa dipakai"
+            aria-required
             aria-invalid={error ? true : undefined}
             aria-describedby={fieldDescriptionId(name)}
           />
@@ -292,7 +299,7 @@ function VendorField({ index, options }: { index: number; options: OpportunityFo
   const name = `items.${index}.vendorId` as const;
   const error = useNestedError(name);
   const [category, provider, vendorId] = useWatch({ control: form.control, name: [`items.${index}.category`, `items.${index}.serviceProvider`, name] });
-  // Services Local AMI tanpa vendor & perusahaan sendiri belum ada di master → dibuat otomatis saat disimpan.
+  // Services Internal tanpa vendor & perusahaan sendiri belum ada di master → dibuat otomatis saat disimpan.
   const autoAmi = category === "SERVICE" && provider === "LOCAL_AMI" && !vendorId;
   return (
     <FormField
@@ -378,7 +385,9 @@ function ItemsSection({ options }: { options: OpportunityFormOptions }) {
           </div>
           <div className="flex items-center gap-2">
             <dt className="text-muted-foreground">Gross profit</dt>
-            <dd className={cn("font-semibold tabular-nums", total - cogs < 0 && "text-danger")}>{formatRupiah(total - cogs)}</dd>
+            <dd className={cn("font-semibold tabular-nums", total - cogs < 0 && "text-danger")}>
+              {formatRupiah(total - cogs)} ({formatPercent(grossProfitPercent(total - cogs, total))})
+            </dd>
           </div>
         </dl>
       </div>
@@ -386,15 +395,17 @@ function ItemsSection({ options }: { options: OpportunityFormOptions }) {
   );
 }
 
-function PaymentModeToggle({ index }: { index: number }) {
+/** Pilihan cara bayar; `required` (dialog Win) = tanpa pilihan "Belum diatur". */
+function PaymentModeToggle({ index, required }: { index: number; required: boolean }) {
   const form = useTypedForm();
+  const modes = Object.keys(SALES_PAYMENT_MODE_LABEL) as SalesPaymentMode[];
   return (
     <Controller
       control={form.control}
       name={`items.${index}.paymentMode`}
       render={({ field }) => (
-        <div role="radiogroup" aria-label={`Cara bayar item ${index + 1}`} className="inline-flex w-fit flex-wrap rounded-lg bg-muted p-1">
-          {(["", ...Object.keys(SALES_PAYMENT_MODE_LABEL)] as ("" | SalesPaymentMode)[]).map((mode) => (
+        <div id={field.name} tabIndex={-1} role="radiogroup" aria-label={`Cara bayar item ${index + 1}`} className="inline-flex w-fit flex-wrap rounded-lg bg-muted p-1">
+          {(required ? modes : (["", ...modes] as const)).map((mode) => (
             <button
               key={mode || "unset"}
               type="button"
@@ -406,6 +417,7 @@ function PaymentModeToggle({ index }: { index: number }) {
                 if (mode === "INSTALLMENT" && !(form.getValues(`items.${index}.installments`) ?? []).length) {
                   form.setValue(`items.${index}.installments`, [emptyInstallment(), emptyInstallment()]);
                 }
+                form.clearErrors([`items.${index}.paymentMode`, `items.${index}.fullDueDate`, `items.${index}.installments`]);
               }}
               className={cn("rounded-md px-4 py-1.5 text-sm font-medium", (field.value || "") === mode ? "bg-background shadow-sm" : "text-muted-foreground")}
             >
@@ -415,6 +427,42 @@ function PaymentModeToggle({ index }: { index: number }) {
         </div>
       )}
     />
+  );
+}
+
+/**
+ * Cara bayar satu item: penuh (tanggal) atau cicil (termin). Dipakai form opportunity (opsional) dan dialog Win (`required`,
+ * 2026-12-10: wajib lengkap). Form induknya harus punya `items.<index>` dengan paymentMode, fullDueDate & installments.
+ */
+export function ItemPaymentFields({ index, total, cogs, required = false }: { index: number; total: number; cogs: number; required?: boolean }) {
+  const form = useTypedForm();
+  const base = `items.${index}` as const;
+  const mode = useWatch({ control: form.control, name: `${base}.paymentMode` });
+  const error = useNestedError(`${base}.paymentMode`);
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-panel/60 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-sm font-semibold">
+          Pembayaran
+          {required && <span className="text-red-ink"> *</span>}
+        </span>
+        <PaymentModeToggle index={index} required={required} />
+      </div>
+      {error && <p className="text-sm font-semibold text-danger">{error}</p>}
+      {mode === "INSTALLMENT" ? (
+        <Installments index={index} total={total} cogs={cogs} required={required} />
+      ) : mode === "FULL" ? (
+        <DateInputField
+          name={`${base}.fullDueDate`}
+          label="Tanggal bayar"
+          required={required}
+          hint={required ? undefined : "Opsional; wajib diisi sebelum Win."}
+          className="max-w-56"
+        />
+      ) : (
+        !required && <p className="text-sm text-muted-foreground">Cara bayar boleh diatur nanti, wajib diisi sebelum Win.</p>
+      )}
+    </div>
   );
 }
 
@@ -435,13 +483,12 @@ function ItemCard({
   const form = useTypedForm();
   const base = `items.${index}` as const;
   const item = useWatch({ control: form.control, name: base });
-  const category = item?.category as SalesItemCategory | undefined;
   const total = itemTotal(item);
   const cogs = item ? opportunityCogs([item]) : 0;
 
-  // Services Local AMI → vendor otomatis perusahaan sendiri (2026-12-04); pindah dari Local AMI → vendor AMI dikosongkan.
+  // Services Internal → vendor otomatis perusahaan sendiri (2026-12-04); pindah dari Internal → vendor AMI dikosongkan.
   // Hanya saat pilihan diubah user (bukan saat form dibuka), jadi vendor yang sudah tersimpan tidak tertimpa.
-  const provider = category === "SERVICE" ? ((item?.serviceProvider as string) ?? "") : "";
+  const provider = item?.category === "SERVICE" ? ((item?.serviceProvider as string) ?? "") : "";
   const previousProvider = useRef(provider);
   useEffect(() => {
     if (previousProvider.current === provider) return;
@@ -452,6 +499,21 @@ function ItemCard({
     }
     previousProvider.current = provider;
   }, [provider, index, form, options.amiVendorId]);
+
+  /** Dipilih dari Database Item → SKU, jenis & vendor ikut terisi (tetap bisa diubah). */
+  const fillFromCatalog = (picked: CatalogItem) => {
+    const set = (field: "description" | "sku" | "category" | "licenseTerm" | "serviceProvider" | "hardwareType" | "vendorId", value: string) =>
+      form.setValue(`${base}.${field}`, value, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+    // Vendor diisi di sini, jadi efek "Internal → vendor AMI" di atas tidak perlu jalan lagi.
+    previousProvider.current = picked.category === "SERVICE" ? (picked.serviceProvider ?? "") : "";
+    set("description", picked.name);
+    set("sku", picked.sku ?? "");
+    set("category", picked.category);
+    set("licenseTerm", picked.licenseTerm ?? "");
+    set("serviceProvider", picked.serviceProvider ?? "");
+    set("hardwareType", picked.hardwareType ?? "");
+    set("vendorId", picked.vendorId ?? (picked.serviceProvider === "LOCAL_AMI" ? (options.amiVendorId ?? "") : ""));
+  };
 
   return (
     <section aria-label={`Item ${index + 1}`}>
@@ -471,14 +533,11 @@ function ItemCard({
       </div>
       <div className="flex flex-col gap-4 px-5 pt-3 pb-5 sm:px-6">
         <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <TextInputField name={`${base}.description`} label="Nama barang / jasa" required placeholder="mis. Lisensi Microsoft 365 E3" />
+          <ItemNameField index={index} catalog={options.catalog} onPick={fillFromCatalog} />
           <TextInputField name={`${base}.sku`} label="SKU" placeholder="Opsional" autoComplete="off" />
         </div>
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
-          <SelectInputField name={`${base}.category`} label="Jenis" required options={categoryOptions} />
-          {category === "LICENSE" && <SelectInputField name={`${base}.licenseTerm`} label="License" required options={licenseOptions} placeholder="Subscription / Perpetual" />}
-          {category === "SERVICE" && <SelectInputField name={`${base}.serviceProvider`} label="Services" required options={serviceOptions} placeholder="Local / External AMI" />}
-          {category === "HARDWARE" && <SuggestField name={`${base}.hardwareType`} label="Jenis hardware" suggestions={options.hardwareTypes} placeholder="mis. Server" />}
+          <ItemTypeFields prefix={`${base}.`} hardwareTypes={options.hardwareTypes} />
           <VendorField index={index} options={options} />
         </div>
         <div className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)]">
@@ -494,33 +553,24 @@ function ItemCard({
             COGS <span className="font-semibold text-foreground tabular-nums">{formatRupiah(cogs)}</span>
           </span>
           <span>
-            GP <span className={cn("font-semibold tabular-nums", total - cogs < 0 ? "text-danger" : "text-foreground")}>{formatRupiah(total - cogs)}</span>
+            GP{" "}
+            <span className={cn("font-semibold tabular-nums", total - cogs < 0 ? "text-danger" : "text-foreground")}>
+              {formatRupiah(total - cogs)} ({formatPercent(grossProfitPercent(total - cogs, total))})
+            </span>
           </span>
         </p>
 
-        <div className="flex flex-col gap-3 rounded-xl bg-panel/60 p-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-semibold">Pembayaran</span>
-            <PaymentModeToggle index={index} />
-          </div>
-          {item?.paymentMode === "INSTALLMENT" ? (
-            <Installments index={index} total={total} cogs={cogs} />
-          ) : item?.paymentMode === "FULL" ? (
-            <DateInputField name={`${base}.fullDueDate`} label="Tanggal bayar" hint="Opsional; bila diisi muncul di Termin Pembayaran." className="max-w-56" />
-          ) : (
-            <p className="text-sm text-muted-foreground">Cara bayar boleh diatur nanti.</p>
-          )}
-        </div>
+        <ItemPaymentFields index={index} total={total} cogs={cogs} />
       </div>
     </section>
   );
 }
 
 /**
- * Termin cicilan satu item: tanggal (opsional) + nominal + COGS (opsional, 2026-12-04) + keterangan; bila ada termin, totalnya
+ * Termin cicilan satu item: tanggal (opsional, wajib di dialog Win = `required`) + nominal + COGS (opsional, 2026-12-04) + keterangan; bila ada termin, totalnya
  * wajib = nilai item. COGS termin kosong = dibagi otomatis sebanding nominal (`termCogsSplit`).
  */
-function Installments({ index, total, cogs }: { index: number; total: number; cogs: number }) {
+function Installments({ index, total, cogs, required }: { index: number; total: number; cogs: number; required: boolean }) {
   const form = useTypedForm();
   const name = `items.${index}.installments` as const;
   const { fields, append, remove, replace } = useFieldArray({ control: form.control, name });
@@ -559,12 +609,15 @@ function Installments({ index, total, cogs }: { index: number; total: number; co
           key={field.id}
           className={cn(
             "grid gap-3 sm:items-start",
-            showCogs
-              ? "sm:grid-cols-2 xl:grid-cols-[minmax(0,10.5rem)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]"
-              : "sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,1.4fr)_auto]",
+            // Dialog Win lebih sempit dari halaman form → selalu dua kolom.
+            required
+              ? "border-b border-border pb-3 sm:grid-cols-2"
+              : showCogs
+                ? "sm:grid-cols-2 xl:grid-cols-[minmax(0,10.5rem)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]"
+                : "sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,1.4fr)_auto]",
           )}
         >
-          <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} hint="Tanggal opsional" />
+          <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} required={required} hint={required ? undefined : "Tanggal opsional"} />
           <MoneyField name={`${name}.${termIndex}.amount`} label="Nominal" required />
           {showCogs && (
             <MoneyField
@@ -654,7 +707,7 @@ function ScheduleSection() {
     <section className="rounded-2xl bg-card shadow-card">
       <div className="border-b border-border p-5 sm:px-6">
         <h2 className="text-[21px] font-semibold">Termin Pembayaran</h2>
-        <p className="text-sm text-muted-foreground">Diatur per item (opsional). Daftar ini otomatis mengikuti isian item.</p>
+        <p className="text-sm text-muted-foreground">Diatur per item, wajib lengkap sebelum Win. Daftar ini otomatis mengikuti isian item.</p>
       </div>
       {entries.length === 0 ? (
         <p className="p-5 text-sm text-muted-foreground sm:px-6">Belum ada termin.</p>

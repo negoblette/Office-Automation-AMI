@@ -37,8 +37,8 @@ const input = (values: Record<string, unknown> = {}) =>
     expectedCloseDate: "2027-03-31",
     notes: "",
     items: [
-      salesItem({ description: "Server rack 2U", category: "HARDWARE", hardwareType: "Server", vendorId, sku: "SRV-2U", quantity: "2", unitPrice: 50_000_000, unitCost: 40_000_000 }),
-      salesItem({ description: "Lisensi tahunan", category: "LICENSE", licenseTerm: "YEARLY", quantity: 10, unitPrice: "1.500.000" }),
+      salesItem({ description: "Server rack 2U", category: "HARDWARE", hardwareType: "Server", vendorId, sku: "SRV-2U", quantity: "2", unitPrice: 50_000_000, unitCost: 40_000_000, fullDueDate: "2027-01-31" }),
+      salesItem({ description: "Lisensi tahunan", category: "LICENSE", licenseTerm: "YEARLY", quantity: 10, unitPrice: "1.500.000", fullDueDate: "2027-01-31" }),
     ],
     ...values,
   });
@@ -85,14 +85,17 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     expect(detail.title).toBe("PT Contoh Pelanggan - Pengadaan Server 2027");
     expect(detail.items.map((i) => [itemCategoryLabel(i), i.vendor?.name ?? null, i.sku, i.cogs])).toEqual([
       ["Hardware · Server", "PT Distribusi", "SRV-2U", 80_000_000],
-      ["License · Subscription", null, null, null],
+      ["Non Hardware · Subscription", null, null, null],
     ]);
     // Dipilih sebagai vendor → diberi label Vendor; customer opportunity tetap berlabel Customer.
     expect((await testDb.customer.findUniqueOrThrow({ where: { id: vendorId } })).roles).toEqual(["CUSTOMER", "VENDOR"]);
     expect((await testDb.customer.findUniqueOrThrow({ where: { id: customerId } })).roles).toEqual(["CUSTOMER"]);
     expect(detail.cogs).toBe(80_000_000);
 
-    // License wajib Subscription/Perpetual, Services wajib Local/External; rincian jenis lain dikosongkan.
+    expect(itemCategoryLabel({ category: "LICENSE", licenseTerm: "LIFETIME" })).toBe("Non Hardware · Perpetual");
+    expect(itemCategoryLabel({ category: "WARRANTY" })).toBe("Non Hardware · Principal Warranty");
+    expect(itemCategoryLabel({ category: "SERVICE", serviceProvider: "LOCAL_AMI" })).toBe("Services · Internal");
+    // Non Hardware & Services wajib dipilih rinciannya; rincian jenis lain dikosongkan.
     const item = (values: Record<string, unknown>) => salesOpportunitySchema.safeParse({ ...input(), items: [salesItem(values)] });
     expect(item({ category: "LICENSE" }).success).toBe(false);
     expect(item({ category: "SERVICE" }).success).toBe(false);
@@ -317,9 +320,11 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
       setInvoiceUnit(testDb, sinta, invoiceUnitSchema.parse(invoiceDate ? { ...unit, invoiced: true, invoiceDate } : { ...unit, invoiced: false }));
     await expect(mark({ kind: "term", id: termIds[0] }, "2026-11-30")).rejects.toThrow("Hanya tagihan opportunity Win");
 
-    await setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "WON", closedDate: "2026-11-20" }));
+    // Data lama: Win sebelum 2026-12-10 boleh punya item tanpa termin (sekarang ditolak `requireWinPayments`), jadi ditulis langsung.
+    await testDb.salesOpportunity.update({ where: { id }, data: { status: "WON", closedDate: new Date("2026-11-20T00:00:00Z") } });
     const units = await listInvoiceUnits(testDb, sinta);
-    expect(units.map((unit) => [unit.kind, unit.itemLabel, unit.termLabel, unit.dueDate, unit.amount, unit.invoicedAt])).toEqual([
+    expect(units[0]).toMatchObject({ typeLabel: "Lainnya", typeFilter: "Lainnya", customerName: "PT Contoh Pelanggan", ownerId: sinta.id });
+    expect(units.map((unit) => [unit.kind, unit.itemName, unit.termLabel, unit.dueDate, unit.amount, unit.invoicedAt])).toEqual([
       ["term", "Lisensi 2 tahun", "Termin 1/2", "2026-11-25", 40, null],
       ["term", "Lisensi 2 tahun", "Termin 2/2", "2027-06-01", 60, null],
       ["item", "Instalasi", "Seluruh nilai item", null, 15, null],
@@ -355,7 +360,62 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     await expect(setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "PENDING" }))).resolves.toBeTruthy();
   });
 
-  it("Services Local AMI tanpa vendor → otomatis PT Artha Mitra Interdata (dibuat sekali, lalu dipakai ulang) (2026-12-04)", async () => {
+  it("Win wajib punya termin pembayaran lengkap; diisi lewat dialog Win (2026-12-10)", async () => {
+    const sinta = await actor("sinta");
+    const win = (id: string, items?: unknown[]) => setOpportunityStatus(testDb, sinta, id, opportunityStatusSchema.parse({ status: "WON", closedDate: "2026-11-30", items }));
+
+    const empty = await saveOpportunity(testDb, sinta, null, input({ name: "Tanpa item", items: [] }));
+    await expect(win(empty.id)).rejects.toThrow("Isi item dan termin pembayarannya dulu");
+
+    const { id } = await saveOpportunity(
+      testDb,
+      sinta,
+      null,
+      input({
+        items: [
+          salesItem({ description: "Server", unitPrice: 500, paymentMode: "" }),
+          salesItem({ description: "Support", category: "SERVICE", serviceProvider: "EXTERNAL_AMI", unitPrice: 300, paymentMode: "INSTALLMENT", installments: [{ dueDate: "", amount: 300 }] }),
+        ],
+      }),
+    );
+    await expect(win(id)).rejects.toThrow("Server: Cara bayar wajib dipilih");
+    expect((await getOpportunity(testDb, sinta, id))!.status).toBe("PENDING");
+
+    const [server, support] = (await getOpportunity(testDb, sinta, id))!.items;
+    const full = { id: server.id, quantity: 1, unitPrice: 500, unitCost: "", paymentMode: "FULL", fullDueDate: "2026-12-31", installments: [] };
+    const terms = (installments: unknown[], unitPrice = 300) => ({ id: support.id, quantity: 1, unitPrice, unitCost: "", paymentMode: "INSTALLMENT", fullDueDate: "", installments });
+    // Dicek di browser: tanggal wajib & total = nilai item.
+    const messages = (items: unknown[]) => opportunityStatusSchema.safeParse({ status: "WON", closedDate: "2026-11-30", items }).error?.issues.map((issue) => [issue.path.join("."), issue.message]);
+    expect(messages([{ ...full, fullDueDate: "" }])).toEqual([["items.0.fullDueDate", "Tanggal bayar wajib diisi"]]);
+    expect(messages([terms([{ dueDate: "", amount: 300 }])])).toEqual([["items.0.installments.0.dueDate", "Tanggal termin wajib diisi"]]);
+    expect(messages([terms([])])).toEqual([["items.0.installments", "Termin pembayaran wajib diisi"]]);
+    // Server memakai harga di database, bukan harga kiriman browser.
+    await expect(win(id, [full, terms([{ dueDate: "2027-01-01", amount: 100 }], 100)])).rejects.toThrow("harus sama dengan nilai item");
+    await expect(win(id, [full])).rejects.toThrow("baru saja berubah");
+
+    await win(id, [full, terms([{ dueDate: "2027-06-01", amount: 200, note: "Pelunasan" }, { dueDate: "2027-01-01", amount: 100, note: "DP" }])]);
+    const detail = (await getOpportunity(testDb, sinta, id))!;
+    expect(detail.status).toBe("WON");
+    expect(detail.items.map((item) => [item.paymentMode, item.terms.map((t) => [t.dueDate, t.amount, t.note])])).toEqual([
+      ["FULL", [["2026-12-31", 500, null]]],
+      ["INSTALLMENT", [["2027-01-01", 100, "DP"], ["2027-06-01", 200, "Pelunasan"]]],
+    ]);
+    expect((await listInvoiceUnits(testDb, sinta)).map((unit) => [unit.typeLabel, unit.termLabel])).toEqual([
+      ["Lainnya", "Bayar penuh"],
+      ["Services · External", "Termin 1/2"],
+      ["Services · External", "Termin 2/2"],
+    ]);
+
+    // Setelah Win, termin yang sudah lengkap tidak bisa dikosongkan lagi lewat Ubah.
+    await expect(saveOpportunity(testDb, sinta, id, input({ items: [salesItem({ description: "Server", unitPrice: 500, paymentMode: "" })] }))).rejects.toThrow(
+      "Opportunity Win wajib punya termin pembayaran lengkap",
+    );
+    // Win lama yang terminnya memang belum lengkap tetap bisa diubah.
+    await testDb.salesOpportunity.update({ where: { id: empty.id }, data: { status: "WON", closedDate: new Date("2026-11-01T00:00:00Z") } });
+    await expect(saveOpportunity(testDb, sinta, empty.id, input({ name: "Tanpa item", items: [], salesOrderNo: "SO-1" }))).resolves.toBeTruthy();
+  });
+
+  it("Services Internal tanpa vendor → otomatis PT Artha Mitra Interdata (dibuat sekali, lalu dipakai ulang) (2026-12-04)", async () => {
     const sinta = await actor("sinta");
     const amiItem = (values: Record<string, unknown> = {}) => salesItem({ description: "Instalasi", category: "SERVICE", serviceProvider: "LOCAL_AMI", ...values });
     expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBeNull();
@@ -364,7 +424,7 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     const ami = await testDb.customer.findFirstOrThrow({ where: { name: "PT Artha Mitra Interdata" } });
     expect(ami.roles).toEqual(["VENDOR"]);
     let detail = (await getOpportunity(testDb, sinta, first.id))!;
-    // Hanya Local AMI yang diisi otomatis; External AMI tetap tanpa vendor.
+    // Hanya Internal yang diisi otomatis; External tetap tanpa vendor.
     expect(detail.items.map((item) => item.vendor?.name ?? null)).toEqual(["PT Artha Mitra Interdata", null]);
     expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBe(ami.id);
 

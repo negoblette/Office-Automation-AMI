@@ -11,6 +11,9 @@ import { prisma } from "@/lib/db";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
 import {
   amountByDueYear,
+  billLabel,
+  formatPercent,
+  grossProfitPercent,
   itemCategoryLabel,
   OPPORTUNITY_STATUS_LABEL,
   OPPORTUNITY_STATUS_VARIANT,
@@ -54,7 +57,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
             key: term.id,
             dueDate: term.dueDate,
             itemLabel: item.description,
-            detail: [item.paymentMode === "FULL" ? "Bayar penuh" : `Termin ${index + 1}/${item.terms.length}`, term.note].filter(Boolean).join(" · "),
+            detail: [billLabel(item.paymentMode, index, item.terms.length), term.note].filter(Boolean).join(" · "),
             amount: term.amount,
             // COGS termin: diatur sendiri (mis. bayar vendor penuh di muka) atau dibagi sebanding nominal.
             cogs: item.cogs === null ? null : termCogsSplit(item.cogs, terms.map((t) => ({ amount: t.amount, cogs: t.cogsAmount })))[index],
@@ -81,7 +84,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
   const invoicedBills = bills.filter((bill) => bill.invoicedAt);
   const showBillCogs = bills.some((bill) => bill.cogs !== null);
   const grossProfit = opportunity.amount - opportunity.cogs;
-  const margin = opportunity.amount > 0 ? Math.round((grossProfit / opportunity.amount) * 1000) / 10 : null;
+  const margin = grossProfitPercent(grossProfit, opportunity.amount);
   const [activities, activityOptions] = await Promise.all([listActivities(prisma, user, { opportunityId: opportunity.id }), activityFormOptions(prisma, user)]);
 
   return (
@@ -99,7 +102,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Opportunity", href: "/sales/opportunity" }, { label: opportunity.number }]}
         actions={
           <div className="flex flex-wrap gap-2">
-            <StatusActions opportunityId={opportunity.id} status={opportunity.status} />
+            <StatusActions opportunityId={opportunity.id} status={opportunity.status} items={opportunity.items} />
             <Link href={`/sales/opportunity/${opportunity.id}/ubah`} className={buttonVariants({ variant: "outline", size: "lg" })}>
               <Pencil aria-hidden /> Ubah
             </Link>
@@ -124,7 +127,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
           <div>
             <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Gross profit</p>
             <p className={cn("text-xl font-bold tabular-nums", grossProfit < 0 && "text-danger")}>{formatRupiah(grossProfit)}</p>
-            {margin !== null && <p className="text-xs text-muted-foreground">Margin {margin.toLocaleString("id-ID")}%</p>}
+            {margin !== null && <p className="text-xs text-muted-foreground">GP {formatPercent(margin)}</p>}
           </div>
           <div>
             <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Win rate</p>
@@ -196,7 +199,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
       </section>
 
       <TableScroll as="section" label="Item opportunity" className="rounded-2xl bg-card shadow-card">
-        <table className="w-full min-w-[960px] text-sm">
+        <table className="w-full min-w-[1080px] text-sm">
           <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">Item</caption>
           {opportunity.items.length === 0 ? (
             <tbody>
@@ -216,6 +219,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                   <th className={cn(TH, "text-right")}>Total</th>
                   <th className={cn(TH, "text-right")}>Harga beli</th>
                   <th className={cn(TH, "text-right")}>COGS</th>
+                  <th className={cn(TH, "text-right")}>GP</th>
                   <th className={TH}>Pembayaran</th>
                 </tr>
               </thead>
@@ -233,6 +237,9 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                     <td className="px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(item.total)}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{item.unitCost === null ? "—" : formatRupiah(item.unitCost)}</td>
                     <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{item.cogs === null ? "—" : formatRupiah(item.cogs)}</td>
+                    <td className={cn("px-4 py-3 text-right whitespace-nowrap tabular-nums", item.total - (item.cogs ?? 0) < 0 && "text-danger")}>
+                      {formatRupiah(item.total - (item.cogs ?? 0))} ({formatPercent(grossProfitPercent(item.total - (item.cogs ?? 0), item.total))})
+                    </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {item.paymentMode ? SALES_PAYMENT_MODE_LABEL[item.paymentMode] : PAYMENT_MODE_UNSET_LABEL}
                       {item.paymentMode === "INSTALLMENT" && <span className="text-muted-foreground"> · {item.terms.length}×</span>}
@@ -248,6 +255,9 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                   <td className="px-4 py-3 text-right text-base font-bold whitespace-nowrap tabular-nums">{formatRupiah(opportunity.amount)}</td>
                   <td />
                   <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(opportunity.cogs)}</td>
+                  <td className={cn("px-4 py-3 text-right whitespace-nowrap tabular-nums", grossProfit < 0 && "text-danger")}>
+                    {formatRupiah(grossProfit)} ({formatPercent(margin)})
+                  </td>
                   <td />
                 </tr>
               </tfoot>

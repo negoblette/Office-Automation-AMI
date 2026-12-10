@@ -3,21 +3,21 @@
 import { useState } from "react";
 import type { SalesStage } from "@/generated/prisma/enums";
 import { formatRupiah } from "@/lib/format";
-import { formatCompactRupiah, MONTH_LONG, MONTH_SHORT, niceAxisMax, SALES_STAGE_LABEL, SALES_STAGE_PROBABILITY } from "@/lib/sales";
+import { formatCompactRupiah, niceAxisMax, quarterLabel, SALES_STAGE_LABEL, SALES_STAGE_PROBABILITY } from "@/lib/sales";
 import { cn } from "@/lib/utils";
 
-// Grafik Portal Sales (Tahap 5). Satu seri (Win) berwarna brand; target = penanda garis tinta (bentuk berbeda, bukan warna).
+// Grafik Portal Sales (Tahap 5). Satu seri (Revenue) berwarna brand; target = penanda garis tinta (bentuk berbeda, bukan warna).
 // Bar ≤ 24px, ujung data membulat 4px & rata di baseline, gridline hairline, label nilai selektif, tooltip saat hover/fokus.
 
-type MonthPoint = { month: number; wonAmount: number; wonCount: number; target: number | null };
+type QuarterPoint = { quarter: number; revenue: number; wonAmount: number; wonCount: number; target: number | null };
 
-/** Win per bulan vs target (kolom + penanda target). Tabel nilai lengkap ada di `<details>` di bawah grafik. */
-export function MonthlyWinChart({ data, year, title }: { data: MonthPoint[]; year: number; title: string }) {
+/** Revenue per kuartal vs target (kolom + penanda target). Tabel nilai lengkap ada di `<details>` di bawah grafik. */
+export function QuarterlyRevenueChart({ data, year, title }: { data: QuarterPoint[]; year: number; title: string }) {
   const [active, setActive] = useState<number | null>(null);
-  const max = niceAxisMax(Math.max(...data.map((d) => Math.max(d.wonAmount, d.target ?? 0))));
+  const max = niceAxisMax(Math.max(...data.map((d) => Math.max(d.revenue, d.target ?? 0))));
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
   const hasTarget = data.some((d) => d.target !== null);
-  const best = data.reduce((a, b) => (b.wonAmount > a.wonAmount ? b : a), data[0]);
+  const best = data.reduce((a, b) => (b.revenue > a.revenue ? b : a), data[0]);
   const point = active === null ? null : data[active];
 
   return (
@@ -25,12 +25,12 @@ export function MonthlyWinChart({ data, year, title }: { data: MonthPoint[]; yea
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-[19px] font-semibold">{title}</h2>
-          <p className="text-sm text-muted-foreground">Nilai opportunity Win per bulan {year} (menurut tanggal closing).</p>
+          <p className="text-sm text-muted-foreground">Tagihan yang sudah di-invoice per kuartal {year} (menurut tanggal invoice).</p>
         </div>
         {/* Legenda: dua jenis tanda (kolom & garis), selalu tampil. */}
         <ul className="flex flex-wrap gap-4 text-sm text-ink-2">
           <li className="flex items-center gap-2">
-            <span className="size-3 rounded-[3px] bg-brand" aria-hidden /> Win
+            <span className="size-3 rounded-[3px] bg-brand" aria-hidden /> Revenue
           </li>
           {hasTarget && (
             <li className="flex items-center gap-2">
@@ -54,31 +54,31 @@ export function MonthlyWinChart({ data, year, title }: { data: MonthPoint[]; yea
             {ticks.map((tick) => (
               <div key={tick} className="absolute inset-x-0 h-px bg-line" style={{ bottom: `${(tick / max) * 100}%` }} aria-hidden />
             ))}
-            <div className="absolute inset-0 grid grid-cols-12">
+            <div className="absolute inset-0 grid grid-cols-4">
               {data.map((d, index) => {
-                const height = (d.wonAmount / max) * 100;
+                const height = (d.revenue / max) * 100;
                 return (
                   <button
-                    key={d.month}
+                    key={d.quarter}
                     type="button"
                     className="group relative h-full cursor-default outline-none focus-visible:bg-panel/70"
                     onMouseEnter={() => setActive(index)}
                     onMouseLeave={() => setActive(null)}
                     onFocus={() => setActive(index)}
                     onBlur={() => setActive(null)}
-                    aria-label={`${MONTH_LONG[index]}: Win ${formatRupiah(d.wonAmount)}${d.target !== null ? `, target ${formatRupiah(d.target)}` : ""}`}
+                    aria-label={`${quarterLabel(d.quarter)}: revenue ${formatRupiah(d.revenue)}${d.target !== null ? `, target ${formatRupiah(d.target)}` : ""}`}
                   >
                     <span className={cn("absolute inset-x-0 top-0 bottom-0 rounded-md transition-colors", active === index && "bg-panel/70")} aria-hidden />
-                    {d.wonAmount > 0 && (
+                    {d.revenue > 0 && (
                       <span className="absolute bottom-0 left-1/2 w-[min(24px,60%)] -translate-x-1/2 rounded-t-[4px] bg-brand" style={{ height: `${height}%` }} aria-hidden />
                     )}
                     {d.target !== null && (
                       <span className="absolute left-1/2 h-0.5 w-[min(36px,80%)] -translate-x-1/2 rounded-full bg-ink" style={{ bottom: `${(d.target / max) * 100}%` }} aria-hidden />
                     )}
-                    {/* Label selektif: hanya bulan dengan Win tertinggi. */}
-                    {d === best && d.wonAmount > 0 && (
+                    {/* Label selektif: hanya kuartal dengan revenue tertinggi. */}
+                    {d === best && d.revenue > 0 && (
                       <span className="absolute left-1/2 -translate-x-1/2 -translate-y-1 text-[11px] font-semibold whitespace-nowrap text-ink tabular-nums" style={{ bottom: `${height}%` }} aria-hidden>
-                        {formatCompactRupiah(d.wonAmount)}
+                        {formatCompactRupiah(d.revenue)}
                       </span>
                     )}
                   </button>
@@ -89,23 +89,24 @@ export function MonthlyWinChart({ data, year, title }: { data: MonthPoint[]; yea
               <div
                 role="status"
                 className="pointer-events-none absolute top-0 z-10 w-56 rounded-xl bg-ink px-3 py-2 text-xs text-white shadow-lg"
-                style={{ left: `clamp(0px, calc(${((active! + 0.5) / 12) * 100}% - 7rem), calc(100% - 14rem))` }}
+                style={{ left: `clamp(0px, calc(${((active! + 0.5) / 4) * 100}% - 7rem), calc(100% - 14rem))` }}
               >
                 <p className="font-semibold">
-                  {MONTH_LONG[point.month - 1]} {year}
+                  {quarterLabel(point.quarter)} {year}
                 </p>
-                <p className="tabular-nums">
-                  Win {formatRupiah(point.wonAmount)} ({point.wonCount})
-                </p>
+                <p className="tabular-nums">Revenue {formatRupiah(point.revenue)}</p>
                 <p className="tabular-nums">Target {point.target === null ? "—" : formatRupiah(point.target)}</p>
-                {point.target ? <p className="tabular-nums">Pencapaian {Math.round((point.wonAmount / point.target) * 100)}%</p> : null}
+                {point.target ? <p className="tabular-nums">Pencapaian {Math.round((point.revenue / point.target) * 100)}%</p> : null}
+                <p className="tabular-nums">
+                  Nilai PO Win {formatRupiah(point.wonAmount)} ({point.wonCount})
+                </p>
               </div>
             )}
           </div>
           <div aria-hidden />
-          <div className="mt-2 grid grid-cols-12 text-center text-xs text-muted-foreground" aria-hidden>
-            {MONTH_SHORT.map((label) => (
-              <span key={label}>{label}</span>
+          <div className="mt-2 grid grid-cols-4 text-center text-xs text-muted-foreground" aria-hidden>
+            {data.map((d) => (
+              <span key={d.quarter}>{quarterLabel(d.quarter)}</span>
             ))}
           </div>
         </div>
@@ -116,21 +117,23 @@ export function MonthlyWinChart({ data, year, title }: { data: MonthPoint[]; yea
         <table className="mt-2 w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground uppercase">
             <tr>
-              <th className="py-2">Bulan</th>
-              <th className="py-2 text-right">Win</th>
+              <th className="py-2">Kuartal</th>
               <th className="py-2 text-right">Target</th>
+              <th className="py-2 text-right">Revenue</th>
               <th className="py-2 text-right">Pencapaian</th>
+              <th className="py-2 text-right">Nilai PO Win</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {data.map((d) => (
-              <tr key={d.month}>
-                <td className="py-1.5">{MONTH_LONG[d.month - 1]}</td>
+              <tr key={d.quarter}>
+                <td className="py-1.5">{quarterLabel(d.quarter)}</td>
+                <td className="py-1.5 text-right tabular-nums">{d.target === null ? "—" : formatRupiah(d.target)}</td>
+                <td className="py-1.5 text-right tabular-nums">{formatRupiah(d.revenue)}</td>
+                <td className="py-1.5 text-right tabular-nums">{d.target ? `${Math.round((d.revenue / d.target) * 100)}%` : "—"}</td>
                 <td className="py-1.5 text-right tabular-nums">
                   {formatRupiah(d.wonAmount)} ({d.wonCount})
                 </td>
-                <td className="py-1.5 text-right tabular-nums">{d.target === null ? "—" : formatRupiah(d.target)}</td>
-                <td className="py-1.5 text-right tabular-nums">{d.target ? `${Math.round((d.wonAmount / d.target) * 100)}%` : "—"}</td>
               </tr>
             ))}
           </tbody>

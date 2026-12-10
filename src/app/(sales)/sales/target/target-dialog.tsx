@@ -7,7 +7,7 @@ import { fieldDescriptionId, FormField } from "@/components/form/form-field";
 import { RupiahInput } from "@/components/form/rupiah-input";
 import { Button } from "@/components/ui/button";
 import { formatRupiah } from "@/lib/format";
-import { MONTH_SHORT } from "@/lib/sales";
+import { quarterLabel } from "@/lib/sales";
 import type { YearTargets } from "@/lib/services/sales-report";
 import { salesTargetSchema } from "@/lib/validators/sales";
 import { saveTargetsAction } from "./actions";
@@ -35,21 +35,21 @@ function MoneyField({ name, label }: { name: string; label: string }) {
   );
 }
 
-function MonthlySum() {
+function QuarterlySum() {
   const { control } = useFormContext();
-  const monthsValue = (useWatch({ control, name: "months" }) as (number | null)[] | undefined) ?? [];
+  const quarters = (useWatch({ control, name: "quarters" }) as (number | null)[] | undefined) ?? [];
   const yearly = useWatch({ control, name: "yearly" }) as number | null;
-  const sum = monthsValue.reduce<number>((total, value) => total + (Number(value) || 0), 0);
-  if (!sum) return <p className="text-sm text-muted-foreground">Bulan yang dikosongkan memakai target tahunan ÷ 12.</p>;
+  const sum = quarters.reduce<number>((total, value) => total + (Number(value) || 0), 0);
+  if (!sum) return <p className="text-sm text-muted-foreground">Kuartal yang dikosongkan memakai target tahunan ÷ 4.</p>;
   return (
     <p className="text-sm text-muted-foreground">
-      Total target bulanan <span className="font-semibold text-foreground tabular-nums">{formatRupiah(sum)}</span>
+      Total target kuartal <span className="font-semibold text-foreground tabular-nums">{formatRupiah(sum)}</span>
       {yearly ? (Number(yearly) === sum ? " — sama dengan target tahunan." : ` — target tahunan ${formatRupiah(Number(yearly))} tetap dipakai untuk laporan setahun.`) : " — dipakai sebagai target tahunan."}
     </p>
   );
 }
 
-/** Atur target setahun satu sales: tahunan dan/atau per bulan; kosong = tidak ada target periode itu. */
+/** Atur target setahun satu sales: tahunan dan/atau per kuartal; kosong = tidak ada target periode itu. */
 export function TargetDialog({ userId, name, year, targets }: { userId: string; name: string; year: number; targets: YearTargets }) {
   return (
     <FormDialog
@@ -60,20 +60,20 @@ export function TargetDialog({ userId, name, year, targets }: { userId: string; 
         </Button>
       }
       title={`Target ${name} · ${year}`}
-      description="Isi target tahunan, per bulan, atau keduanya. Pencapaian dihitung dari nilai opportunity Win menurut tanggal closing."
+      description="Isi target tahunan, per kuartal, atau keduanya. Pencapaian dihitung dari revenue (tagihan yang sudah di-invoice)."
       schema={salesTargetSchema}
-      defaults={{ yearly: targets.yearly as unknown as number, months: targets.months as unknown as number[] }}
+      defaults={{ yearly: targets.yearly as unknown as number, quarters: targets.quarters as unknown as number[] }}
       submitLabel="Simpan Target"
       successMessage="Target tersimpan"
       action={(values) => saveTargetsAction(userId, year, values)}
     >
       <MoneyField name="yearly" label="Target tahunan" />
-      <div className="grid gap-3 sm:grid-cols-3">
-        {MONTH_SHORT.map((label, index) => (
-          <MoneyField key={label} name={`months.${index}`} label={`${label} ${year}`} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[1, 2, 3, 4].map((quarter) => (
+          <MoneyField key={quarter} name={`quarters.${quarter - 1}`} label={`${quarterLabel(quarter)} ${year}`} />
         ))}
       </div>
-      <MonthlySum />
+      <QuarterlySum />
     </FormDialog>
   );
 }

@@ -94,27 +94,55 @@ export function opportunityTitle(customerName: string, name: string): string {
   return `${customerName} - ${name}`;
 }
 
+/** Persentase gross profit = GP ÷ total (2026-12-10), satu desimal; null bila total 0. */
+export function grossProfitPercent(grossProfit: number, total: number): number | null {
+  return total > 0 ? Math.round((grossProfit / total) * 1000) / 10 : null;
+}
+
+/** "25,5%" / "—". */
+export function formatPercent(value: number | null): string {
+  return value === null ? "—" : `${value.toLocaleString("id-ID")}%`;
+}
+
 // ---------------------------------------------------------------------
 // Item: jenis, license, services, cara bayar (2026-12-02)
 // ---------------------------------------------------------------------
 
-export const SALES_ITEM_CATEGORY_LABEL: Record<SalesItemCategory, string> = {
+/**
+ * Jenis item di tampilan (2026-12-10, istilah user): Hardware, Non Hardware (Perpetual / Subscription / Principal Warranty),
+ * Services (Internal / External). Di database Non Hardware tetap `LICENSE` + `licenseTerm` atau `WARRANTY`. "Lainnya" hanya untuk
+ * item lama; tidak ditawarkan lagi untuk item baru.
+ */
+export type SalesItemGroup = "HARDWARE" | "NON_HARDWARE" | "SERVICE" | "OTHER";
+
+export const SALES_ITEM_GROUP_LABEL: Record<SalesItemGroup, string> = {
   HARDWARE: "Hardware",
-  LICENSE: "License",
-  WARRANTY: "Warranty",
+  NON_HARDWARE: "Non Hardware",
   SERVICE: "Services",
   OTHER: "Lainnya",
 };
 
+export function itemGroup(category: SalesItemCategory): SalesItemGroup {
+  return category === "LICENSE" || category === "WARRANTY" ? "NON_HARDWARE" : category;
+}
+
+export const PRINCIPAL_WARRANTY_LABEL = "Principal Warranty";
+
 /** Istilah user (2026-12-04): yearly = Subscription, lifetime = Perpetual. */
 export const SALES_LICENSE_TERM_LABEL: Record<SalesLicenseTerm, string> = { YEARLY: "Subscription", LIFETIME: "Perpetual" };
 
-export const SALES_SERVICE_PROVIDER_LABEL: Record<SalesServiceProvider, string> = { LOCAL_AMI: "Local AMI", EXTERNAL_AMI: "External AMI" };
+export const SALES_SERVICE_PROVIDER_LABEL: Record<SalesServiceProvider, string> = { LOCAL_AMI: "Internal", EXTERNAL_AMI: "External" };
 
 export const SALES_PAYMENT_MODE_LABEL: Record<SalesPaymentMode, string> = { FULL: "Bayar penuh", INSTALLMENT: "Cicil" };
 
-/** Cara bayar item yang belum diatur (2026-12-04: pembayaran tidak wajib). */
+/** Cara bayar item yang belum diatur (2026-12-04: pembayaran tidak wajib sampai opportunity ditandai Win). */
 export const PAYMENT_MODE_UNSET_LABEL = "Belum diatur";
+
+/** Nama tagihan: "Bayar penuh", "Termin 2/3", atau "Seluruh nilai item" (item tanpa termin, `termCount` 0). */
+export function billLabel(paymentMode: SalesPaymentMode | null, index: number, termCount: number): string {
+  if (paymentMode === "FULL") return "Bayar penuh";
+  return termCount ? `Termin ${index + 1}/${termCount}` : "Seluruh nilai item";
+}
 
 /** Label perusahaan di master Customer (2026-12-04). */
 export const COMPANY_ROLE_LABEL: Record<CompanyRole, string> = { CUSTOMER: "Customer", DISTRIBUTOR: "Distributor", VENDOR: "Vendor", PRINCIPAL: "Principal" };
@@ -122,7 +150,7 @@ export const COMPANY_ROLE_LABEL: Record<CompanyRole, string> = { CUSTOMER: "Cust
 export const SUPPLIER_ROLES = ["DISTRIBUTOR", "VENDOR", "PRINCIPAL"] as const satisfies readonly CompanyRole[];
 
 /**
- * Perusahaan sendiri (2026-12-04): item Services "Local AMI" otomatis memakai vendor ini (dicari di master Customer tanpa
+ * Perusahaan sendiri (2026-12-04): item Services "Internal" otomatis memakai vendor ini (dicari di master Customer tanpa
  * membedakan huruf besar/kecil; dibuat berlabel Vendor bila belum ada).
  */
 export const AMI_COMPANY_NAME = "PT Artha Mitra Interdata";
@@ -130,7 +158,7 @@ export const AMI_COMPANY_NAME = "PT Artha Mitra Interdata";
 /** Saran jenis hardware (isian tetap bebas). */
 export const HARDWARE_TYPE_SUGGESTIONS = ["Server", "Storage", "Network / Switch", "Firewall", "PC / Laptop", "Printer", "UPS", "Rack", "Aksesoris"] as const;
 
-/** Keterangan jenis item, mis. "License · Yearly", "Services · External AMI", "Hardware · Server". */
+/** Keterangan jenis item, mis. "Non Hardware · Subscription", "Services · Internal", "Hardware · Server". */
 export function itemCategoryLabel(item: {
   category: SalesItemCategory;
   licenseTerm?: SalesLicenseTerm | null;
@@ -140,12 +168,15 @@ export function itemCategoryLabel(item: {
   const detail =
     item.category === "LICENSE" && item.licenseTerm
       ? SALES_LICENSE_TERM_LABEL[item.licenseTerm]
-      : item.category === "SERVICE" && item.serviceProvider
-        ? SALES_SERVICE_PROVIDER_LABEL[item.serviceProvider]
-        : item.category === "HARDWARE"
-          ? item.hardwareType
-          : null;
-  return detail ? `${SALES_ITEM_CATEGORY_LABEL[item.category]} · ${detail}` : SALES_ITEM_CATEGORY_LABEL[item.category];
+      : item.category === "WARRANTY"
+        ? PRINCIPAL_WARRANTY_LABEL
+        : item.category === "SERVICE" && item.serviceProvider
+          ? SALES_SERVICE_PROVIDER_LABEL[item.serviceProvider]
+          : item.category === "HARDWARE"
+            ? item.hardwareType
+            : null;
+  const group = SALES_ITEM_GROUP_LABEL[itemGroup(item.category)];
+  return detail ? `${group} · ${detail}` : group;
 }
 
 export type ScheduleEntry = { dueDate: string | null; itemLabel: string; amount: number; note: string | null; mode: SalesPaymentMode };
@@ -278,6 +309,8 @@ export function isActivityOverdue(activity: { status: SalesActivityStatus; sched
 // ---------------------------------------------------------------------
 
 export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"] as const;
+/** "Q1 (Jan–Mar)". */
+export const quarterLabel = (quarter: number) => `Q${quarter} (${MONTH_SHORT[quarter * 3 - 3]}–${MONTH_SHORT[quarter * 3 - 1]})`;
 export const MONTH_LONG = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"] as const;
 
 const compactNumber = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });

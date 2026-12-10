@@ -9,6 +9,8 @@ type AutocompleteInputProps = {
   id: string;
   value: string;
   onChange: (value: string) => void;
+  /** Dipanggil setelah `onChange` hanya bila saran dipilih dari daftar (klik / Enter), bukan saat diketik. */
+  onPick?: (value: string) => void;
   onBlur?: () => void;
   inputRef?: React.Ref<HTMLInputElement>;
   /** Saran yang bisa dipilih; isian lain tetap boleh diketik. */
@@ -32,6 +34,7 @@ export function AutocompleteInput({
   id,
   value,
   onChange,
+  onPick,
   onBlur,
   inputRef,
   suggestions,
@@ -42,7 +45,15 @@ export function AutocompleteInput({
 }: AutocompleteInputProps) {
   const current = value.trim().toLowerCase();
   return (
-    <Autocomplete.Root items={suggestions} value={value} onValueChange={(next) => onChange(next)} openOnInputClick>
+    <Autocomplete.Root
+      items={suggestions}
+      value={value}
+      onValueChange={(next, details) => {
+        onChange(next);
+        if (details.reason === "item-press") onPick?.(next);
+      }}
+      openOnInputClick
+    >
       <Autocomplete.InputGroup className="relative">
         <Autocomplete.Input
           id={id}

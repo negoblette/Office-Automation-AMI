@@ -870,6 +870,7 @@ model Customer {
   salesActivities    SalesActivity[]
   /// Item opportunity yang barangnya dari perusahaan ini (distributor / vendor / principal).
   salesItemsSupplied SalesOpportunityItem[]
+  salesCatalogItems  SalesCatalogItem[]
   deletedAt          DateTime? // soft delete: data tidak dihapus permanen (NFR v1.14)
 }
 
@@ -1818,20 +1819,38 @@ model SalesActivity {
   @@index([customerId])
 }
 
-/// Target penjualan (Tahap 5 Portal Sales): per akun sales per tahun — `month` 0 = target tahunan, 1–12 = target bulanan.
-/// Diatur Kepala Divisi Sales & Admin. Pencapaian = Σ nilai opportunity Win menurut tanggal closing.
+/// Target penjualan (Tahap 5 Portal Sales): per akun sales per tahun — `quarter` 0 = target tahunan, 1–4 = target kuartal
+/// (2026-12-10; sebelumnya per bulan). Diatur Kepala Divisi Sales & Admin. Pencapaian = revenue ÷ target.
 model SalesTarget {
   id          String   @id @default(cuid())
   userId      String
   user        User     @relation("SalesTargetOwner", fields: [userId], references: [id])
   year        Int
-  month       Int
+  quarter     Int
   amount      BigInt
   updatedById String
   updatedBy   User     @relation("SalesTargetSetter", fields: [updatedById], references: [id])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  @@unique([userId, year, month])
+  @@unique([userId, year, quarter])
   @@index([year])
+}
+
+/// Database Item (2026-12-10): master barang / jasa Portal Sales yang diisi Admin; jadi saran isian item opportunity.
+model SalesCatalogItem {
+  id              String                @id @default(cuid())
+  name            String
+  sku             String?
+  category        SalesItemCategory
+  licenseTerm     SalesLicenseTerm?
+  serviceProvider SalesServiceProvider?
+  hardwareType    String?
+  vendorId        String?
+  vendor          Customer?             @relation(fields: [vendorId], references: [id])
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  deletedAt       DateTime?
+
+  @@index([deletedAt, name])
 }

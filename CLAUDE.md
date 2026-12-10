@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, aktivitas/, target/, laporan/
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, aktivitas/, target/, laporan/, item/ (Admin)
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -376,6 +376,24 @@ kartu Pencapaian (bukan Keberhasilan), revenue/COGS/gross profit + margin dari o
 grafik Win vs
 target per bulan (`sales-charts.tsx`, ikuti skill dataviz) dan alasan Lost terbanyak. Dashboard Sales: kartu target bulan &
 tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
+**Revisi Sales #4 (2026-12-10) — menggantikan aturan lama di atas bila berbeda:**
+- **Target per kuartal:** `SalesTarget.quarter` (0 = tahunan, 1–4; migrasi `20261210090000` menjumlahkan target bulanan). Kuartal kosong =
+  tahunan ÷ 4, tahunan kosong = Σ kuartal, laporan per bulan = kuartal ÷ 3 (`effectiveTarget`, `periodTarget`).
+- **Pencapaian = REVENUE ÷ target** (bukan Win ÷ target) di Laporan, kartu target Dashboard & grafik per kuartal. "Nilai Win" → "Nilai PO
+  Win". Kartu Laporan: Target → Revenue (klik = rincian `revenueItems`) → Pencapaian Revenue → Nilai PO Win; tombol Detail per sales & per
+  penjualan (`laporan/report-details.tsx`). Tabel "Nilai Win per Tahun Jatuh Tempo" diganti **Pending Invoice (Belum di-invoice)**: semua
+  tagihan Win yang belum di-invoice saat ini per tahun jatuh tempo (`pendingInvoice.byDueYear`), ikut filter sales, tidak ikut filter periode.
+- **Jenis item (tampilan; enum DB tetap):** Hardware / Non Hardware (Perpetual, Subscription, Principal Warranty) / Services (External,
+  Internal = `LOCAL_AMI`), lewat `ItemTypeFields` & `itemCategoryLabel`. "Lainnya" hanya untuk item lama. GP selalu dengan % = GP ÷ total.
+- **Win wajib termin lengkap:** setiap item punya cara bayar & semua tanggal terisi, minimal satu item; diisi di dialog Win, dicek server
+  (`requireWinPayments`, harga dari DB). Opportunity Win yang sudah lengkap tidak bisa dikosongkan lagi; Win lama yang belum lengkap tetap
+  bisa diubah.
+- **Pending Invoice:** nama tagihan = jenis barang, kolom No SO menggantikan Jatuh tempo (tanggalnya jadi teks kecil di Tagihan),
+  multi-filter di browser (`lib/sales-invoice-filter.ts`).
+- **Dashboard Sales** `?lihat=saya` ("Punya saya") untuk Kepala Divisi / Admin yang juga akun Sales.
+- **Database Item** (`SalesCatalogItem`, `services/sales-catalog.ts`, `/sales/item`): hanya Admin yang melihat & mengisi (tanpa harga), soft
+  delete; menjadi saran nama barang di form opportunity (mengisi SKU, jenis, vendor), mengetik sendiri tetap boleh.
+
 **Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
 aktivitas Rencana milik user yang terlambat (`salesoverdue`) & hari ini (`salestoday:<tanggal>`), aturan hapus seperti antrian
 approval (`seen`); termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)

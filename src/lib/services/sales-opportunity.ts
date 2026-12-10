@@ -6,19 +6,33 @@
 // - Revisi 2026-12-04: SKU, vendor dari master Customer, cara bayar & tanggal termin opsional, nomor SO, Pending Invoice.
 // - Revisi #3 2026-12-04: invoice PER TAGIHAN — tiap termin (atau item tanpa termin) opportunity Win ditandai di-invoice
 //   sendiri (`setInvoiceUnit`); revenue = tagihan yang sudah di-invoice (`revenueRecognition`). Sales process wajib di form.
-// - 2026-12-04: Services Local AMI → vendor otomatis PT Artha Mitra Interdata (`amiCompany`); COGS per termin bisa diatur
+// - 2026-12-04: Services Internal (`LOCAL_AMI`) → vendor otomatis PT Artha Mitra Interdata (`amiCompany`); COGS per termin bisa diatur
 //   (`cogsAmount`, kosong = dibagi sebanding nominal); vendor yang sudah dihapus dari master tetap boleh bila tidak diganti.
+// - Revisi #4 2026-12-10: Win wajib punya termin pembayaran lengkap (`requireWinPayments`, diisi di dialog Win); nama tagihan di
+//   Pending Invoice = jenis barang; saran item dari Database Item (`sales-catalog.ts`).
 // - Stage pipeline dengan probabilitas (`src/lib/sales.ts`); status Pending / Win / Lost; riwayat setiap perubahan.
 // - Hak lihat & ubah sama dengan Contact: staf Sales miliknya, Kepala Divisi Sales & Admin semua (`seesAllSales`).
 import type { CompanyRole, Prisma, PrismaClient, SalesOpportunityStatus, SalesStage } from "@/generated/prisma/client";
 import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
-import { AMI_COMPANY_NAME, COMPANY_ROLE_LABEL, HARDWARE_TYPE_SUGGESTIONS, opportunityTitle, opportunityTotal, SUPPLIER_ROLES, weightedAmount, winProbability } from "@/lib/sales";
-import type { InvoiceUnitInput, OpportunityStatusInput, SalesOpportunityInput } from "@/lib/validators/sales";
+import {
+  AMI_COMPANY_NAME,
+  billLabel,
+  COMPANY_ROLE_LABEL,
+  HARDWARE_TYPE_SUGGESTIONS,
+  itemCategoryLabel,
+  opportunityTitle,
+  opportunityTotal,
+  SUPPLIER_ROLES,
+  weightedAmount,
+  winProbability,
+} from "@/lib/sales";
+import { type InvoiceUnitInput, type OpportunityStatusInput, paymentIssues, type SalesOpportunityInput, type WinItemInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
 import { ServiceError } from "./errors";
 import { nextDocumentNumber } from "./numbering";
 import { listSalesOwners, resolveSalesOwner, seesAllSales } from "./portal";
+import { catalogSuggestions } from "./sales-catalog";
 import { visibleContactWhere } from "./sales-contact";
 
 type Db = Prisma.TransactionClient | PrismaClient;
@@ -201,6 +215,90 @@ const INVOICED_LOCK_MESSAGE = "Opportunity ini punya tagihan yang sudah di-invoi
 const termKey = (description: string, dueDate: string | null, amount: number) => `term|${description.trim().toLowerCase()}|${dueDate ?? ""}|${amount}`;
 const itemKey = (description: string, total: number) => `item|${description.trim().toLowerCase()}|${total}`;
 
+type PaymentInput = Pick<WinItemInput, "quantity" | "unitPrice" | "unitCost" | "paymentMode" | "fullDueDate" | "installments">;
+
+/** Baris termin sebuah item: bayar penuh bertanggal → satu termin; cicil → terminnya (tanggal boleh kosong); belum diatur → tanpa termin. */
+function termRows(opportunityId: string, item: PaymentInput) {
+  const terms =
+    item.paymentMode === "FULL"
+      ? item.fullDueDate
+        ? [{ dueDate: item.fullDueDate, amount: item.quantity * item.unitPrice, cogs: null, note: null }]
+        : []
+      : item.paymentMode === "INSTALLMENT"
+        ? item.installments
+        : [];
+  return terms.map((term, index) => ({
+    opportunityId,
+    sortOrder: index,
+    dueDate: term.dueDate ? fromIsoDate(term.dueDate) : null,
+    amount: BigInt(term.amount),
+    cogsAmount: term.cogs === null ? null : BigInt(term.cogs),
+    note: term.note,
+  }));
+}
+
+/** Cara bayar item yang tersimpan, dalam bentuk isian form. */
+async function storedPayments(tx: Prisma.TransactionClient, opportunityId: string) {
+  const items = await tx.salesOpportunityItem.findMany({
+    where: { opportunityId },
+    orderBy: { sortOrder: "asc" },
+    select: {
+      id: true,
+      description: true,
+      quantity: true,
+      unitPrice: true,
+      unitCost: true,
+      paymentMode: true,
+      terms: { orderBy: { sortOrder: "asc" }, select: { dueDate: true, amount: true, cogsAmount: true, note: true } },
+    },
+  });
+  return items.map((item) => ({
+    id: item.id,
+    description: item.description,
+    quantity: item.quantity,
+    unitPrice: Number(item.unitPrice),
+    unitCost: item.unitCost === null ? null : Number(item.unitCost),
+    paymentMode: item.paymentMode,
+    fullDueDate: item.paymentMode === "FULL" && item.terms[0] ? isoOrNull(item.terms[0].dueDate) : null,
+    installments:
+      item.paymentMode === "INSTALLMENT"
+        ? item.terms.map((t) => ({ dueDate: isoOrNull(t.dueDate), amount: Number(t.amount), cogs: t.cogsAmount === null ? null : Number(t.cogsAmount), note: t.note }))
+        : [],
+  }));
+}
+
+/** Masalah pertama yang membuat termin pembayaran belum lengkap (syarat Win, 2026-12-10); null = lengkap. */
+function findPaymentIssue(items: (PaymentInput & { description: string })[]): { message: string; field: string } | null {
+  if (!items.length) return { message: "Isi item dan termin pembayarannya dulu.", field: "items" };
+  for (const [index, item] of items.entries()) {
+    const [issue] = paymentIssues(item, { required: true });
+    if (issue) return { message: `${item.description}: ${issue.message}`, field: ["items", index, ...issue.path].join(".") };
+  }
+  return null;
+}
+
+/**
+ * Syarat Win (2026-12-10): termin pembayaran semua item lengkap. `submitted` (dari dialog Win) menggantikan termin yang
+ * tersimpan; qty & harga selalu dari database.
+ */
+async function requireWinPayments(tx: Prisma.TransactionClient, opportunityId: string, submitted: WinItemInput[] | undefined) {
+  const stored = await storedPayments(tx, opportunityId);
+  if (submitted && (submitted.length !== stored.length || stored.some((item, index) => submitted[index].id !== item.id))) {
+    throw new ServiceError("Item opportunity ini baru saja berubah. Muat ulang halaman lalu coba lagi.");
+  }
+  const items = submitted
+    ? stored.map((item, index) => ({ ...item, paymentMode: submitted[index].paymentMode, fullDueDate: submitted[index].fullDueDate, installments: submitted[index].installments }))
+    : stored;
+  const issue = findPaymentIssue(items);
+  if (issue) throw new ServiceError(`Termin pembayaran wajib diisi sebelum Win. ${issue.message}`, issue.field);
+  if (!submitted) return;
+  // Termin lama tanpa item (sebelum 2026-12-02) ikut diganti, sama seperti saat opportunity diubah.
+  await tx.salesPaymentTerm.deleteMany({ where: { opportunityId } });
+  for (const item of items) {
+    await tx.salesOpportunityItem.update({ where: { id: item.id }, data: { paymentMode: item.paymentMode, terms: { create: termRows(opportunityId, item) } } });
+  }
+}
+
 async function findEditable(tx: Prisma.TransactionClient, actor: Actor, opportunityId: string) {
   const opportunity = await tx.salesOpportunity.findFirst({ where: { id: opportunityId, ...(await visibleOpportunityWhere(tx, actor)) } });
   if (!opportunity) throw new ServiceError("Opportunity tidak ditemukan");
@@ -237,7 +335,7 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
       : new Set<string>();
     const vendorIds: (string | null)[] = [];
     for (const [index, item] of input.items.entries()) {
-      // Services Local AMI tanpa vendor → otomatis perusahaan sendiri (dibuat berlabel Vendor bila belum ada).
+      // Services Internal (AMI sendiri) tanpa vendor → otomatis perusahaan sendiri (dibuat berlabel Vendor bila belum ada).
       if (!item.vendorId && item.category === "SERVICE" && item.serviceProvider === "LOCAL_AMI") {
         vendorIds.push((await amiCompany(tx, true))!.id);
         continue;
@@ -257,6 +355,12 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
       const unchanged = before?.contactId === input.contactId;
       if (!contact && !unchanged) throw new ServiceError("Contact tidak ditemukan", "contactId");
       if (contact && contact.customerId !== input.customerId) throw new ServiceError(`Contact ini bukan dari ${customer.name}`, "contactId");
+    }
+    // Opportunity Win yang terminnya sudah lengkap tidak boleh dikosongkan lagi (2026-12-10). Win lama yang belum lengkap tetap
+    // bisa diubah apa adanya.
+    if (before?.status === "WON" && !findPaymentIssue(await storedPayments(tx, before.id))) {
+      const issue = findPaymentIssue(input.items);
+      if (issue) throw new ServiceError(`Opportunity Win wajib punya termin pembayaran lengkap. ${issue.message}`, issue.field);
     }
     const ownerId = await resolveSalesOwner(tx, actor, input.ownerId, before?.ownerId ?? null);
     const amount = BigInt(opportunityTotal(input.items));
@@ -309,15 +413,6 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
     const remember = (key: string, unit: { kind: "term" | "item"; id: string }) => created.set(key, [...(created.get(key) ?? []), unit]);
     for (const [index, item] of input.items.entries()) {
       const total = item.quantity * item.unitPrice;
-      // Bayar penuh bertanggal → satu termin; cicil → terminnya (tanggal boleh kosong); belum diatur → tanpa termin.
-      const terms =
-        item.paymentMode === "FULL"
-          ? item.fullDueDate
-            ? [{ dueDate: item.fullDueDate, amount: total, cogs: null, note: null }]
-            : []
-          : item.paymentMode === "INSTALLMENT"
-            ? item.installments
-            : [];
       const row = await tx.salesOpportunityItem.create({
         data: {
           opportunityId: after.id,
@@ -333,16 +428,7 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
           unitPrice: BigInt(item.unitPrice),
           unitCost: item.unitCost === null ? null : BigInt(item.unitCost),
           paymentMode: item.paymentMode,
-          terms: {
-            create: terms.map((term, termIndex) => ({
-              opportunityId: after.id,
-              sortOrder: termIndex,
-              dueDate: term.dueDate ? fromIsoDate(term.dueDate) : null,
-              amount: BigInt(term.amount),
-              cogsAmount: term.cogs === null ? null : BigInt(term.cogs),
-              note: term.note,
-            })),
-          },
+          terms: { create: termRows(after.id, item) },
         },
         select: { id: true, terms: { select: { id: true, dueDate: true, amount: true } } },
       });
@@ -390,7 +476,7 @@ export async function changeOpportunityStage(db: PrismaClient, actor: Actor, opp
   });
 }
 
-/** Win / Lost (tanggal closing tidak boleh di masa depan) atau buka lagi ke Pending. */
+/** Win (termin pembayaran wajib lengkap, 2026-12-10) / Lost — tanggal closing tidak boleh di masa depan — atau buka lagi ke Pending. */
 export async function setOpportunityStatus(db: PrismaClient, actor: Actor, opportunityId: string, input: OpportunityStatusInput) {
   return db.$transaction(async (tx) => {
     await lockOpportunity(tx, opportunityId);
@@ -398,6 +484,7 @@ export async function setOpportunityStatus(db: PrismaClient, actor: Actor, oppor
     if (before.status === input.status) throw new ServiceError(`Opportunity sudah berstatus ${input.status === "WON" ? "Win" : input.status === "LOST" ? "Lost" : "Pending"}`);
     if (input.status !== "PENDING" && input.closedDate > toJakartaIsoDate()) throw new ServiceError("Tanggal closing tidak boleh di masa depan", "closedDate");
     if (await invoicedUnitCount(tx, before.id)) throw new ServiceError(INVOICED_LOCK_MESSAGE);
+    if (input.status === "WON") await requireWinPayments(tx, before.id, input.items);
 
     const data =
       input.status === "PENDING"
@@ -406,7 +493,8 @@ export async function setOpportunityStatus(db: PrismaClient, actor: Actor, oppor
     const after = await tx.salesOpportunity.update({ where: { id: before.id }, data });
     const note = input.status === "LOST" ? input.lostReason : (input.note ?? (input.status === "PENDING" ? "Dibuka lagi" : null));
     await recordHistory(tx, actor.id, after, note);
-    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "SalesOpportunity", entityId: after.id, before, after });
+    const payments = input.status === "WON" ? input.items : undefined;
+    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "SalesOpportunity", entityId: after.id, before, after: payments ? { ...after, payments } : after });
     return after;
   });
 }
@@ -441,6 +529,8 @@ export async function opportunityFormOptions(db: Db, viewer: Actor) {
     contacts: contacts.map((c) => ({ value: c.id, label: c.position ? `${c.fullName} — ${c.position}` : c.fullName, customerId: c.customerId })),
     owners,
     ...(await itemSuggestions(db)),
+    /** Saran nama barang dari Database Item (2026-12-10); dipilih → SKU, jenis & vendor ikut terisi. */
+    catalog: await catalogSuggestions(db),
   };
 }
 
@@ -466,7 +556,7 @@ export async function itemSuggestions(db: Db) {
       .sort((a, b) => Number(isSupplier(b.roles)) - Number(isSupplier(a.roles)))
       .map((c) => ({ value: c.id, label: companyLabel(c) })),
     hardwareTypes: unique([...HARDWARE_TYPE_SUGGESTIONS, ...hardware.map((h) => h.hardwareType!)]),
-    /** Vendor otomatis item Services Local AMI; null = belum ada di master (dibuat saat disimpan). */
+    /** Vendor otomatis item Services Internal; null = belum ada di master (dibuat saat disimpan). */
     amiVendorId: ami && !ami.deletedAt ? ami.id : null,
   };
 }
@@ -520,9 +610,16 @@ export type InvoiceUnitRow = {
   number: string;
   title: string;
   salesOrderNo: string | null;
+  customerId: string;
+  customerName: string;
+  ownerId: string;
   ownerName: string;
   closedDate: string | null;
-  itemLabel: string;
+  /** Nama tagihan = jenis barang (2026-12-10), mis. "Hardware · Server"; nama barangnya di `itemName`. */
+  typeLabel: string;
+  /** Jenis tanpa jenis hardware bebas, untuk filter: "Hardware", "Non Hardware · Subscription", … */
+  typeFilter: string;
+  itemName: string;
   /** "Termin 1/3", "Bayar penuh", "Seluruh nilai item". */
   termLabel: string;
   note: string | null;
@@ -542,13 +639,18 @@ export async function listInvoiceUnits(db: Db, viewer: Actor): Promise<InvoiceUn
       name: true,
       closedDate: true,
       salesOrderNo: true,
-      customer: { select: { name: true } },
+      customer: { select: { id: true, name: true } },
+      ownerId: true,
       owner: personSelect,
       items: {
         orderBy: { sortOrder: "asc" },
         select: {
           id: true,
           description: true,
+          category: true,
+          licenseTerm: true,
+          serviceProvider: true,
+          hardwareType: true,
           quantity: true,
           unitPrice: true,
           paymentMode: true,
@@ -568,11 +670,15 @@ export async function listInvoiceUnits(db: Db, viewer: Actor): Promise<InvoiceUn
       number: opp.number,
       title: opportunityTitle(opp.customer.name, opp.name),
       salesOrderNo: opp.salesOrderNo,
+      customerId: opp.customer.id,
+      customerName: opp.customer.name,
+      ownerId: opp.ownerId,
       ownerName: personName(opp.owner),
       closedDate: isoOrNull(opp.closedDate),
     };
     return opp.items.flatMap((item): InvoiceUnitRow[] => {
       const termCount = item.terms.length;
+      const type = { typeLabel: itemCategoryLabel(item), typeFilter: itemCategoryLabel({ ...item, hardwareType: null }), itemName: item.description };
       if (!termCount) {
         const amount = item.quantity * Number(item.unitPrice);
         if (amount <= 0) return [];
@@ -581,8 +687,8 @@ export async function listInvoiceUnits(db: Db, viewer: Actor): Promise<InvoiceUn
             ...base,
             kind: "item",
             id: item.id,
-            itemLabel: item.description,
-            termLabel: item.paymentMode === "FULL" ? "Bayar penuh" : "Seluruh nilai item",
+            ...type,
+            termLabel: billLabel(item.paymentMode, 0, 0),
             note: null,
             dueDate: null,
             amount,
@@ -595,8 +701,8 @@ export async function listInvoiceUnits(db: Db, viewer: Actor): Promise<InvoiceUn
         ...base,
         kind: "term",
         id: term.id,
-        itemLabel: item.description,
-        termLabel: item.paymentMode === "FULL" ? "Bayar penuh" : `Termin ${index + 1}/${termCount}`,
+        ...type,
+        termLabel: billLabel(item.paymentMode, index, termCount),
         note: term.note,
         dueDate: isoOrNull(term.dueDate),
         amount: Number(term.amount),

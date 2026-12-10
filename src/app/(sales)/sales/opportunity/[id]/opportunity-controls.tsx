@@ -11,10 +11,12 @@ import { fieldDescriptionId, FormField } from "@/components/form/form-field";
 import { useFeedback } from "@/components/shared/feedback";
 import { Button } from "@/components/ui/button";
 import type { SalesOpportunityStatus, SalesStage } from "@/generated/prisma/enums";
-import { toJakartaIsoDate } from "@/lib/format";
+import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
 import { LOST_REASON_SUGGESTIONS, SALES_STAGE_LABEL, SALES_STAGE_PROBABILITY, SALES_STAGES } from "@/lib/sales";
+import type { OpportunityDetail } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
 import { opportunityStatusSchema } from "@/lib/validators/sales";
+import { ItemPaymentFields } from "../opportunity-form";
 import { changeOpportunityStageAction, deleteOpportunityAction, setOpportunityStatusAction } from "../actions";
 
 /**
@@ -100,8 +102,78 @@ function LostReasonField() {
   );
 }
 
+type WinItem = Pick<OpportunityDetail["items"][number], "id" | "description" | "quantity" | "unitPrice" | "unitCost" | "paymentMode" | "total" | "cogs" | "terms">;
+
+/**
+ * Tombol Win (2026-12-10): termin pembayaran setiap item wajib diisi di dialog ini (terisi otomatis dari yang sudah ada).
+ * Opportunity tanpa item diarahkan mengisi item dulu. Server mengecek ulang (`requireWinPayments`).
+ */
+function WinButton({ opportunityId, items, today }: { opportunityId: string; items: WinItem[]; today: string }) {
+  const router = useRouter();
+  const { confirm } = useFeedback();
+  const button = (onClick?: () => void) => (
+    <Button size="lg" className="bg-success text-white hover:bg-success/90" onClick={onClick}>
+      <Trophy aria-hidden /> Win
+    </Button>
+  );
+  if (!items.length) {
+    return button(async () => {
+      const ok = await confirm({
+        title: "Item belum diisi",
+        description: "Termin pembayaran wajib diisi sebelum Win. Tambahkan item dan terminnya dulu di halaman Ubah.",
+        confirmLabel: "Isi item",
+      });
+      if (ok) router.push(`/sales/opportunity/${opportunityId}/ubah`);
+    });
+  }
+  return (
+    <FormDialog
+      wide
+      trigger={button()}
+      title="Tandai Win"
+      description="Isi termin pembayaran setiap item. Setelah Win, terminnya muncul di Pending Invoice."
+      schema={opportunityStatusSchema}
+      defaults={{
+        status: "WON",
+        closedDate: today,
+        note: "",
+        items: items.map((item) => ({
+          id: item.id,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          unitCost: item.unitCost,
+          paymentMode: item.paymentMode ?? "",
+          fullDueDate: item.paymentMode === "FULL" ? (item.terms[0]?.dueDate ?? "") : "",
+          installments:
+            item.paymentMode === "INSTALLMENT" ? item.terms.map((term) => ({ dueDate: term.dueDate ?? "", amount: term.amount, cogs: term.cogsAmount, note: term.note ?? "" })) : [],
+        })),
+      }}
+      submitLabel="Tandai Win"
+      successMessage="Opportunity ditandai Win"
+      action={(values) => setOpportunityStatusAction(opportunityId, values)}
+    >
+      <DateInputField name="closedDate" label="Tanggal closing" required max={today} />
+      <section className="flex flex-col gap-4" aria-label="Termin pembayaran">
+        <h3 className="text-base font-semibold">Termin Pembayaran</h3>
+        {items.map((item, index) => (
+          <div key={item.id} className="flex flex-col gap-2">
+            <p className="flex flex-wrap justify-between gap-x-4 text-sm">
+              <span className="font-semibold">
+                {index + 1}. {item.description}
+              </span>
+              <span className="font-semibold tabular-nums">{formatRupiah(item.total)}</span>
+            </p>
+            <ItemPaymentFields index={index} total={item.total} cogs={item.cogs ?? 0} required />
+          </div>
+        ))}
+      </section>
+      <TextareaField name="note" label="Catatan (opsional)" rows={2} placeholder="mis. PO diterima" />
+    </FormDialog>
+  );
+}
+
 /** Tombol status: Win / Lost selama Pending; Buka lagi bila sudah Win/Lost. */
-export function StatusActions({ opportunityId, status }: { opportunityId: string; status: SalesOpportunityStatus }) {
+export function StatusActions({ opportunityId, status, items }: { opportunityId: string; status: SalesOpportunityStatus; items: WinItem[] }) {
   const router = useRouter();
   const { confirm, notify } = useFeedback();
   const [pending, startTransition] = useTransition();
@@ -132,23 +204,7 @@ export function StatusActions({ opportunityId, status }: { opportunityId: string
 
   return (
     <>
-      <FormDialog
-        trigger={
-          <Button size="lg" className="bg-success text-white hover:bg-success/90">
-            <Trophy aria-hidden /> Win
-          </Button>
-        }
-        title="Tandai Win"
-        description="Win rate menjadi 100% dan masuk laporan hasil penjualan."
-        schema={opportunityStatusSchema}
-        defaults={{ status: "WON", closedDate: today, note: "" }}
-        submitLabel="Tandai Win"
-        successMessage="Opportunity ditandai Win"
-        action={(values) => setOpportunityStatusAction(opportunityId, values)}
-      >
-        <DateInputField name="closedDate" label="Tanggal closing" required max={today} />
-        <TextareaField name="note" label="Catatan (opsional)" rows={2} placeholder="mis. PO diterima" />
-      </FormDialog>
+      <WinButton opportunityId={opportunityId} items={items} today={today} />
       <FormDialog
         trigger={
           <Button variant="outline" size="lg">

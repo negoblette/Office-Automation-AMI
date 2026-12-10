@@ -62,9 +62,93 @@ const installmentSchema = z.object({
   note: optionalField(textSchema("Keterangan", { max: 200 })),
 });
 
+type ItemPayment = {
+  quantity: number;
+  unitPrice: number;
+  unitCost: number | null;
+  paymentMode: SalesPaymentMode | null;
+  fullDueDate: string | null;
+  installments: readonly { dueDate: string | null; amount: number; cogs: number | null }[];
+};
+
 /**
- * Item opportunity (2026-12-02, revisi 2026-12-04): SKU (opsional), jenis + rinciannya (License Subscription/Perpetual
- * wajib, Services Local/External wajib, jenis hardware opsional), vendor dari master Customer (opsional), harga jual & harga
+ * Masalah pada cara bayar satu item. Cicil tanpa termin = belum dijadwalkan (boleh selama belum Win); bila ada termin, totalnya
+ * wajib sama dengan nilai item. `required` (2026-12-10, saat ditandai Win): cara bayar dan tanggal setiap termin wajib terisi.
+ */
+export function paymentIssues(item: ItemPayment, { required = false }: { required?: boolean } = {}): { path: (string | number)[]; message: string }[] {
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  if (required) {
+    if (!item.paymentMode) issues.push({ path: ["paymentMode"], message: "Cara bayar wajib dipilih" });
+    if (item.paymentMode === "FULL" && !item.fullDueDate) issues.push({ path: ["fullDueDate"], message: "Tanggal bayar wajib diisi" });
+    if (item.paymentMode === "INSTALLMENT") {
+      if (!item.installments.length) issues.push({ path: ["installments"], message: "Termin pembayaran wajib diisi" });
+      item.installments.forEach((term, index) => {
+        if (!term.dueDate) issues.push({ path: ["installments", index, "dueDate"], message: "Tanggal termin wajib diisi" });
+      });
+    }
+  }
+  if (item.paymentMode !== "INSTALLMENT" || !item.installments.length) return issues;
+  const total = item.quantity * item.unitPrice;
+  const sum = item.installments.reduce((acc, term) => acc + term.amount, 0);
+  if (sum !== total) issues.push({ path: ["installments"], message: `Total cicilan ${formatRupiah(sum)} harus sama dengan nilai item ${formatRupiah(total)}` });
+  // COGS per termin (opsional): tidak boleh melebihi COGS item; bila semua termin diisi, totalnya = COGS item.
+  const filled = item.installments.filter((term) => term.cogs !== null);
+  if (!filled.length) return issues;
+  if (item.unitCost === null) return [...issues, { path: ["unitCost"], message: "Isi harga beli dulu untuk mengatur COGS per termin" }];
+  const cogs = item.quantity * item.unitCost;
+  const cogsSum = filled.reduce((acc, term) => acc + (term.cogs ?? 0), 0);
+  if (cogsSum > cogs) {
+    issues.push({ path: ["installments"], message: `Total COGS termin ${formatRupiah(cogsSum)} melebihi COGS item ${formatRupiah(cogs)}` });
+  } else if (filled.length === item.installments.length && cogsSum !== cogs) {
+    issues.push({ path: ["installments"], message: `Total COGS termin ${formatRupiah(cogsSum)} harus sama dengan COGS item ${formatRupiah(cogs)}` });
+  }
+  return issues;
+}
+
+/** Cara bayar satu item (form opportunity & dialog Win). */
+const paymentFields = {
+  paymentMode: optionalField(z.enum(SalesPaymentMode, { error: "Cara bayar tidak dikenal" })),
+  fullDueDate: optionalField(isoDateSchema),
+  installments: z.array(installmentSchema).max(36, { error: "Maksimal 36 termin per item" }),
+};
+
+/** Isian yang tidak sesuai cara bayar dikosongkan; termin bertanggal urut tanggal, yang tanpa tanggal di akhir. */
+function normalizePayment<T extends Pick<ItemPayment, "paymentMode" | "fullDueDate"> & { installments: { dueDate: string | null }[] }>(item: T): T {
+  return {
+    ...item,
+    fullDueDate: item.paymentMode === "FULL" ? item.fullDueDate : null,
+    installments: item.paymentMode === "INSTALLMENT" ? [...item.installments].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999")) : [],
+  };
+}
+
+/** Jenis item + rinciannya (2026-12-10): Hardware / Non Hardware (Perpetual, Subscription, Principal Warranty) / Services (Internal, External). */
+const itemTypeFields = {
+  category: z.enum(SalesItemCategory, { error: "Jenis wajib dipilih" }),
+  licenseTerm: optionalField(z.enum(SalesLicenseTerm, { error: "Pilih Perpetual, Subscription, atau Principal Warranty" })),
+  serviceProvider: optionalField(z.enum(SalesServiceProvider, { error: "Pilih Internal atau External" })),
+  hardwareType: optionalField(textSchema("Jenis hardware", { max: 80 })),
+};
+type ItemType = { category: SalesItemCategory; licenseTerm: SalesLicenseTerm | null; serviceProvider: SalesServiceProvider | null; hardwareType: string | null };
+
+function typeIssues(item: ItemType): { path: string[]; message: string }[] {
+  if (item.category === "LICENSE" && !item.licenseTerm) return [{ path: ["licenseTerm"], message: "Pilih Perpetual, Subscription, atau Principal Warranty" }];
+  if (item.category === "SERVICE" && !item.serviceProvider) return [{ path: ["serviceProvider"], message: "Pilih Internal atau External" }];
+  return [];
+}
+
+/** Rincian yang tidak sesuai jenisnya dikosongkan. */
+function normalizeType<T extends ItemType>(item: T): T {
+  return {
+    ...item,
+    licenseTerm: item.category === "LICENSE" ? item.licenseTerm : null,
+    serviceProvider: item.category === "SERVICE" ? item.serviceProvider : null,
+    hardwareType: item.category === "HARDWARE" ? item.hardwareType : null,
+  };
+}
+
+/**
+ * Item opportunity (2026-12-02, revisi 2026-12-10): SKU (opsional), jenis + rinciannya (`itemTypeFields`; rincian Non Hardware &
+ * Services wajib, jenis hardware opsional), vendor dari master Customer (opsional), harga jual & harga
  * beli (COGS) per unit, dan cara bayar opsional — belum diatur, bayar penuh (tanggal opsional), atau cicil (termin dengan
  * tanggal opsional; bila ada termin, totalnya = nilai item). Rincian yang tidak sesuai jenis/cara bayar dikosongkan.
  */
@@ -72,52 +156,17 @@ const opportunityItemSchema = z
   .object({
     description: textSchema("Nama barang / jasa", { min: 2, max: 200 }),
     sku: optionalField(textSchema("SKU", { max: 80 })),
-    category: z.enum(SalesItemCategory, { error: "Jenis wajib dipilih" }),
-    licenseTerm: optionalField(z.enum(SalesLicenseTerm, { error: "Pilih Subscription atau Perpetual" })),
-    serviceProvider: optionalField(z.enum(SalesServiceProvider, { error: "Pilih Local AMI atau External AMI" })),
-    hardwareType: optionalField(textSchema("Jenis hardware", { max: 80 })),
+    ...itemTypeFields,
     vendorId: optionalField(z.string().min(1)),
     quantity: intSchema("Qty", 1, 1_000_000),
     unitPrice: amountSchema,
     unitCost: optionalField(amountSchema),
-    paymentMode: optionalField(z.enum(SalesPaymentMode, { error: "Cara bayar tidak dikenal" })),
-    fullDueDate: optionalField(isoDateSchema),
-    installments: z.array(installmentSchema).max(36, { error: "Maksimal 36 termin per item" }),
+    ...paymentFields,
   })
   .superRefine((item, ctx) => {
-    if (item.category === "LICENSE" && !item.licenseTerm) ctx.addIssue({ code: "custom", path: ["licenseTerm"], message: "Pilih Subscription atau Perpetual" });
-    if (item.category === "SERVICE" && !item.serviceProvider) ctx.addIssue({ code: "custom", path: ["serviceProvider"], message: "Pilih Local AMI atau External AMI" });
-    // Cicil tanpa termin = belum dijadwalkan (boleh); bila ada termin, totalnya wajib sama dengan nilai item.
-    if (item.paymentMode === "INSTALLMENT" && item.installments.length > 0) {
-      const total = item.quantity * item.unitPrice;
-      const sum = item.installments.reduce((acc, term) => acc + term.amount, 0);
-      if (sum !== total) ctx.addIssue({ code: "custom", path: ["installments"], message: `Total cicilan ${formatRupiah(sum)} harus sama dengan nilai item ${formatRupiah(total)}` });
-      // COGS per termin (opsional): tidak boleh melebihi COGS item; bila semua termin diisi, totalnya = COGS item.
-      const filled = item.installments.filter((term) => term.cogs !== null);
-      if (filled.length) {
-        if (item.unitCost === null) {
-          ctx.addIssue({ code: "custom", path: ["unitCost"], message: "Isi harga beli dulu untuk mengatur COGS per termin" });
-        } else {
-          const cogs = item.quantity * item.unitCost;
-          const cogsSum = filled.reduce((acc, term) => acc + (term.cogs ?? 0), 0);
-          if (cogsSum > cogs) {
-            ctx.addIssue({ code: "custom", path: ["installments"], message: `Total COGS termin ${formatRupiah(cogsSum)} melebihi COGS item ${formatRupiah(cogs)}` });
-          } else if (filled.length === item.installments.length && cogsSum !== cogs) {
-            ctx.addIssue({ code: "custom", path: ["installments"], message: `Total COGS termin ${formatRupiah(cogsSum)} harus sama dengan COGS item ${formatRupiah(cogs)}` });
-          }
-        }
-      }
-    }
+    for (const issue of [...typeIssues(item), ...paymentIssues(item)]) ctx.addIssue({ code: "custom", ...issue });
   })
-  .transform((item) => ({
-    ...item,
-    licenseTerm: item.category === "LICENSE" ? item.licenseTerm : null,
-    serviceProvider: item.category === "SERVICE" ? item.serviceProvider : null,
-    hardwareType: item.category === "HARDWARE" ? item.hardwareType : null,
-    fullDueDate: item.paymentMode === "FULL" ? item.fullDueDate : null,
-    // Termin bertanggal urut tanggal, yang tanpa tanggal di akhir.
-    installments: item.paymentMode === "INSTALLMENT" ? [...item.installments].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999")) : [],
-  }));
+  .transform((item) => normalizePayment(normalizeType(item)));
 export type SalesOpportunityItemInput = z.infer<typeof opportunityItemSchema>;
 
 /** Batas total supaya hitungan tetap aman di JavaScript (Number) — Rp 9 kuadriliun. */
@@ -147,9 +196,35 @@ export type SalesOpportunityInput = z.infer<typeof salesOpportunitySchema>;
 /** Ubah stage dari halaman detail (hanya selama Pending). */
 export const opportunityStageSchema = z.enum(SalesStage, { error: "Stage tidak dikenal" });
 
-/** Tandai Win / Lost (tanggal closing, alasan Lost wajib) atau buka lagi (Pending). */
+/**
+ * Cara bayar satu item di dialog Win (2026-12-10): termin wajib lengkap. Qty & harga hanya untuk mengecek total di browser; server
+ * mengecek ulang dengan nilai di database.
+ */
+const winItemSchema = z
+  .object({
+    id: z.string().min(1),
+    quantity: intSchema("Qty", 1, 1_000_000),
+    unitPrice: amountSchema,
+    unitCost: optionalField(amountSchema),
+    ...paymentFields,
+  })
+  .superRefine((item, ctx) => {
+    for (const issue of paymentIssues(item, { required: true })) ctx.addIssue({ code: "custom", ...issue });
+  })
+  .transform(normalizePayment);
+export type WinItemInput = z.infer<typeof winItemSchema>;
+
+/**
+ * Tandai Win (termin pembayaran semua item wajib terisi; `items` kosong = memakai termin yang sudah tersimpan) / Lost (alasan
+ * wajib) dengan tanggal closing, atau buka lagi (Pending).
+ */
 export const opportunityStatusSchema = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("WON"), closedDate: isoDateSchema, note: optionalField(textSchema("Catatan", { max: 500 })) }),
+  z.object({
+    status: z.literal("WON"),
+    closedDate: isoDateSchema,
+    note: optionalField(textSchema("Catatan", { max: 500 })),
+    items: z.array(winItemSchema).max(50).optional(),
+  }),
   z.object({ status: z.literal("LOST"), closedDate: isoDateSchema, lostReason: textSchema("Alasan Lost", { min: 3, max: 300 }) }),
   z.object({ status: z.literal("PENDING"), note: optionalField(textSchema("Alasan dibuka lagi", { max: 500 })) }),
 ]);
@@ -188,12 +263,30 @@ export const completeActivitySchema = z.object({ result: activityResultSchema })
 // Target (Tahap 5)
 // ---------------------------------------------------------------------
 
-/** Target satu sales satu tahun: tahunan dan/atau 12 target bulanan; kosong = tidak ada target untuk periode itu. */
+/** Target satu sales satu tahun: tahunan dan/atau 4 target kuartal (2026-12-10); kosong = tidak ada target untuk periode itu. */
 export const salesTargetSchema = z.object({
   yearly: optionalField(amountSchema),
-  months: z.array(optionalField(amountSchema)).length(12, { error: "Target bulanan harus 12 bulan" }),
+  quarters: z.array(optionalField(amountSchema)).length(4, { error: "Target kuartal harus 4 kuartal" }),
 });
 export type SalesTargetInput = z.infer<typeof salesTargetSchema>;
+
+// ---------------------------------------------------------------------
+// Database Item (2026-12-10)
+// ---------------------------------------------------------------------
+
+/** Barang / jasa di Database Item (diisi Admin): nama, SKU, jenis + rinciannya, dan vendor dari master Customer (opsional). */
+export const salesCatalogItemSchema = z
+  .object({
+    name: textSchema("Nama barang / jasa", { min: 2, max: 200 }),
+    sku: optionalField(textSchema("SKU", { max: 80 })),
+    ...itemTypeFields,
+    vendorId: optionalField(z.string().min(1)),
+  })
+  .superRefine((item, ctx) => {
+    for (const issue of typeIssues(item)) ctx.addIssue({ code: "custom", ...issue });
+  })
+  .transform(normalizeType);
+export type SalesCatalogItemInput = z.infer<typeof salesCatalogItemSchema>;
 
 // ---------------------------------------------------------------------
 // Pending Invoice (2026-12-04)

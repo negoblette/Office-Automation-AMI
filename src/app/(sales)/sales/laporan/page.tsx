@@ -7,44 +7,48 @@ import { TableScroll } from "@/components/shared/table-scroll";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
-import { MONTH_LONG, SALES_PROCESS_LABEL } from "@/lib/sales";
+import { formatPercent, MONTH_LONG, SALES_PROCESS_LABEL } from "@/lib/sales";
 import { type ReportPeriod, type ReportRow, reportYears, salesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
-import { MonthlyWinChart } from "../sales-charts";
+import { QuarterlyRevenueChart } from "../sales-charts";
+import { RevenueCardDialog, SalesDetailDialog } from "./report-details";
 import { ClosedDealsTable, ReportFilter } from "./report-filters";
 
 export const metadata: Metadata = { title: "Laporan Penjualan" };
 
 const TH = "px-3 py-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase";
 const percent = (value: number | null) => (value === null ? "—" : `${value}%`);
-const marginText = (value: number | null) => (value === null ? "—" : `${value.toLocaleString("id-ID")}%`);
 
 function Achievement({ value }: { value: number | null }) {
   if (value === null) return <span className="text-muted-foreground">—</span>;
   return (
     <div className="flex min-w-28 flex-col gap-1">
       <span className={cn("font-semibold tabular-nums", value >= 100 && "text-success")}>{value}%</span>
-      <ProgressBar value={value} tone={value >= 100 ? "success" : "info"} label="Pencapaian target" className="h-1.5" />
+      <ProgressBar value={value} tone={value >= 100 ? "success" : "info"} label="Pencapaian revenue" className="h-1.5" />
     </div>
   );
 }
 
 type RowData = Omit<ReportRow, "id" | "name">;
 
-function SalesRow({ row, label, strong }: { row: RowData; label: string; strong?: boolean }) {
+function SalesRow({ row, label, strong, detail }: { row: RowData; label: string; strong?: boolean; detail?: React.ReactNode }) {
   return (
     <tr className={cn(strong && "bg-muted/40 font-semibold")}>
       <th scope="row" className="px-4 py-3 text-left font-semibold whitespace-nowrap">
-        {label}
+        <span className="flex items-center justify-between gap-3">
+          {label}
+          {detail}
+        </span>
       </th>
       <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
         {row.target === null ? "—" : formatRupiah(row.target)}
         {row.targetDerived && <span className="block text-xs font-normal text-muted-foreground">turunan</span>}
       </td>
-      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.wonAmount)}</td>
+      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.revenue)}</td>
       <td className="px-3 py-3">
         <Achievement value={row.achievement} />
       </td>
+      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.wonAmount)}</td>
       <td className="px-3 py-3 text-right tabular-nums">{row.wonCount}</td>
       <td className="px-3 py-3 text-right tabular-nums">{row.lostCount}</td>
       <td className="px-3 py-3 text-right tabular-nums">{percent(row.winRate)}</td>
@@ -67,7 +71,7 @@ function ProfitRow({ row, label, strong }: { row: Pick<RowData, "revenue" | "cog
       <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.revenue)}</td>
       <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(row.cogs)}</td>
       <td className={cn("px-3 py-3 text-right whitespace-nowrap tabular-nums", row.grossProfit < 0 && "text-danger")}>{formatRupiah(row.grossProfit)}</td>
-      <td className="px-3 py-3 text-right tabular-nums">{marginText(row.margin)}</td>
+      <td className="px-3 py-3 text-right tabular-nums">{formatPercent(row.margin)}</td>
     </tr>
   );
 }
@@ -83,7 +87,9 @@ function parsePeriod(params: { periode?: string; q?: string; bulan?: string }, t
 
 /**
  * Laporan hasil penjualan (Tahap 5, revisi 2026-12-02): periode bulan / kuartal / tahun, pilih beberapa sales sekaligus;
- * target & pencapaian, Win/Lost & % Win, revenue/COGS/gross profit, daftar Win/Lost, COGS per vendor, grafik bulanan.
+ * target & pencapaian, Win/Lost & % Win, revenue/COGS/gross profit, daftar Win/Lost, COGS per vendor, grafik per kuartal.
+ * Revisi 2026-12-10: pencapaian = revenue ÷ target; kartu Target → Revenue (klik = rincian) → Pencapaian Revenue → Nilai PO Win;
+ * tombol Detail per sales.
  * Kepala Divisi Sales & Admin melihat semua sales; staf hanya dirinya.
  */
 export default async function SalesReportPage({
@@ -124,14 +130,25 @@ export default async function SalesReportPage({
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label={`Nilai Win · ${periodLabel}`} value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`Nilai kontrak · ${scope.wonCount} Win · ${scope.lostCount} Lost`} />
         <StatCard label="Target" value={scope.target === null ? "Belum ada" : formatRupiah(scope.target)} icon={Goal} footer={scope.target === null ? "Atur di menu Target" : scope.targetDerived ? "Termasuk target turunan" : periodLabel} />
-        <StatCard label="Pencapaian" value={percent(scope.achievement)} icon={Percent} footer={scope.target === null ? "Belum ada target" : "Win ÷ target"} />
-        <StatCard label={`Revenue · ${periodLabel}`} value={formatRupiah(scope.revenue)} icon={Coins} footer={`GP ${formatRupiah(scope.grossProfit)} · margin ${marginText(scope.margin)}`} />
+        <RevenueCardDialog items={report.revenueItems} showOwner={multi} periodLabel={periodLabel}>
+          <StatCard
+            label={`Revenue · ${periodLabel}`}
+            value={formatRupiah(scope.revenue)}
+            icon={Coins}
+            footer={
+              <>
+                GP {formatRupiah(scope.grossProfit)} ({formatPercent(scope.margin)}) · <span className="font-semibold text-brand">Lihat rincian</span>
+              </>
+            }
+          />
+        </RevenueCardDialog>
+        <StatCard label="Pencapaian Revenue" value={percent(scope.achievement)} icon={Percent} footer={scope.target === null ? "Belum ada target" : "Revenue ÷ target"} />
+        <StatCard label={`Nilai PO Win · ${periodLabel}`} value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`Nilai kontrak · ${scope.wonCount} Win · ${scope.lostCount} Lost`} />
       </div>
 
       <TableScroll as="section" label={`Laporan per sales ${periodLabel}`} className="rounded-2xl bg-card shadow-card">
-        <table className="w-full min-w-[1080px] text-sm">
+        <table className="w-full min-w-[1240px] text-sm">
           <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">
             Per sales · {periodLabel}
             {selectedNames && <span className="block text-sm font-normal text-muted-foreground">Sales dipilih: {selectedNames}</span>}
@@ -140,8 +157,9 @@ export default async function SalesReportPage({
             <tr>
               <th className={cn(TH, "px-4")}>Sales</th>
               <th className={cn(TH, "text-right")}>Target</th>
-              <th className={cn(TH, "text-right")}>Nilai Win</th>
-              <th className={TH}>Pencapaian</th>
+              <th className={cn(TH, "text-right")}>Revenue</th>
+              <th className={TH}>Revenue ÷ target</th>
+              <th className={cn(TH, "text-right")}>Nilai PO Win</th>
               <th className={cn(TH, "text-right")}>Win</th>
               <th className={cn(TH, "text-right")}>Lost</th>
               <th className={cn(TH, "text-right")}>% Win</th>
@@ -152,31 +170,43 @@ export default async function SalesReportPage({
           </thead>
           <tbody className="divide-y divide-border">
             {report.rows.map((row) => (
-              <SalesRow key={row.id} row={row} label={row.name} />
+              <SalesRow
+                key={row.id}
+                row={row}
+                label={row.name}
+                detail={
+                  <SalesDetailDialog
+                    name={row.name}
+                    periodLabel={periodLabel}
+                    revenueItems={report.revenueItems.filter((item) => item.ownerId === row.id)}
+                    deals={report.closedDeals.filter((deal) => deal.ownerId === row.id)}
+                  />
+                }
+              />
             ))}
             {multi && <SalesRow row={report.total} label={report.selectedIds.length ? "Total dipilih" : "Total tim"} strong />}
           </tbody>
         </table>
       </TableScroll>
       <p className="-mt-3 text-sm text-muted-foreground">
-        Nilai Win = nilai kontrak opportunity Win menurut tanggal closing (dasar pencapaian target) — termasuk termin yang jatuh tempo tahun berikutnya; itu bukan
-        revenue. % Win = Win ÷ (Win + Lost) di periode ini. Target &quot;turunan&quot; = dari target tahunan ÷ 12 atau jumlah target bulanan. Pencapaian total hanya
-        menghitung Win sales yang punya target.
+        Revenue = tagihan yang sudah di-invoice di periode ini (dasar pencapaian target). Nilai PO Win = nilai kontrak opportunity Win menurut tanggal closing,
+        termasuk termin yang jatuh tempo tahun berikutnya; itu bukan revenue. % Win = Win ÷ (Win + Lost) di periode ini. Target &quot;turunan&quot; = dari target
+        tahunan ÷ 4, jumlah target kuartal, atau target kuartal ÷ 3 untuk laporan per bulan. Pencapaian total hanya menghitung revenue sales yang punya target.
       </p>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <TableScroll as="section" label={`Nilai Win menurut tahun jatuh tempo ${periodLabel}`} className="rounded-2xl bg-card shadow-card">
+        <TableScroll as="section" label="Pending invoice menurut tahun jatuh tempo" className="rounded-2xl bg-card shadow-card">
           <table className="w-full min-w-[420px] text-sm">
             <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">
-              Nilai Win per Tahun Jatuh Tempo · {periodLabel}
+              Pending Invoice (Belum di-invoice)
               <span className="block text-sm font-normal text-muted-foreground">
-                Kontrak yang Win di periode ini dibagi menurut tanggal termin pembayarannya. Masuk revenue setelah termin di-invoice.
+                Semua tagihan opportunity Win yang belum di-invoice saat ini, menurut tahun jatuh temponya. Tidak mengikuti filter periode.
               </span>
             </caption>
-            {report.wonByDueYear.length === 0 ? (
+            {report.pendingInvoice.count === 0 ? (
               <tbody>
                 <tr>
-                  <td className="px-4 pb-4 text-muted-foreground">Tidak ada opportunity Win di periode ini.</td>
+                  <td className="px-4 pb-4 text-muted-foreground">Tidak ada tagihan yang menunggu invoice.</td>
                 </tr>
               </tbody>
             ) : (
@@ -188,7 +218,7 @@ export default async function SalesReportPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {report.wonByDueYear.map((entry) => (
+                  {report.pendingInvoice.byDueYear.map((entry) => (
                     <tr key={entry.year ?? "none"}>
                       <th scope="row" className={cn("px-4 py-3 text-left font-semibold", entry.year === null && "font-normal text-muted-foreground")}>
                         {entry.year ?? "Tanpa tanggal / belum dijadwalkan"}
@@ -196,6 +226,12 @@ export default async function SalesReportPage({
                       <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(entry.amount)}</td>
                     </tr>
                   ))}
+                  <tr className="bg-muted/40 font-semibold">
+                    <th scope="row" className="px-4 py-3 text-left">
+                      Total ({report.pendingInvoice.count} tagihan)
+                    </th>
+                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(report.pendingInvoice.amount)}</td>
+                  </tr>
                 </tbody>
               </>
             )}
@@ -216,7 +252,7 @@ export default async function SalesReportPage({
                 <thead className="bg-muted/60 text-left">
                   <tr>
                     <th className={cn(TH, "px-4")}>Sales process</th>
-                    <th className={cn(TH, "text-right")}>Nilai Win</th>
+                    <th className={cn(TH, "text-right")}>Nilai PO Win</th>
                     <th className={cn(TH, "text-right")}>Win</th>
                     <th className={cn(TH, "text-right")}>Lost</th>
                   </tr>
@@ -301,7 +337,7 @@ export default async function SalesReportPage({
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(entry.revenue)}</td>
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{formatRupiah(entry.cogs)}</td>
                     <td className={cn("px-3 py-3 text-right whitespace-nowrap tabular-nums", entry.grossProfit < 0 && "text-danger")}>{formatRupiah(entry.grossProfit)}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{marginText(entry.margin)}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{formatPercent(entry.margin)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -348,7 +384,11 @@ export default async function SalesReportPage({
         </table>
       </TableScroll>
 
-      <MonthlyWinChart data={report.monthly} year={year} title={selectedNames ? `Win vs target · ${selectedNames}` : report.seesAll ? "Win vs target · seluruh tim" : "Win vs target"} />
+      <QuarterlyRevenueChart
+        data={report.quarterly}
+        year={year}
+        title={selectedNames ? `Revenue vs target · ${selectedNames}` : report.seesAll ? "Revenue vs target · seluruh tim" : "Revenue vs target"}
+      />
 
       <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
         <h2 className="text-[19px] font-semibold">Alasan Lost · {periodLabel}</h2>

@@ -4,7 +4,7 @@ import { AlertCircle } from "lucide-react";
 import { type FieldErrors, type FieldValues, useFormContext } from "react-hook-form";
 
 /** Nama baris untuk path bertingkat, mis. items.0.installments.1 → "Item 1 · Termin 2". */
-const ROW_LABEL: Record<string, string> = { items: "Item", installments: "Termin", visits: "Kunjungan", lines: "Baris", months: "Bulan" };
+const ROW_LABEL: Record<string, string> = { items: "Item", installments: "Termin", visits: "Kunjungan", lines: "Baris", quarters: "Kuartal" };
 
 type Entry = { path: string; message: string };
 

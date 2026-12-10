@@ -2,12 +2,13 @@
 
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { formatDate, formatRupiah } from "@/lib/format";
-import type { SalesProcess } from "@/generated/prisma/enums";
-import { formatCompactRupiah, MONTH_SHORT, SALES_PROCESS_LABEL } from "@/lib/sales";
+import { formatCompactRupiah, MONTH_SHORT, quarterLabel, SALES_PROCESS_LABEL } from "@/lib/sales";
 import { cn } from "@/lib/utils";
+import { Chip, FilterGroup } from "../filter-chips";
+import { type ClosedDeal, DealItems, GrossProfit } from "./report-details";
 
 type PeriodKind = "tahun" | "kuartal" | "bulan";
 
@@ -16,32 +17,6 @@ const PERIOD_KINDS: { value: PeriodKind; label: string }[] = [
   { value: "kuartal", label: "Per kuartal" },
   { value: "bulan", label: "Per bulan" },
 ];
-
-/** Tombol pilihan kecil (chip) untuk isi panel filter. */
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors",
-        active ? "border-brand bg-info-soft text-foreground" : "border-border text-muted-foreground hover:bg-panel hover:text-foreground",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-function FilterGroup({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">{label}</legend>
-      <div className="flex flex-wrap gap-2">{children}</div>
-    </fieldset>
-  );
-}
 
 /**
  * Satu filter laporan (2026-12-02, permintaan user "dijadikan satu"): tahun, periode (tahun / kuartal / bulan), dan sales
@@ -116,7 +91,7 @@ export function ReportFilter({
           <FilterGroup label="Kuartal">
             {[1, 2, 3, 4].map((q) => (
               <Chip key={q} active={draft.quarter === q} onClick={() => setDraft((d) => ({ ...d, quarter: q }))}>
-                Q{q} ({MONTH_SHORT[q * 3 - 3]}–{MONTH_SHORT[q * 3 - 1]})
+                {quarterLabel(q)}
               </Chip>
             ))}
           </FilterGroup>
@@ -159,24 +134,6 @@ export function ReportFilter({
   );
 }
 
-type ClosedDeal = {
-  id: string;
-  number: string;
-  title: string;
-  ownerName: string;
-  status: "WON" | "LOST";
-  closedDate: string;
-  amount: number;
-  cogs: number | null;
-  grossProfit: number | null;
-  salesProcess: SalesProcess | null;
-  /** Nilai kontrak Win dibagi menurut tahun jatuh tempo termin (null = tanpa tanggal). */
-  byDueYear: { year: number | null; amount: number }[];
-  /** Tagihan yang sudah di-invoice / semua tagihan (Win saja). */
-  invoiceProgress: { done: number; total: number } | null;
-  lostReason: string | null;
-};
-
 const TABS = [
   { value: "ALL", label: "Semua" },
   { value: "WON", label: "Win" },
@@ -185,9 +142,10 @@ const TABS = [
 
 const TH = "px-3 py-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase";
 
-/** Daftar opportunity Win / Lost di periode (2026-12-02), dengan tab Semua / Win / Lost. */
+/** Daftar opportunity Win / Lost di periode (2026-12-02), dengan tab Semua / Win / Lost; tombol Detail membuka rincian barangnya (2026-12-10). */
 export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; periodLabel: string }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["value"]>("ALL");
+  const [opened, setOpened] = useState<string | null>(null);
   const visible = deals.filter((deal) => tab === "ALL" || deal.status === tab);
   const count = (status: "WON" | "LOST") => deals.filter((deal) => deal.status === status).length;
 
@@ -215,7 +173,7 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
         <p className="px-4 pb-5 text-sm text-muted-foreground">Tidak ada opportunity {tab === "WON" ? "Win" : tab === "LOST" ? "Lost" : "Win / Lost"} di periode ini.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-sm">
+          <table className="w-full min-w-[1080px] text-sm">
             <thead className="bg-muted/60 text-left">
               <tr>
                 <th className={cn(TH, "px-4")}>Tanggal closing</th>
@@ -226,46 +184,68 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                 <th className={cn(TH, "text-right")}>COGS</th>
                 <th className={cn(TH, "text-right")}>Gross profit</th>
                 <th className={TH}>Alasan Lost</th>
+                <th className={TH}>
+                  <span className="sr-only">Detail</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {visible.map((deal) => (
-                <tr key={deal.id}>
-                  <td className="px-4 py-3 whitespace-nowrap">{formatDate(`${deal.closedDate}T00:00:00Z`, "short")}</td>
-                  <td className="px-3 py-3">
-                    <a href={`/sales/opportunity/${deal.id}`} className="font-semibold hover:underline">
-                      {deal.title}
-                    </a>
-                    <span className="block font-mono text-xs text-muted-foreground">
-                      {deal.number}
-                      {deal.salesProcess && <span className="font-sans"> · {SALES_PROCESS_LABEL[deal.salesProcess]}</span>}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 whitespace-nowrap">{deal.ownerName}</td>
-                  <td className="px-3 py-3">
-                    <StatusBadge variant={deal.status === "WON" ? "success" : "danger"}>{deal.status === "WON" ? "Win" : "Lost"}</StatusBadge>
-                    {deal.invoiceProgress && deal.invoiceProgress.total > 0 && (
-                      <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">
-                        Invoice {deal.invoiceProgress.done}/{deal.invoiceProgress.total} tagihan
+                <Fragment key={deal.id}>
+                  <tr>
+                    <td className="px-4 py-3 whitespace-nowrap">{formatDate(`${deal.closedDate}T00:00:00Z`, "short")}</td>
+                    <td className="px-3 py-3">
+                      <a href={`/sales/opportunity/${deal.id}`} className="font-semibold hover:underline">
+                        {deal.title}
+                      </a>
+                      <span className="block font-mono text-xs text-muted-foreground">
+                        {deal.number}
+                        {deal.salesOrderNo && <span className="font-sans"> · SO {deal.salesOrderNo}</span>}
+                        {deal.salesProcess && <span className="font-sans"> · {SALES_PROCESS_LABEL[deal.salesProcess]}</span>}
                       </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
-                    {formatRupiah(deal.amount)}
-                    {/* Kontrak multi year: tampilkan pembagian per tahun jatuh tempo (mis. 2026 / 2027). */}
-                    {(deal.byDueYear.length > 1 || (deal.byDueYear[0] && deal.byDueYear[0].year !== Number(deal.closedDate.slice(0, 4)))) &&
-                      deal.byDueYear.map((entry) => (
-                        <span key={entry.year ?? "none"} className="block text-xs text-muted-foreground">
-                          {entry.year ?? "Tanpa tanggal"}: {formatCompactRupiah(entry.amount)}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">{deal.ownerName}</td>
+                    <td className="px-3 py-3">
+                      <StatusBadge variant={deal.status === "WON" ? "success" : "danger"}>{deal.status === "WON" ? "Win" : "Lost"}</StatusBadge>
+                      {deal.invoiceProgress && deal.invoiceProgress.total > 0 && (
+                        <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">
+                          Invoice {deal.invoiceProgress.done}/{deal.invoiceProgress.total} tagihan
                         </span>
-                      ))}
-                  </td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{deal.cogs === null ? "—" : formatRupiah(deal.cogs)}</td>
-                  <td className={cn("px-3 py-3 text-right whitespace-nowrap tabular-nums", (deal.grossProfit ?? 0) < 0 && "text-danger")}>
-                    {deal.grossProfit === null ? "—" : formatRupiah(deal.grossProfit)}
-                  </td>
-                  <td className="px-3 py-3 text-muted-foreground">{deal.lostReason ?? "—"}</td>
-                </tr>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                      {formatRupiah(deal.amount)}
+                      {/* Kontrak multi year: tampilkan pembagian per tahun jatuh tempo (mis. 2026 / 2027). */}
+                      {(deal.byDueYear.length > 1 || (deal.byDueYear[0] && deal.byDueYear[0].year !== Number(deal.closedDate.slice(0, 4)))) &&
+                        deal.byDueYear.map((entry) => (
+                          <span key={entry.year ?? "none"} className="block text-xs text-muted-foreground">
+                            {entry.year ?? "Tanpa tanggal"}: {formatCompactRupiah(entry.amount)}
+                          </span>
+                        ))}
+                    </td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{deal.cogs === null ? "—" : formatRupiah(deal.cogs)}</td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{deal.cogs === null ? "—" : <GrossProfit total={deal.amount} cogs={deal.cogs} />}</td>
+                    <td className="px-3 py-3 text-muted-foreground">{deal.lostReason ?? "—"}</td>
+                    <td className="px-3 py-3 text-right">
+                      <button
+                        type="button"
+                        aria-expanded={opened === deal.id}
+                        aria-label={`Detail barang ${deal.number}`}
+                        onClick={() => setOpened(opened === deal.id ? null : deal.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-sm font-semibold text-brand hover:bg-panel"
+                      >
+                        Detail <ChevronDown className={cn("size-4 transition-transform", opened === deal.id && "rotate-180")} aria-hidden />
+                      </button>
+                    </td>
+                  </tr>
+                  {opened === deal.id && (
+                    <tr>
+                      <td colSpan={9} className="bg-panel/50 px-4 py-2">
+                        <DealItems deal={deal} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

@@ -15,6 +15,7 @@ import {
   Lock,
   LayoutGrid,
   MonitorSmartphone,
+  PackageSearch,
   ReceiptText,
   Settings,
   Timer,
@@ -228,6 +229,8 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
       { label: "Contact", href: "/sales/contact", icon: Contact },
       { label: "Target", href: "/sales/target", icon: Goal },
       { label: "Laporan", href: "/sales/laporan", icon: BarChart3 },
+      // Master barang / jasa, hanya Admin yang melihat & mengisi (2026-12-10).
+      { label: "Database Item", href: "/sales/item", icon: PackageSearch, adminOnly: true },
     ],
   },
   { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },
@@ -249,8 +252,8 @@ function nightLockedNav(role: AppRole, canOvertime: boolean): NavGroup[] {
 
 export function getNavFor({ role, canOvertime, canInventory, canSales, portal, nightLocked }: NavViewer): NavGroup[] {
   if (nightLocked) return nightLockedNav(role, canOvertime);
-  if (portal === "sales") return SALES_NAV_GROUPS;
   const isAdmin = role === "ADMIN";
+  if (portal === "sales") return SALES_NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => isAdmin || !item.adminOnly) }));
   return NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items
