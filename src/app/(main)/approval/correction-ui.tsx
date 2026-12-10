@@ -83,7 +83,7 @@ export function CorrectionButton({ requestId, label }: { requestId: string; labe
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Koreksi {label}</DialogTitle>
-          <DialogDescription>Ubah isian yang salah sebelum menyetujui. Setiap perubahan dicatat (sebelum → sesudah) dan terlihat oleh pemohon.</DialogDescription>
+          <DialogDescription>Perubahan dicatat dan terlihat oleh pemohon.</DialogDescription>
         </DialogHeader>
         <FormAlert message={error} />
         {!targets ? (
@@ -212,8 +212,8 @@ export function RevokeButton({ requestId, label, final }: { requestId: string; l
       title={`Batalkan approval ${label}`}
       description={
         final
-          ? "Pengajuan ini sudah disetujui final. Persetujuan terakhir dibatalkan dan pengajuan kembali menunggu approval (efeknya ikut dibatalkan, mis. saldo cuti dikembalikan). Tercatat dan terlihat pemohon."
-          : "Persetujuan terakhir dibatalkan; level itu kembali menunggu approval. Tercatat dan terlihat pemohon."
+          ? "Pengajuan kembali menunggu approval dan efeknya ikut dibatalkan (mis. saldo cuti dikembalikan). Terlihat oleh pemohon."
+          : "Level terakhir kembali menunggu approval. Terlihat oleh pemohon."
       }
       schema={revokeFormSchema}
       defaults={{ reason: "" }}
@@ -279,7 +279,7 @@ export function RejectButton({ requestId, label }: { requestId: string; label: s
         </Button>
       }
       title={`Tolak ${label}`}
-      description="Pengajuan dikembalikan ke pemohon untuk direvisi. Setelah diajukan ulang, approval dimulai lagi dari level 1."
+      description="Pemohon bisa merevisi lalu mengajukan ulang; approval dimulai lagi dari level 1."
       schema={revokeFormSchema}
       defaults={{ reason: "" }}
       submitLabel="Tolak Pengajuan"

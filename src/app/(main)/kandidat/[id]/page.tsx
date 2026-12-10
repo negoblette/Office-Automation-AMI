@@ -49,7 +49,7 @@ export default async function KandidatDetailPage({ params }: { params: Promise<{
 
       {converted && (
         <p className="rounded-xl bg-success-soft px-4 py-3 text-sm">
-          Kandidat ini sudah menjadi karyawan; data &amp; dokumennya sudah dipindahkan ke data karyawan.
+          Kandidat ini sudah menjadi karyawan.
         </p>
       )}
 

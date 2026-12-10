@@ -108,7 +108,7 @@ export function LeaveRequestDialog({
           <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>{revise ? `Revisi Cuti ${revise.number}` : "Ajukan Cuti"}</DialogTitle>
-              <DialogDescription>Durasi dihitung dalam hari kerja (tanpa Sabtu, Minggu, dan hari libur).</DialogDescription>
+              <DialogDescription>Dihitung dalam hari kerja.</DialogDescription>
             </DialogHeader>
             <FormAlert message={serverError} />
             <SelectInputField name="type" label="Jenis cuti" required options={LEAVE_TYPES.map((value) => ({ value, label: LEAVE_TYPE_LABEL[value] }))} />

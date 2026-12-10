@@ -42,7 +42,6 @@ export default async function ReimbursePage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Reimburse"
-        description={isAdmin ? "Semua pengajuan reimburse karyawan, beserta draft milik Anda." : "Pengajuan reimburse Anda dan status approval-nya."}
         breadcrumbs={[{ label: "Pengajuan & Keuangan" }, { label: "Reimburse" }]}
         actions={
           <Link href="/reimburse/baru" className={buttonVariants({ size: "lg" })}>

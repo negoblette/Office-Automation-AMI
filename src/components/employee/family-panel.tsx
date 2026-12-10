@@ -43,7 +43,7 @@ export function FamilyPanel({ data, canEdit }: Props) {
       <EmptyState
         icon={Users}
         title="Status pernikahan: Belum menikah"
-        description="Data dan dokumen keluarga diisi jika status pernikahan di Data Diri adalah Menikah atau Cerai."
+        description="Diisi bila status di Data Diri Menikah atau Cerai."
       />
     );
   }

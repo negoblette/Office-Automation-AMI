@@ -18,7 +18,6 @@ export default async function ReimburseOvertimePage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Reimburse Overtime"
-        description="Pilih overtime yang sudah disetujui approver. Nominal tiap sesi diisi approver saat menyetujui pengajuan ini."
         breadcrumbs={[{ label: "Pengajuan & Keuangan" }, { label: "Reimburse", href: "/reimburse" }, { label: "Reimburse Overtime" }]}
       />
       {allowed ? (

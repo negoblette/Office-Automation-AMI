@@ -124,7 +124,6 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
 
       <div className="flex flex-wrap items-end gap-3">
         <QuerySelect label="Tahun" param="tahun" value={String(year)} options={years.map((y) => ({ value: String(y), label: y === currentYear ? `${y} (berjalan)` : `${y} (history)` }))} />
-        {year !== currentYear && <p className="pb-2 text-sm font-medium text-warning">History tahun {year} (cutoff 31 Desember {year}).</p>}
       </div>
 
       {/* Total biaya project terlihat semua karyawan (2026-10-06); daftar rinci expense Admin tetap khusus Admin. */}
@@ -146,8 +145,7 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
       <Section title={isAdmin ? "Biaya Project" : "Reimburse Saya di Project Ini"}>
         {isAdmin && (
           <p className="-mt-1 text-sm text-muted-foreground">
-            Semua biaya project dalam satu daftar — reimburse karyawan (nomor <b>RMB</b>) dan expense yang dicatat Admin (nomor <b>EXP</b>). Hanya yang{" "}
-            <b>disetujui</b> masuk total.
+            <b>RMB</b> = reimburse karyawan, <b>EXP</b> = expense Admin.
           </p>
         )}
         <CostTable rows={project.costs} showPerson={isAdmin} canRevise={isAdmin && project.isActive} projectId={project.id} />

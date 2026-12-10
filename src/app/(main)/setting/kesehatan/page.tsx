@@ -23,7 +23,7 @@ export default async function SettingKesehatanPage({ searchParams }: { searchPar
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Plafon Kesehatan ${year}`}
-        description="Plafon tahunan per karyawan (HC-01). Klaim di atas sisa plafon tahunan ditolak saat diajukan; klaim yang disetujui dibayar penuh."
+        description="Klaim di atas sisa plafon ditolak saat diajukan."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Plafon Kesehatan" }]}
         actions={
           <nav aria-label="Pilih tahun" className="flex gap-1">

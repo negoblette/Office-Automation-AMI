@@ -27,7 +27,6 @@ export function DivisionDialog({ division }: { division?: { code: string; name: 
         )
       }
       title={division ? `Ubah ${division.name}` : "Tambah Divisi"}
-      description="Divisi menentukan alur approval dan tipe reimburse yang bisa dipakai."
       schema={divisionSchema}
       defaults={{ name: division?.name ?? "", followsCode: division ? (division.followsCode ?? NONE) : "UMUM", isActive: division?.isActive ?? true }}
       submitLabel="Simpan"
@@ -37,10 +36,10 @@ export function DivisionDialog({ division }: { division?: { code: string; name: 
       <SelectInputField
         name="followsCode"
         label="Alur approval mengikuti"
-        hint="Dipakai selama divisi ini belum punya alur sendiri di Setting → Approval Flow. Divisi baru juga mendapat tipe reimburse divisi ini."
+        hint="Selama belum punya alur sendiri. Divisi baru juga mendapat tipe reimburse-nya."
         options={[{ value: NONE, label: "Tidak mengikuti (pakai alur semua divisi / Fallback)" }, ...options.filter((o) => o.value !== division?.code)]}
       />
-      {division && <CheckboxField name="isActive" label="Divisi aktif" hint="Divisi nonaktif tidak muncul di pilihan. Tidak bisa dinonaktifkan selama masih ada karyawan aktif." />}
+      {division && <CheckboxField name="isActive" label="Divisi aktif" hint="Tidak bisa dinonaktifkan selama masih ada karyawan aktif." />}
     </FormDialog>
   );
 }

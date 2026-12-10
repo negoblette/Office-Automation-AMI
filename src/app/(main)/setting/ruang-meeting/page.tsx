@@ -19,7 +19,6 @@ export default async function SettingRuangMeetingPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Ruang Meeting"
-        description="Jam operasional booking dan ruang yang sedang beroperasi. Booking tidak memerlukan approval."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Ruang Meeting" }]}
       />
 
@@ -41,8 +40,7 @@ export default async function SettingRuangMeetingPage() {
           <MeetingHoursDialog hours={hours} />
         </div>
         <p className="text-sm text-muted-foreground">
-          Booking hanya Senin–Jumat (bukan tanggal di Kalender Libur), kelipatan 30 menit, paling jauh 30 hari ke depan. Perubahan jam
-          berlaku untuk booking baru; booking yang sudah ada tidak berubah.
+          Senin–Jumat selain hari libur, kelipatan 30 menit, paling jauh 30 hari ke depan.
         </p>
       </section>
 

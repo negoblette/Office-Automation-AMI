@@ -19,7 +19,6 @@ export default async function ArsipKaryawanPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Arsip Karyawan"
-        description="Karyawan yang sudah resign. Datanya tetap tersimpan dan bisa diaktifkan kembali (rehire) dengan periode kerja baru."
         breadcrumbs={[{ label: "SDM" }, { label: "Karyawan & Dokumen", href: "/karyawan" }, { label: "Arsip" }]}
       />
       <KaryawanTabs active="arsip" activeCount={activeCount} archiveCount={rows.length} />

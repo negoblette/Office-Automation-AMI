@@ -38,7 +38,6 @@ export default async function KalenderLiburPage({ searchParams }: { searchParams
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Kalender Libur & Direktur Cuti"
-        description="Hari libur nasional & kantor (tidak dihitung sebagai hari cuti), serta jadwal cuti Direktur."
         breadcrumbs={[{ label: "Pengajuan & Keuangan" }, { label: "Cuti & Libur", href: "/cuti" }, { label: "Kalender Libur" }]}
       />
       <CutiTabs active="kalender" />
@@ -49,8 +48,7 @@ export default async function KalenderLiburPage({ searchParams }: { searchParams
       {isAdmin && <HolidayForms />}
 
       <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
-        <h2 className="mb-1 text-base font-semibold">Direktur Cuti {year}</h2>
-        <p className="mb-4 text-sm text-muted-foreground">Cuti Direktur tidak memerlukan approval dan ditampilkan untuk semua karyawan.</p>
+        <h2 className="mb-4 text-base font-semibold">Direktur Cuti {year}</h2>
         {directorLeaves.length === 0 ? (
           <p className="text-sm text-muted-foreground">Belum ada cuti Direktur di {year}.</p>
         ) : (
@@ -88,7 +86,6 @@ export default async function KalenderLiburPage({ searchParams }: { searchParams
           <EmptyState
             icon={CalendarDays}
             title={`Belum ada hari libur di ${year}`}
-            description={isAdmin ? "Sinkronkan dari API, atau tambahkan / impor daftar libur di atas." : undefined}
             className="shadow-none"
           />
         ) : (

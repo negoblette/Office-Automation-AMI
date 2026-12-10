@@ -18,7 +18,6 @@ export default async function EditKaryawanPage({ params }: { params: Promise<{ i
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Ubah ${employee.values.fullName}`}
-        description="Admin dapat mengubah semua data, termasuk divisi, role, email login, dan tanggal masuk."
         breadcrumbs={[
           { label: "SDM" },
           { label: "Karyawan & Dokumen", href: "/karyawan" },

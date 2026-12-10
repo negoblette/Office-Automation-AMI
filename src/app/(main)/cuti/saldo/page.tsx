@@ -22,11 +22,6 @@ export default async function SaldoCutiPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Saldo Cuti"
-        description={
-          isAdmin
-            ? "Saldo tahun berjalan seluruh karyawan aktif. Periode cuti = tahun kalender (Jan–Des); cuti bisa dipakai setelah genap 1 tahun masa kerja."
-            : "Saldo cuti Anda tahun ini (Jan–Des)."
-        }
         breadcrumbs={[{ label: "Pengajuan & Keuangan" }, { label: "Cuti & Libur", href: "/cuti" }, { label: "Saldo" }]}
       />
       <CutiTabs active="saldo" />

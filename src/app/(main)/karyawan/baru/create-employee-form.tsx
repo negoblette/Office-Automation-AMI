@@ -50,7 +50,7 @@ export function CreateEmployeeForm() {
         <FormAlert message={serverError} />
         <EmployeeAccountSection mode="create" />
         <p className="text-sm text-muted-foreground">
-          Data diri (NIK, KK, NPWP, alamat, keluarga, dokumen) dilengkapi sendiri oleh karyawan setelah login.
+          Data diri & dokumen dilengkapi sendiri oleh karyawan setelah login.
         </p>
         <FormActions pending={pending} submitLabel="Buat Akun" cancelHref="/karyawan" />
       </form>

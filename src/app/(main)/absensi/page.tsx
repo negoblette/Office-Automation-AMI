@@ -31,7 +31,6 @@ export default async function AbsensiPage({ searchParams }: { searchParams: Prom
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Absensi"
-        description="Clock in saat mulai kerja dan clock out saat pulang — jam dicatat otomatis dari server (WIB)."
         breadcrumbs={[{ label: "Utama" }, { label: "Absensi" }]}
       />
       {isAdmin && (

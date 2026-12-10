@@ -20,7 +20,6 @@ export default async function ProfilPage() {
     <ProfileShell
       active="data-diri"
       title="Profil Saya"
-      description="Lengkapi dan perbarui data diri Anda. Data ini dipakai untuk administrasi kantor."
       employeeId={user.employeeId}
     >
       {employee ? (

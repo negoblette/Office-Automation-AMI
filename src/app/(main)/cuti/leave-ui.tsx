@@ -33,8 +33,7 @@ function OverdraftNote({ remaining }: { remaining: number }) {
   if (remaining >= 0) return null;
   return (
     <p role="status" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] font-semibold text-danger">
-      Saldo cuti minus {Math.abs(remaining)} hari — jatah sudah habis dan ada potongan (mis. tidak hadir tanpa keterangan).
-      Minus ini mengurangi jatah cuti tahun berikutnya.
+      Saldo cuti minus {Math.abs(remaining)} hari, mengurangi jatah cuti tahun berikutnya.
     </p>
   );
 }
@@ -66,11 +65,11 @@ export function LeaveBalanceSpotlight({ balance, title = "Saldo Cuti Saya" }: { 
         <div className="min-w-0">
           <h2 className="text-[19px] leading-tight font-extrabold tracking-[-0.025em] text-ink">{title}</h2>
           <p className="mt-0.5 text-[13.5px] text-ink-3">
-            Periode {date(balance.periodStart)} – {date(balance.periodEnd)} · sisa hangus 31 Des (maks 3 hari dibawa ke tahun berikutnya)
+            Periode {date(balance.periodStart)} – {date(balance.periodEnd)} · sisa maks 3 hari dibawa ke tahun berikutnya
           </p>
           {balance.eligibleFrom !== balance.periodStart && (
             <p className="mt-1 text-[13px] font-semibold text-amber-ink">
-              Cuti bisa dipakai mulai {date(balance.eligibleFrom ?? balance.firstEligibleDate)} (setelah genap 1 tahun masa kerja; tahun pertama 1 hari per bulan tersisa)
+              Cuti bisa dipakai mulai {date(balance.eligibleFrom ?? balance.firstEligibleDate)} (genap 1 tahun masa kerja)
             </p>
           )}
         </div>
@@ -128,11 +127,11 @@ export function LeaveBalanceCard({ balance, title = "Saldo Cuti Saya" }: { balan
         <div>
           <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">{title}</h2>
           <p className="text-xs text-muted-foreground">
-            Periode {date(balance.periodStart)} – {date(balance.periodEnd)} · sisa hangus 31 Des (maks 3 hari dibawa ke tahun berikutnya)
+            Periode {date(balance.periodStart)} – {date(balance.periodEnd)} · sisa maks 3 hari dibawa ke tahun berikutnya
           </p>
           {balance.eligibleFrom !== balance.periodStart && (
             <p className="mt-1 text-xs font-medium text-warning">
-              Cuti bisa dipakai mulai {date(balance.eligibleFrom ?? balance.firstEligibleDate)} (setelah genap 1 tahun masa kerja; tahun pertama 1 hari per bulan tersisa)
+              Cuti bisa dipakai mulai {date(balance.eligibleFrom ?? balance.firstEligibleDate)} (genap 1 tahun masa kerja)
             </p>
           )}
         </div>

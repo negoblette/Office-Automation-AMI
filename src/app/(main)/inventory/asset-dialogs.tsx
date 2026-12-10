@@ -57,7 +57,7 @@ function RackFields({ racks }: { racks: RackOption[] }) {
           )}
         />
       </FormField>
-      <FormField label="Posisi" htmlFor="rackPosition" required={Boolean(rack)} error={positionError} hint={rack ? "Huruf = kolom, angka = baris. Satu posisi boleh berisi beberapa unit." : "Pilih rak dulu"}>
+      <FormField label="Posisi" htmlFor="rackPosition" required={Boolean(rack)} error={positionError} hint={rack ? "Huruf = kolom, angka = baris." : "Pilih rak dulu"}>
         <Controller
           control={control}
           name="rackPosition"
@@ -106,7 +106,7 @@ export function OwnershipNote({ asset, className }: { asset?: AssetRow; classNam
 }
 
 /** Keterangan isian serial number (opsional sejak 2026-11-25) — sama di Ubah Unit, Daftarkan Unit & Terima Barang. */
-export const SERIAL_HINT = "Opsional. Disimpan dalam huruf besar; bila diisi tidak boleh sama dengan unit lain.";
+export const SERIAL_HINT = "Opsional. Tidak boleh sama dengan unit lain.";
 
 /**
  * Ubah data satu unit (INV-01). Setiap simpan tercatat di Riwayat Unit (siapa, kapan, apa yang berubah). Unit baru
@@ -125,7 +125,6 @@ export function AssetFormDialog({ asset, racks, trigger }: { asset: AssetRow; ra
         )
       }
       title={`Ubah ${asset.deviceName}`}
-      description="Perubahan tercatat di Riwayat Unit beserta nama Anda."
       schema={assetSchema}
       defaults={{
         deviceName: asset.deviceName,

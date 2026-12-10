@@ -25,7 +25,6 @@ export default async function InventoryPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Inventaris & Unit Demo"
-        description="Katalog unit demo & perangkat kantor, lokasi rak di gudang, serta masa support & warranty."
         breadcrumbs={[{ label: "Operasional & Aset" }, { label: "Inventaris / Unit Demo" }]}
         actions={
           access.canManage ? (
@@ -50,7 +49,6 @@ export default async function InventoryPage() {
           unit="unit"
           icon={PackageSearch}
           tone={rows.length - inRack ? "warning" : "neutral"}
-          footer="Belum dicatat posisinya"
         />
         <StatCard
           label="Support / warranty"

@@ -30,9 +30,8 @@ export type ReturnableUnit = { id: string; deviceName: string; serialNo: string 
  * yang menyerahkan dari AMI, penerima di principal (opsional), catatan. Simpan → Product Trial Form pengembalian terbit
  * (sejak 2026-12-08; barang keluar = PTF), lalu dicetak; unit keluar dari Daftar Unit. Dicek ulang di server.
  */
-export function ReturnGoodsForm({ receiptId, ownerName, units, employees, defaultValues, minDate, today }: {
+export function ReturnGoodsForm({ receiptId, units, employees, defaultValues, minDate, today }: {
   receiptId: string;
-  ownerName: string;
   units: ReturnableUnit[];
   employees: SelectOption[];
   defaultValues: FormInput;
@@ -66,7 +65,7 @@ export function ReturnGoodsForm({ receiptId, ownerName, units, employees, defaul
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
         <FormAlert message={serverError} />
         <div className="flex flex-col gap-[26px] rounded-2xl bg-card p-5 shadow-card sm:p-6">
-          <FormSection title="Unit yang dikembalikan" description={`Pilih unit yang diserahkan kembali ke ${ownerName}. Boleh sebagian; sisanya bisa dikembalikan nanti.`}>
+          <FormSection title="Unit yang dikembalikan" description="Boleh sebagian.">
             <Controller
               control={form.control}
               name="assetIds"
@@ -132,12 +131,12 @@ export function ReturnGoodsForm({ receiptId, ownerName, units, employees, defaul
             />
           </FormSection>
 
-          <FormSection title="Pengembalian" description={`Tertulis di Product Trial Form: Return To ${ownerName} (up: kontak), tanggal, yang menyerahkan & penerimanya.`}>
+          <FormSection title="Pengembalian">
             <DateInputField name="returnedDate" label="Tanggal dikembalikan" required min={minDate} max={today} />
             <TextInputField name="contactName" label="Kontak (up:)" required autoComplete="off" />
-            <SelectInputField name="returnedById" label="Diserahkan oleh (Item Sender)" required options={employees} placeholder="Pilih karyawan…" hint="Karyawan AMI yang mengantar / menyerahkan barang." />
-            <TextInputField name="receivedByName" label={`Diterima oleh (Received By)`} autoComplete="off" hint={`Opsional. Penerima di ${ownerName}; bisa ditulis tangan di PTF.`} />
-            <TextareaField name="note" label="Catatan" className="sm:col-span-2" placeholder="mis. Dikembalikan lengkap dengan kardus & aksesori" hint="Opsional. Tercetak di Remarks PTF." />
+            <SelectInputField name="returnedById" label="Diserahkan oleh (Item Sender)" required options={employees} placeholder="Pilih karyawan…" />
+            <TextInputField name="receivedByName" label={`Diterima oleh (Received By)`} autoComplete="off" hint="Opsional, bisa ditulis tangan di PTF." />
+            <TextareaField name="note" label="Catatan" className="sm:col-span-2" placeholder="mis. Dikembalikan lengkap dengan kardus & aksesori" hint="Opsional." />
           </FormSection>
         </div>
 

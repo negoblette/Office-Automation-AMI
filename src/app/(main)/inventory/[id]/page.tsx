@@ -135,7 +135,7 @@ export default async function AssetDetailPage({ params, searchParams }: { params
       {/* Peminjaman ke perusahaan lain (Product Trial Form, Fase 16), terbaru dulu. */}
       <h2 className="text-lg font-semibold">Peminjaman</h2>
       {loans.length === 0 ? (
-        <EmptyState title="Belum pernah dipinjamkan" description="Peminjaman unit ini ke perusahaan lain akan tercatat di sini." />
+        <EmptyState title="Belum pernah dipinjamkan" />
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-2xl bg-card shadow-card">
           {loans.map((loan) => (
@@ -159,12 +159,11 @@ export default async function AssetDetailPage({ params, searchParams }: { params
         </ul>
       )}
 
-      <div id="riwayat" className="scroll-mt-24 space-y-1">
-        <h2 className="text-lg font-semibold">Riwayat Unit</h2>
-        <p className="text-sm text-muted-foreground">Setiap perubahan data unit dan setiap pengajuan pinjam, terbaru di atas.</p>
-      </div>
+      <h2 id="riwayat" className="scroll-mt-24 text-lg font-semibold">
+        Riwayat Unit
+      </h2>
       {history.length === 0 ? (
-        <EmptyState title="Belum ada riwayat" description="Perubahan data unit dan pengajuan pinjam akan tercatat di sini." />
+        <EmptyState title="Belum ada riwayat" />
       ) : (
         <ol className="flex flex-col rounded-2xl bg-card p-2 shadow-card">
           {historyShown.map((event) => {

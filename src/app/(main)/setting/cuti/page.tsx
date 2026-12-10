@@ -25,7 +25,7 @@ export default async function SettingCutiPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Jatah Cuti & Carry Over"
-        description="Perubahan berlaku untuk saldo periode cuti yang baru terbentuk; saldo yang sudah ada tidak berubah."
+        description="Perubahan tidak mengubah saldo yang sudah ada."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Jatah Cuti" }]}
       />
       <LeaveSettingsForm
@@ -42,8 +42,7 @@ export default async function SettingCutiPage() {
               Notifikasi perubahan libur
             </h2>
             <p className="text-sm text-muted-foreground">
-              Kalender Libur mengikuti kalender libur nasional Google setiap hari. Bila ada libur yang ditambah, dipindah, atau dihapus, penerima di
-              bawah diberi tahu (email & lonceng) beserta pengajuan cuti yang perlu dicek saldonya.
+              Penerima email & lonceng bila libur nasional berubah.
             </p>
           </div>
           <HolidayNotifyDialog selected={notifyIds} users={options} />

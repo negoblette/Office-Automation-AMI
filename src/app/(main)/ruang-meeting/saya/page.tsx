@@ -44,7 +44,7 @@ export default async function BookingSayaPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Booking Saya"
-        description="Booking ruang meeting milik Anda. Setiap booking bisa diubah satu kali dan dibatalkan sebelum jam mulai."
+        description="Booking bisa diubah satu kali dan dibatalkan sebelum jam mulai."
         breadcrumbs={[{ label: "Operasional & Aset" }, { label: "Ruang Meeting", href: "/ruang-meeting" }, { label: "Booking Saya" }]}
       />
       <MeetingTabs active="saya" />
@@ -65,12 +65,9 @@ export default async function BookingSayaPage() {
       </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="booking-riwayat">
-        <div>
-          <h2 id="booking-riwayat" className="text-base font-semibold">
-            Riwayat 30 hari terakhir
-          </h2>
-          <p className="text-sm text-muted-foreground">Booking yang sudah selesai atau dibatalkan.</p>
-        </div>
+        <h2 id="booking-riwayat" className="text-base font-semibold">
+          Riwayat 30 hari terakhir
+        </h2>
         {history.length === 0 ? (
           <p className="text-sm text-muted-foreground">Belum ada riwayat.</p>
         ) : (

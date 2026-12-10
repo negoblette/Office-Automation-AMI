@@ -28,7 +28,6 @@ export default async function DemoLoansPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Peminjaman Unit"
-        description="Pinjamkan unit demo ke perusahaan lain lewat Product Trial Form: ajukan (Backup Unit / POC), disetujui Ko Yosep, Operational menyiapkan & mengantar barang, lalu menjadwalkan pengambilan (HAF) dan mengecek unit saat tiba."
         breadcrumbs={[{ label: "Operasional & Aset" }, { label: "Inventaris / Unit Demo", href: "/inventory" }, { label: "Peminjaman" }]}
         actions={
           <Link href="/inventory/peminjaman/baru" className={buttonVariants({ size: "lg" })}>
@@ -37,14 +36,14 @@ export default async function DemoLoansPage() {
         }
       />
       <div className={`${STAT_GRID} ${followUp ? "lg:grid-cols-3 xl:grid-cols-5" : "lg:grid-cols-4"}`}>
-        <StatCard label="Menunggu approval" value={pending} unit="pengajuan" icon={Inbox} tone={pending ? "warning" : "neutral"} footer="Di Approval Center" />
+        <StatCard label="Menunggu approval" value={pending} unit="pengajuan" icon={Inbox} tone={pending ? "warning" : "neutral"} />
         <StatCard
           label="Disiapkan"
           value={prepared}
           unit="form"
           icon={PackageCheck}
           tone={prepared ? "info" : "neutral"}
-          footer={isOperational ? "Disetujui — siapkan barang & cetak form" : "Disetujui, disiapkan Operational"}
+          footer={isOperational ? "Siapkan barang & cetak form" : undefined}
         />
         <StatCard
           label="Dipinjam"
@@ -52,7 +51,7 @@ export default async function DemoLoansPage() {
           unit="form"
           icon={Truck}
           tone={overdue ? "danger" : "neutral"}
-          footer={overdue ? `${overdue} lewat jatuh tempo` : "Sudah diantar ke peminjam"}
+          footer={overdue ? `${overdue} lewat jatuh tempo` : undefined}
         />
         <StatCard
           label="Pengambilan"
@@ -60,7 +59,7 @@ export default async function DemoLoansPage() {
           unit="form"
           icon={ClipboardCheck}
           tone={pickup ? "info" : "neutral"}
-          footer={isOperational ? "HAF terbit — cek unit saat tiba" : "Diambil kurir, menunggu dicek"}
+          footer={isOperational ? "Cek unit saat tiba" : undefined}
         />
         {/* Unit kembali rusak / tidak lengkap & belum diselesaikan (2026-11-20) — hanya tampil bila ada. */}
         {followUp > 0 && (
@@ -70,7 +69,7 @@ export default async function DemoLoansPage() {
             unit="form"
             icon={CircleAlert}
             tone="danger"
-            footer={isOperational ? "Unit rusak / tidak lengkap — selesaikan" : "Unit rusak / tidak lengkap"}
+            footer="Unit rusak / tidak lengkap"
           />
         )}
       </div>

@@ -18,7 +18,7 @@ export function AdjustLeaveDialog({ employeeId, employeeName, remaining }: { emp
         </Button>
       }
       title={`Ubah sisa cuti ${employeeName}`}
-      description={`Sisa sekarang ${remaining} hari. "Atur sisa cuti menjadi" langsung mengganti angka sisa (boleh minus); "Tambah / kurangi" mengisi +/− hari. Selisihnya tercatat di riwayat & audit.`}
+      description={`Sisa sekarang ${remaining} hari.`}
       schema={leaveAdjustmentSchema}
       defaults={{ mode: "SET", days: remaining as never, reason: "" }}
       submitLabel="Simpan"

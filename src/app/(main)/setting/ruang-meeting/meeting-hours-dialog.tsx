@@ -23,7 +23,7 @@ export function MeetingHoursDialog({ hours }: { hours: MeetingHours }) {
         </Button>
       }
       title="Ubah Jam Operasional Ruang Meeting"
-      description="Berlaku untuk booking baru dan booking yang diubah. Booking yang sudah ada tidak berubah."
+      description="Booking yang sudah ada tidak berubah."
       schema={meetingHoursSchema}
       defaults={hours}
       submitLabel="Simpan"

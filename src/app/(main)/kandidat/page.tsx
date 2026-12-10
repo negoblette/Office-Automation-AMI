@@ -20,13 +20,12 @@ export default async function KandidatPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Kandidat & Rekrutmen"
-        description="Data & dokumen pelamar. Kandidat Diterima bisa dijadikan karyawan tanpa input ulang."
         breadcrumbs={[{ label: "SDM" }, { label: "Kandidat" }]}
         actions={<CandidateDialog />}
       />
       <div className={`${STAT_GRID} sm:grid-cols-3`}>
         <StatCard label="Total kandidat" value={rows.length} icon={UserPlus} />
-        <StatCard label="Dalam proses" value={inProcess} tone="info" footer="Melamar & interview" />
+        <StatCard label="Dalam proses" value={inProcess} tone="info" />
         <StatCard label="Diterima, belum jadi karyawan" value={accepted} tone={accepted ? "warning" : "success"} />
       </div>
       <CandidateTable rows={rows} />

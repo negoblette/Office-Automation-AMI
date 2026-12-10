@@ -38,11 +38,7 @@ export function PlanDialog({ plan, options, today }: { plan?: OvertimePlanRow; o
         )
       }
       title={plan ? `Revisi Planning ${plan.number}` : "Ajukan Planning Overtime"}
-      description={
-        plan
-          ? "Perbaiki isian lalu ajukan ulang ke approver (nomor tetap)."
-          : "Rencana lembur sebelum dikerjakan. Setelah disetujui, pilih planning ini saat Clock Out sesi overtime di tanggal-tanggalnya."
-      }
+      description={plan ? undefined : "Setelah disetujui, pilih planning ini saat Clock Out."}
       schema={overtimePlanSchema}
       defaults={{
         startDate: plan && plan.startDate >= today ? plan.startDate : today,
@@ -59,9 +55,9 @@ export function PlanDialog({ plan, options, today }: { plan?: OvertimePlanRow; o
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <DateInputField name="startDate" label="Tanggal mulai" required min={today} />
-        <DateInputField name="endDate" label="Tanggal selesai" required min={today} hint={`Sama dengan tanggal mulai untuk satu hari. Maksimal ${MAX_OVERTIME_PLAN_DAYS} hari.`} />
-        <TextInputField name="startTime" label="Jam mulai" type="time" required hint="Jam rencana berlaku untuk setiap hari." />
-        <TextInputField name="endTime" label="Jam selesai" type="time" required hint="Lebih kecil dari jam mulai = sampai besok (lewat tengah malam)." />
+        <DateInputField name="endDate" label="Tanggal selesai" required min={today} hint={`Maksimal ${MAX_OVERTIME_PLAN_DAYS} hari.`} />
+        <TextInputField name="startTime" label="Jam mulai" type="time" required hint="Berlaku untuk setiap hari." />
+        <TextInputField name="endTime" label="Jam selesai" type="time" required hint="Lebih kecil dari jam mulai = sampai besok." />
       </div>
       <SelectInputField name="customerId" label="Customer" required options={options.customers} placeholder="Pilih customer…" />
       <ProjectField projects={options.projects} />

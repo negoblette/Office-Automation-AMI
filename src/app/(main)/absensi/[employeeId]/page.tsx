@@ -30,7 +30,7 @@ export default async function AbsensiKaryawanPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Absensi ${employee.fullName}`}
-        description={`${employee.position} · koreksi absen wajib disertai alasan dan tercatat di audit log.`}
+        description={employee.position}
         breadcrumbs={[{ label: "Utama" }, { label: "Absensi", href: "/absensi?tab=rekap" }, { label: employee.fullName }]}
         actions={<AddCorrectionButton employeeId={employee.id} defaultDate={todayIso} />}
       />

@@ -110,8 +110,8 @@ export function PickupDialog({
       title={current ? "Ubah jadwal pengambilan" : "Jadwalkan pengambilan"}
       description={
         current
-          ? "Tanggal dan kurir di HAF ikut berubah — cetak ulang HAF bila sudah dicetak. Nomor HAF tetap."
-          : "Nomor Hardware Admission Form terbit dan HAF bisa dicetak untuk dibawa kurir. Setelah barang tiba di AMI, isi Pengecekan Unit."
+          ? "Nomor HAF tetap. Cetak ulang HAF bila sudah dicetak."
+          : "Nomor HAF terbit dan bisa dicetak untuk dibawa kurir."
       }
       schema={loanPickupSchema}
       defaults={{ pickupDate: current?.pickupDate ?? today, courierId: current?.courierId ?? "" }}
@@ -128,9 +128,8 @@ export function PickupDialog({
         required
         min={deliveredAt ?? undefined}
         max={addDaysIso(today, MAX_PICKUP_AHEAD_DAYS)}
-        hint="Tertulis sebagai Date di HAF."
       />
-      <SelectInputField name="courierId" label="Kurir AMI" required options={couriers} placeholder="Pilih karyawan…" hint="Tertulis di kolom Received By pada HAF." />
+      <SelectInputField name="courierId" label="Kurir AMI" required options={couriers} placeholder="Pilih karyawan…" />
     </FormDialog>
   );
 }
@@ -148,7 +147,7 @@ export function CancelPickupButton({ loanId }: { loanId: string }) {
       onClick={async () => {
         const ok = await confirm({
           title: "Batalkan pengambilan?",
-          description: "Status kembali Dipinjam dan pengingat jatuh tempo berlaku lagi. Nomor HAF tetap dipakai saat pengambilan dijadwalkan ulang.",
+          description: "Status kembali Dipinjam. Nomor HAF tetap dipakai saat dijadwalkan ulang.",
           confirmLabel: "Batalkan pengambilan",
           cancelLabel: "Kembali",
           tone: "danger",
@@ -192,7 +191,7 @@ export function ResolveFollowUpDialog({ loanId, units }: { loanId: string; units
         </Button>
       }
       title="Selesaikan tindak lanjut"
-      description="Isi hasil tiap unit yang kembali rusak / tidak lengkap. Setelah disimpan, hasil pengecekan & tindak lanjut diverifikasi engineer; setelah disetujui peminjaman Selesai dan unit bisa dipinjam lagi. Unit yang tetap rusak tetap ditandai di Daftar Unit."
+      description="Setelah diverifikasi engineer, peminjaman Selesai dan unit bisa dipinjam lagi."
       schema={resolveFollowUpSchema}
       defaults={{ note: "", items: units.map((unit) => ({ itemId: unit.itemId, result: "" as never })) }}
       submitLabel="Simpan & Minta Verifikasi"
@@ -303,7 +302,7 @@ export function DeliverDialog({ loanId, startDate, submittedAt }: { loanId: stri
         </Button>
       }
       title="Barang sudah diantar"
-      description="Status menjadi Dipinjam dan jatuh tempo mulai dipantau. Isi sesuai form yang ditandatangani penerima."
+      description="Isi sesuai form yang ditandatangani penerima."
       schema={deliverDemoLoanSchema}
       defaults={{ deliveredAt: today, receivedByName: "" }}
       submitLabel="Simpan"
@@ -311,7 +310,7 @@ export function DeliverDialog({ loanId, startDate, submittedAt }: { loanId: stri
       action={(values) => markDeliveredAction(loanId, values)}
     >
       <DateInputField name="deliveredAt" label="Tanggal diantar" required min={earliest} max={today} />
-      <TextInputField name="receivedByName" label="Nama penerima (Received By)" placeholder="mis. Muh Jawad Azzak" hint="Opsional. Sesuai nama di kolom Received By." />
+      <TextInputField name="receivedByName" label="Nama penerima (Received By)" placeholder="mis. Muh Jawad Azzak" hint="Opsional." />
     </FormDialog>
   );
 }
@@ -326,7 +325,7 @@ export function ItemSenderDialog({ loanId, senders, current }: { loanId: string;
         </Button>
       }
       title="Item Sender"
-      description="Karyawan yang mengantar barang ke peminjam. Namanya tercetak di Product Trial Form untuk tanda tangan."
+      description="Namanya tercetak di Product Trial Form."
       schema={itemSenderSchema}
       defaults={{ itemSenderId: current ?? "" }}
       submitLabel="Simpan"
@@ -357,7 +356,7 @@ export function ExtendLoanDialog({ loanId, startDate, dueDate }: { loanId: strin
         </Button>
       }
       title="Ajukan perpanjangan"
-      description={`Jatuh tempo sekarang ${formatDate(`${dueDate}T00:00:00Z`, "short")}. Perpanjangan perlu disetujui approver Peminjaman Unit (Approval Flow); selama menunggu, jatuh tempo belum berubah.`}
+      description={`Jatuh tempo sekarang ${formatDate(`${dueDate}T00:00:00Z`, "short")}. Berubah setelah perpanjangan disetujui.`}
       schema={demoLoanExtensionSchema}
       defaults={{ newDueDate: suggested, reason: "" }}
       submitLabel="Ajukan"
@@ -367,7 +366,7 @@ export function ExtendLoanDialog({ loanId, startDate, dueDate }: { loanId: strin
       }
       action={(values) => requestLoanExtensionAction(loanId, values)}
     >
-      <DateInputField name="newDueDate" label="Tanggal selesai baru (jatuh tempo)" required min={earliest} max={latest} hint="Hari terakhir barang dipinjam. Maksimal 2 tahun sejak tanggal mulai." />
+      <DateInputField name="newDueDate" label="Tanggal selesai baru (jatuh tempo)" required min={earliest} max={latest} hint="Maksimal 2 tahun sejak tanggal mulai." />
       <TextareaField name="reason" label="Alasan perpanjangan" required rows={3} maxLength={500} placeholder="mis. POC diperpanjang customer sampai akhir bulan" />
     </FormDialog>
   );
@@ -386,7 +385,7 @@ export function CancelExtensionButton({ extensionId }: { extensionId: string }) 
       onClick={async () => {
         const ok = await confirm({
           title: "Batalkan perpanjangan ini?",
-          description: "Pengajuan perpanjangan dihentikan dan jatuh tempo tetap seperti sekarang. Anda bisa mengajukan perpanjangan baru.",
+          description: "Jatuh tempo tetap seperti sekarang.",
           confirmLabel: "Batalkan perpanjangan",
           cancelLabel: "Kembali",
           tone: "danger",
@@ -428,7 +427,7 @@ export function CancelLoanButton({ loanId, borrowerName }: { loanId: string; bor
       onClick={async () => {
         const ok = await confirm({
           title: "Batalkan pengajuan ini?",
-          description: `Peminjaman ke ${borrowerName} dibatalkan, approval-nya dihentikan, dan unitnya bisa diajukan orang lain. Pengajuan yang dibatalkan tidak bisa diajukan ulang.`,
+          description: `Unit untuk ${borrowerName} bisa diajukan orang lain. Pengajuan yang dibatalkan tidak bisa diajukan ulang.`,
           confirmLabel: "Batalkan pengajuan",
           cancelLabel: "Kembali",
           tone: "danger",
@@ -463,7 +462,7 @@ export function DeleteLoanDialog({ loanId, number, borrowerName, hafNumber }: { 
         </Button>
       }
       title="Hapus peminjaman ini?"
-      description={`Peminjaman ${number} ke ${borrowerName} hilang dari daftar, dashboard, halaman Approval, dan Riwayat Unit. Nomor ${freed} bebas dipakai lagi — atur ulang counter di Setting → Inventaris bila perlu. Data tetap tersimpan di sistem dan tercatat di audit log, jadi IT masih bisa memulihkannya.`}
+      description={`Peminjaman ${number} ke ${borrowerName} hilang dari semua daftar dan nomor ${freed} bebas dipakai lagi. Data tetap tersimpan; IT masih bisa memulihkannya.`}
       schema={inventoryDeleteSchema}
       defaults={{ reason: "" }}
       submitLabel="Hapus peminjaman"

@@ -43,7 +43,7 @@ export default async function SettingApprovalPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Approval Flow"
-        description="Alur approval per modul & divisi pemohon. Perubahan hanya berlaku untuk pengajuan baru — pengajuan yang sedang berjalan tetap memakai alur saat diajukan."
+        description="Perubahan hanya berlaku untuk pengajuan baru."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Approval Flow" }]}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -55,9 +55,8 @@ export default async function SettingApprovalPage() {
 
       {!hasFallback && (
         <p role="status" className="rounded-2xl bg-warning-soft px-5 py-4 text-sm">
-          <span className="font-semibold">Flow Fallback belum ada.</span> Fallback dipakai bila pemohon adalah satu-satunya approver di
-          alurnya sendiri (mis. pengajuan Ci Ika di alur yang approvernya Ci Ika). Tanpa Fallback, pengajuan seperti itu gagal
-          diajukan — tambahkan lewat tombol &ldquo;Flow Fallback&rdquo;.
+          <span className="font-semibold">Flow Fallback belum ada.</span> Tanpa Fallback, pemohon yang menjadi satu-satunya approver di
+          alurnya sendiri tidak bisa mengajukan.
         </p>
       )}
 

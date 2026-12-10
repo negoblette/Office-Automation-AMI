@@ -21,7 +21,7 @@ export default async function MasterDataPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Master Data"
-        description="Tipe reimburse per divisi dan kategori klaim kesehatan (SET-05). Data yang sudah dipakai cukup dinonaktifkan, tidak dihapus."
+        description="Data yang sudah dipakai cukup dinonaktifkan."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Master Data" }]}
       />
 

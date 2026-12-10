@@ -53,15 +53,14 @@ export function CertificatesPanel({
         <div className="space-y-1">
           <h2 className="text-base font-semibold">Sertifikat</h2>
           <p className="text-sm text-muted-foreground">
-            Sertifikat profesional baru diverifikasi Admin. Status &ldquo;Akan kadaluarsa&rdquo; muncul 30 hari sebelum masa berlaku habis. Ijazah diunggah di
-            Dokumen &amp; Keluarga (Ijazah + Transkrip).
+            Diverifikasi Admin. Ijazah diunggah di Dokumen &amp; Keluarga.
           </p>
         </div>
         {canEdit && <CertificateDialog employeeId={employeeId} />}
       </div>
 
       {certificates.length === 0 ? (
-        <EmptyState icon={Award} title="Belum ada sertifikat" description="Tambahkan sertifikat profesional." className="shadow-none" />
+        <EmptyState icon={Award} title="Belum ada sertifikat" className="shadow-none" />
       ) : (
         <ul className="divide-y divide-border">
           {certificates.map((certificate) => (

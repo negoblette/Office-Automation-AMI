@@ -21,7 +21,6 @@ export default async function NewGoodsReceiptPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Terima Barang"
-        description="Catat barang yang dipinjam AMI dari principal / distributor. Unit langsung terdaftar di Daftar Unit dan Hardware Admission Form terbit."
         breadcrumbs={[
           { label: "Operasional & Aset" },
           { label: "Inventaris / Unit Demo", href: "/inventory" },

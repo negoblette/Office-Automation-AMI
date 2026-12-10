@@ -24,7 +24,6 @@ export default async function DivisionSettingPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Divisi"
-        description="Daftar divisi pekerjaan. Divisi baru otomatis memakai alur approval & tipe reimburse divisi acuannya."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Divisi" }]}
         actions={<DivisionDialog />}
       />

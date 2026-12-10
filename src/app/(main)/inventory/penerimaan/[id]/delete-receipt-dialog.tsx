@@ -34,7 +34,7 @@ export function DeleteReceiptDialog({ receiptId, hafNumber, ownerName, unitsInAm
         </Button>
       }
       title="Hapus penerimaan barang ini?"
-      description={`Penerimaan ${hafNumber} dari ${ownerName} hilang dari daftar${parts.length ? `; ${parts.join(", dan ")}` : ""}. Nomor HAF ${hafNumber}${returnCount ? " dan nomor PTF pengembaliannya" : ""} bebas dipakai lagi, serial number unitnya bisa dicatat lagi. Unit yang masih punya riwayat peminjaman membuat penerimaan ini belum bisa dihapus — hapus dulu peminjamannya. Data tetap tersimpan di sistem dan tercatat di audit log, jadi IT masih bisa memulihkannya.`}
+      description={`Penerimaan ${hafNumber} dari ${ownerName} hilang dari daftar${parts.length ? `; ${parts.join(", dan ")}` : ""}. Nomor HAF ${hafNumber}${returnCount ? " dan nomor PTF pengembaliannya" : ""} bebas dipakai lagi. Data tetap tersimpan; IT masih bisa memulihkannya.`}
       schema={inventoryDeleteSchema}
       defaults={{ reason: "" }}
       submitLabel="Hapus penerimaan"

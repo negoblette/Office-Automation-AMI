@@ -32,18 +32,14 @@ export default async function ApprovalPage({ searchParams }: { searchParams: Pro
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Approval Center"
-        description={
-          nightLocked
-            ? "Jam kunci malam: hanya pengajuan Overtime, Planning Overtime, dan Reimburse Overtime yang ditampilkan."
-            : "Pengajuan yang menunggu persetujuan Anda, serta monitor seluruh pengajuan di semua modul."
-        }
+        description={nightLocked ? "Jam kunci malam: hanya pengajuan overtime yang ditampilkan." : undefined}
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Approval" }]}
       />
 
       <div className={`${STAT_GRID} sm:grid-cols-3`}>
-        <StatCard label="Menunggu Anda" value={queue.length} unit="pengajuan" icon={Inbox} tone={queue.length ? "danger" : "success"} footer="Butuh tindakan Anda" />
-        <StatCard label="Menunggu (semua)" value={pendingAll} unit="pengajuan" icon={Clock} tone="warning" footer="Di semua approver" />
-        <StatCard label="Disetujui bulan ini" value={approvedThisMonth} unit="pengajuan" icon={CheckCheck} tone="success" footer="Termasuk yang otomatis" />
+        <StatCard label="Menunggu Anda" value={queue.length} unit="pengajuan" icon={Inbox} tone={queue.length ? "danger" : "success"} />
+        <StatCard label="Menunggu (semua)" value={pendingAll} unit="pengajuan" icon={Clock} tone="warning" />
+        <StatCard label="Disetujui bulan ini" value={approvedThisMonth} unit="pengajuan" icon={CheckCheck} tone="success" />
       </div>
 
       <LinkTabs

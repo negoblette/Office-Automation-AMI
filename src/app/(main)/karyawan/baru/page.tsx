@@ -12,7 +12,6 @@ export default async function TambahKaryawanPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Tambah Karyawan"
-        description="Buat akun dengan data minimal. Karyawan melengkapi data dirinya sendiri setelah login."
         breadcrumbs={[{ label: "SDM" }, { label: "Karyawan & Dokumen", href: "/karyawan" }, { label: "Tambah Karyawan" }]}
       />
       <CreateEmployeeForm />

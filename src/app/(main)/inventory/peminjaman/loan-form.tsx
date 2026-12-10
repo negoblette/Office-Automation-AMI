@@ -103,15 +103,15 @@ export function LoanForm({
         <FormAlert message={serverError} />
 
         <div className="flex flex-col gap-[26px] rounded-2xl bg-card p-5 shadow-card sm:p-6">
-          <FormSection title="Jenis pengajuan" description="Untuk apa unit ini dipinjamkan ke customer.">
+          <FormSection title="Jenis pengajuan">
             <PurposeField />
           </FormSection>
 
-          <FormSection title="Unit yang dipinjam" description="Pilih unit dari gudang. Serial number dan posisi rak terisi otomatis dari data unit.">
+          <FormSection title="Unit yang dipinjam">
             <UnitPicker units={options.units} />
           </FormSection>
 
-          <FormSection title="Peminjam" description="Perusahaan tujuan dan kontaknya (tertulis di form sebagai “Lend To … up: …”).">
+          <FormSection title="Peminjam">
             <BorrowerField customers={options.customers} />
             <TextInputField name="contactName" label="Kontak Peminjam (up:)" required placeholder="mis. Bapak Surahman" autoComplete="off" />
             <TextInputField
@@ -121,11 +121,11 @@ export function LoanForm({
               inputMode="email"
               autoComplete="off"
               required
-              hint="Untuk Operational menghubungi peminjam (sistem tidak mengirim email ke peminjam)."
+              hint="Sistem tidak mengirim email ke peminjam."
             />
           </FormSection>
 
-          <FormSection title="Periode & penanggung jawab" description="Pilih tanggal mulai dan tanggal selesai; lama pinjam dihitung otomatis.">
+          <FormSection title="Periode & penanggung jawab">
             <SelectInputField
               name="picId"
               label="PIC"
@@ -133,7 +133,7 @@ export function LoanForm({
               options={options.pics}
               placeholder={options.pics.length ? "Pilih PIC…" : "Belum ada karyawan Engineer / Sales aktif"}
               disabled={options.pics.length === 0}
-              hint="Penanggung jawab dari AMI (Engineer / Sales). Tercetak di kolom PIC form."
+              hint="Penanggung jawab dari AMI (Engineer / Sales)."
             />
             <PeriodFields today={today} />
 
@@ -142,7 +142,7 @@ export function LoanForm({
               label="Keperluan (Remarks)"
               className="sm:col-span-2"
               placeholder="mis. Trial perangkat untuk proses relokasi BSD ke DMG"
-              hint="Opsional. Tercetak di form."
+              hint="Opsional."
             />
           </FormSection>
         </div>
@@ -181,7 +181,7 @@ function PeriodFields({ today }: { today: string }) {
         label="Tanggal mulai"
         required
         max={addDaysIso(today, 365)}
-        hint="Boleh tanggal lampau bila barang sudah dipinjam sebelum dicatat."
+        hint="Boleh tanggal lampau."
       />
       <DateInputField
         name="dueDate"
@@ -189,7 +189,7 @@ function PeriodFields({ today }: { today: string }) {
         required
         min={start ?? undefined}
         max={start ? maxLoanEnd(start) : undefined}
-        hint="Hari terakhir unit dipinjam. Maksimal 2 tahun."
+        hint="Maksimal 2 tahun."
       />
       <div role="status" className="flex items-start gap-3 rounded-[14px] bg-info-soft px-4 py-3 sm:col-span-2">
         <CalendarClock className="mt-0.5 size-5 shrink-0 text-brand-deep" aria-hidden />
@@ -228,7 +228,6 @@ function PurposeField() {
           required
           className="sm:col-span-2"
           placeholder="mis. Unit pameran di event customer, uji kompatibilitas sebelum tender"
-          hint="Tercetak di kolom Remarks form."
           autoComplete="off"
         />
       )}

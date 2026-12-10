@@ -61,7 +61,7 @@ export function OvertimeReimbursementForm({
             <h2 id="overtime-heading" className="flex items-center gap-2 text-sm font-semibold tracking-wider text-muted-foreground uppercase">
               <Timer className="size-4" aria-hidden /> Overtime disetujui
             </h2>
-            <p className="text-sm text-muted-foreground">Centang overtime yang mau di-reimburse. Nominal diisi approver saat menyetujui.</p>
+            <p className="text-sm text-muted-foreground">Nominal diisi approver saat menyetujui.</p>
           </div>
           {overtimes.length === 0 ? (
             <p className="p-5 text-sm text-muted-foreground">

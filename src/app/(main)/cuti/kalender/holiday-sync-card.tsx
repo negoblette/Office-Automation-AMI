@@ -62,8 +62,7 @@ export function HolidaySyncCard({ status, runs }: { status: HolidaySyncResult | 
             Libur nasional otomatis
           </h2>
           <p className="text-sm text-muted-foreground">
-            Diambil dari kalender libur nasional Google setiap hari jam 06.00 WIB, untuk sisa tahun ini dan tahun depan. Perubahan (libur dipindah,
-            ditambah, atau dihapus) diterapkan setelah dicek ulang keesokan harinya. Libur yang diisi atau diimpor manual tidak pernah diubah.
+            Dari kalender Google, setiap hari jam 06.00 WIB. Libur yang diisi manual tidak diubah.
           </p>
         </div>
         <Button variant="outline" disabled={pending} onClick={runNow}>
@@ -101,7 +100,7 @@ export function HolidaySyncCard({ status, runs }: { status: HolidaySyncResult | 
           {status.unmanaged.length > 0 && (
             <div className="rounded-xl bg-panel px-4 py-3">
               <p className="font-semibold">Libur nasional isian manual yang tidak ada di kalender Google</p>
-              <p className="mb-1 text-xs text-muted-foreground">Tidak diubah otomatis — periksa, lalu hapus manual bila memang dipindah / dibatalkan.</p>
+              <p className="mb-1 text-xs text-muted-foreground">Hapus manual bila memang dipindah / dibatalkan.</p>
               <ul className="flex flex-col gap-1">
                 {status.unmanaged.map((holiday) => (
                   <li key={holiday.date}>

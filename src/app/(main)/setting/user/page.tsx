@@ -18,7 +18,7 @@ export default async function SettingUserPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="User & Role"
-        description="Kelola role, status aktif, dan reset password akun. Akun baru dibuat dari Karyawan → Tambah; karyawan resign diaktifkan kembali lewat Arsip."
+        description="Akun baru dibuat dari Karyawan → Tambah."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "User & Role" }]}
       />
       <div className={`${STAT_GRID} sm:grid-cols-3`}>

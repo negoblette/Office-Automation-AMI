@@ -22,7 +22,6 @@ export default async function GoodsReceiptsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Penerimaan Barang"
-        description="Barang yang dipinjam AMI dari principal / distributor. Setiap kedatangan dicatat Operational dan menerbitkan Hardware Admission Form (HAF); unitnya langsung masuk Daftar Unit."
         breadcrumbs={[{ label: "Operasional & Aset" }, { label: "Inventaris / Unit Demo", href: "/inventory" }, { label: "Penerimaan Barang" }]}
         actions={
           access.isOperational ? (

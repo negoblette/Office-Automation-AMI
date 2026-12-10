@@ -70,14 +70,11 @@ export function ProfileForm({
           title="Akun & Pekerjaan"
           description={
             adminEditHref ? (
-              <>
-                Bagian ini diisi & diubah Admin.{" "}
-                <Link href={adminEditHref} className="font-semibold text-brand hover:underline">
-                  Ubah Akun & Pekerjaan
-                </Link>
-              </>
+              <Link href={adminEditHref} className="font-semibold text-brand hover:underline">
+                Ubah Akun & Pekerjaan
+              </Link>
             ) : (
-              "Bagian ini hanya bisa diisi & diubah Admin. Hubungi Admin bila ada yang salah."
+              "Hanya bisa diubah Admin."
             )
           }
         >

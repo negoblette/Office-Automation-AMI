@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Asset Kantor" };
 export default async function ProfilAsetPage() {
   const user = await requireUser();
   return (
-    <ProfileShell active="aset" title="Asset Kantor" description={user.role === "ADMIN" ? "Barang kantor yang sedang atau pernah Anda pegang." : "Barang kantor yang sedang atau pernah Anda pegang. Dicatat oleh Admin."}>
+    <ProfileShell active="aset" title="Asset Kantor">
       {user.employeeId ? (
         <EmployeeAssetsPanel
           employeeId={user.employeeId}

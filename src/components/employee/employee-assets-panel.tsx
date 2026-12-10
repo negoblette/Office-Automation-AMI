@@ -129,10 +129,7 @@ export function EmployeeAssetsPanel({
   return (
     <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold">Asset Kantor</h2>
-          <p className="text-sm text-muted-foreground">Barang kantor yang sedang atau pernah dipegang.{!canEdit && " Dicatat oleh Admin."}</p>
-        </div>
+        <h2 className="text-base font-semibold">Asset Kantor</h2>
         {canEdit && <AssetDialog employeeId={employeeId} />}
       </div>
       {lines.length === 0 ? (

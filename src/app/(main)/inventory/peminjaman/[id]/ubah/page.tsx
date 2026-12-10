@@ -27,7 +27,7 @@ export default async function EditDemoLoanPage({ params }: { params: Promise<{ i
     <div className="flex flex-col gap-6">
       <PageHeader
         title={title}
-        description={`${loan.number} · peminjaman ke ${loan.borrowerName}. ${rejected ? "Setelah disimpan, pengajuan diajukan ulang dan approval dimulai lagi dari awal." : "Perubahan langsung terlihat oleh approver."}`}
+        description={`${loan.number} · ${loan.borrowerName}${rejected ? ". Setelah disimpan, approval dimulai lagi dari awal." : ""}`}
         breadcrumbs={[
           { label: "Operasional & Aset" },
           { label: "Inventaris / Unit Demo", href: "/inventory" },

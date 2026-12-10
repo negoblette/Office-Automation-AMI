@@ -52,7 +52,7 @@ export function PersonalDocumentsPanel({ data, canEdit }: { data: EmployeeDocume
           ))}
         </div>
         <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">Kelompok II — Pendukung</h3>
-        <p className="mb-3 text-xs text-muted-foreground">Surat nikah/cerai, KTP pasangan, dan akte anak (juga Kelompok II) diunggah di bagian Keluarga.</p>
+        <p className="mb-3 text-xs text-muted-foreground">Surat nikah/cerai, KTP pasangan, dan akte anak diunggah di bagian Keluarga.</p>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {PERSONAL_GROUP_II.map((type) => (
             <DocumentSlot

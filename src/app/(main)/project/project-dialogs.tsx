@@ -137,10 +137,10 @@ export function ProjectDialog({
       action={(values) => saveProjectAction(project?.id ?? null, values)}
     >
       <SelectInputField name="customerId" label="Customer" required options={customers} />
-      <TextInputField name="code" label="ID project" required placeholder="mis. PRJ-0012" hint="Tampil sebagai &quot;ID - Nama Project&quot;." />
+      <TextInputField name="code" label="ID project" required placeholder="mis. PRJ-0012" />
       <TextInputField name="name" label="Nama project" required />
       <SelectInputField name="type" label="Jenis" required options={toOptions(PROJECT_TYPE_LABEL)} />
-      {canSetActive && <CheckboxField name="isActive" label="Project aktif" hint="Project nonaktif tidak muncul di pilihan reimburse/expense baru." />}
+      {canSetActive && <CheckboxField name="isActive" label="Project aktif" hint="Project nonaktif tidak muncul di pilihan." />}
     </FormDialog>
   );
 }
@@ -191,7 +191,7 @@ export function ExpenseDialog({
         )
       }
       title={revise ? `Revisi Expense ${revise.number}` : "Input Expense Project"}
-      description="Diajukan ke approval (alur sama dengan reimburse)."
+      description="Diajukan ke approval."
       schema={projectExpenseSchema}
       defaults={
         revise

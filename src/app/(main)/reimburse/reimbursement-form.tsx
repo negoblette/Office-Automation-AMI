@@ -304,7 +304,7 @@ function VisitCard({
             />
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">Perusahaan / project belum ada? Hubungi tim Sales atau Admin untuk menambahkannya.</p>
+          <p className="text-sm text-muted-foreground">Perusahaan / project belum ada? Hubungi tim Sales atau Admin.</p>
         )}
         {errors?.lines?.root?.message && <p className="text-sm text-danger">{errors.lines.root.message}</p>}
       </div>
@@ -385,7 +385,7 @@ function LineRow({
           name={name("participants")}
           label="Nama – Jabatan"
           required={participantsRequired}
-          hint={participantsRequired ? undefined : "Opsional untuk tipe Transport"}
+          hint={participantsRequired ? undefined : "Opsional"}
           className="sm:col-span-2"
           placeholder={"Budi – Manager IT\nSari – Staff Procurement"}
         />

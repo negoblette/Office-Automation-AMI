@@ -42,7 +42,6 @@ export default async function KesehatanPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Kesehatan & Plafon"
-        description={isAdmin ? "Klaim kesehatan Anda dan seluruh karyawan." : "Ajukan klaim rawat jalan, obat-obatan, vitamin, atau kacamata."}
         breadcrumbs={[{ label: "Pengajuan & Keuangan" }, { label: "Kesehatan & Plafon" }]}
         actions={summary?.annual != null && <HealthClaimDialog categories={categories} remaining={summary.remaining} />}
       />

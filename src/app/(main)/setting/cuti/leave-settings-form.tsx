@@ -44,7 +44,7 @@ export function LeaveSettingsForm({ defaultValues }: { defaultValues: Input }) {
         <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
           <h2 className="mb-1 text-base font-semibold">Jatah Cuti per Masa Kerja</h2>
           <p className="mb-4 text-sm text-muted-foreground">
-            Masa kerja dalam tahun penuh per 1 Januari (tahun genap 1 tahun dihitung 1). Rentang harus mulai dari 0, berurutan, dan baris terakhir tanpa batas atas.
+            Masa kerja per 1 Januari. Mulai dari 0, berurutan, baris terakhir tanpa batas atas.
           </p>
           <div className="flex flex-col gap-3">
             {fields.map((field, index) => (
@@ -72,7 +72,7 @@ export function LeaveSettingsForm({ defaultValues }: { defaultValues: Input }) {
             min={0}
             inputMode="numeric"
             className="max-w-xs"
-            hint="Carry over berlaku sepanjang tahun berikutnya, lalu hangus 31 Desember."
+            hint="Hangus 31 Desember tahun berikutnya."
           />
         </section>
 

@@ -92,7 +92,6 @@ async function AdminDashboard({ user, calendar }: { user: CurrentUser; calendar:
     <IntroScope className="relative flex flex-col gap-7">
       <DashboardHeader
         title="Dashboard Operasional & Approval"
-        description={`Ringkasan data kantor, antrian persetujuan Anda, serta sertifikat${data.assets ? " & unit" : ""} yang akan berakhir.`}
         breadcrumbs={[{ label: "Utama" }, { label: "Dashboard" }]}
         actions={<PortalShortcuts user={user} />}
       />
@@ -157,13 +156,13 @@ async function AdminDashboard({ user, calendar }: { user: CurrentUser; calendar:
         )}
       </StatsBand>
 
-      <QueueSection title="Antrian Persetujuan Butuh Tindakan" description="Pengajuan yang menunggu persetujuan Anda" rows={data.queue} />
+      <QueueSection title="Antrian Persetujuan Butuh Tindakan" rows={data.queue} />
 
       <div className={styles.rise} style={riseStyle(11)}>
         {calendar}
       </div>
       <div className={styles.rise} style={riseStyle(12)}>
-        <ExpiringCard items={data.expiring} includeAssets={data.assets !== null} />
+        <ExpiringCard items={data.expiring} />
       </div>
     </IntroScope>
   );
@@ -186,7 +185,6 @@ async function StaffDashboard({ user, calendar }: { user: CurrentUser; calendar:
     <IntroScope className="relative flex flex-col gap-7">
       <DashboardHeader
         title={`Halo, ${user.name}`}
-        description="Status pengajuan, saldo cuti, sisa plafon kesehatan, dan hal yang perlu Anda lengkapi."
         breadcrumbs={[{ label: "Utama" }, { label: "Dashboard" }]}
         actions={
           <>
@@ -208,9 +206,7 @@ async function StaffDashboard({ user, calendar }: { user: CurrentUser; calendar:
 
       <AttendanceHero today={today} className={styles.rise} style={riseStyle(3)} />
 
-      {data.queue && (
-        <QueueSection title="Antrian Persetujuan Anda" description="Pengajuan yang menunggu persetujuan Anda sebagai Approver" rows={data.queue} />
-      )}
+      {data.queue && <QueueSection title="Antrian Persetujuan Anda" rows={data.queue} />}
 
       <div className={cn("grid gap-6 lg:grid-cols-2", styles.panelCards, styles.rise)} style={riseStyle(5)}>
         {data.balance && <LeaveBalanceCard balance={data.balance} />}

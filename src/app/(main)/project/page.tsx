@@ -43,11 +43,6 @@ export default async function ProjectPage({ searchParams }: { searchParams: Prom
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Project"
-        description={
-          isAdmin
-            ? `Total biaya per project tahun ${year} (reimburse karyawan + expense Admin yang disetujui).`
-            : `Daftar project aktif & total biayanya tahun ${year}.${canAdd ? " Customer / project belum ada? Tambahkan di sini atau langsung dari form reimburse." : ""}`
-        }
         breadcrumbs={[{ label: "Operasional & Aset" }, { label: "Project" }]}
         actions={
           // 2026-10-12: tambah customer & project hanya divisi Sales + Admin; ubah/hapus tetap Admin (Kelola).
@@ -79,17 +74,15 @@ export default async function ProjectPage({ searchParams }: { searchParams: Prom
 
       <div className="flex flex-wrap items-end gap-3">
         <QuerySelect label="Tahun" param="tahun" value={String(year)} options={years.map((y) => ({ value: String(y), label: y === currentYear ? `${y} (berjalan)` : `${y} (history)` }))} />
-        {year !== currentYear && <p className="pb-2 text-sm font-medium text-warning">Menampilkan history tahun {year} (sudah cutoff 31 Desember {year}).</p>}
       </div>
 
       {/* Total biaya terlihat semua karyawan (2026-10-06). */}
       <div className="grid gap-4 sm:grid-cols-2">
         <StatCard label="Project aktif" value={rows.filter((r) => r.isActive).length} unit="project" icon={Briefcase} />
-        <StatCard label={`Total biaya project ${year}`} value={formatRupiah(sum("expense"))} tone="warning" footer="Reimburse karyawan + expense Admin (disetujui)" />
+        <StatCard label={`Total biaya project ${year}`} value={formatRupiah(sum("expense"))} tone="warning" footer="Reimburse + expense yang disetujui" />
       </div>
 
       <ExpenseShareChart
-        year={year}
         projects={allRows.map((row) => ({
           id: row.id,
           label: projectLabel(row),
@@ -108,7 +101,6 @@ export default async function ProjectPage({ searchParams }: { searchParams: Prom
         <EmptyState
           icon={Briefcase}
           title={customerId ? "Customer ini belum punya project" : "Belum ada project"}
-          description={canAdd ? "Tambahkan lewat tombol Tambah Project / Tambah Customer." : undefined}
         />
       ) : (
         <TableScroll as="section" label="Daftar project" className="rounded-2xl bg-card shadow-card">

@@ -36,7 +36,7 @@ export default async function ReturnGoodsPage({ params }: { params: Promise<{ id
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Kembalikan ke ${receipt.ownerName}`}
-        description={`Barang yang dipinjam AMI lewat ${receipt.hafNumber}. Unit yang dikembalikan keluar dari Daftar Unit dan Product Trial Form pengembalian terbit.`}
+        description={`${receipt.hafNumber} · unit yang dikembalikan keluar dari Daftar Unit.`}
         breadcrumbs={[
           { label: "Operasional & Aset" },
           { label: "Inventaris / Unit Demo", href: "/inventory" },
@@ -47,7 +47,6 @@ export default async function ReturnGoodsPage({ params }: { params: Promise<{ id
       />
       <ReturnGoodsForm
         receiptId={receipt.id}
-        ownerName={receipt.ownerName}
         units={units}
         employees={options.employees}
         minDate={receipt.receivedDate}

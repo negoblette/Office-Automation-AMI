@@ -22,7 +22,6 @@ export default async function NewDemoLoanPage({ searchParams }: { searchParams: 
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Ajukan Peminjaman Unit"
-        description="Isi data peminjaman. Pengajuan disetujui lewat Approval (Ko Yosep), lalu Operational menyiapkan barang dan mencetak Product Trial Form."
         breadcrumbs={[
           { label: "Operasional & Aset" },
           { label: "Inventaris / Unit Demo", href: "/inventory" },

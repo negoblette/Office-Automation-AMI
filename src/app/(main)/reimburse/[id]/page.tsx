@@ -92,7 +92,7 @@ export default async function DetailReimbursePage({ params }: { params: Promise<
 
       {r.draftForm !== null && (
         <p role="status" className="rounded-2xl bg-warning-soft px-5 py-4 text-sm">
-          <span className="font-semibold">Draft belum lengkap.</span> Isian Anda tersimpan. Tekan Lanjutkan Mengisi untuk meneruskannya; draft bisa diajukan setelah semua isian lengkap.
+          <span className="font-semibold">Draft belum lengkap.</span> Tekan Lanjutkan Mengisi, lalu ajukan setelah lengkap.
         </p>
       )}
 

@@ -36,7 +36,7 @@ export default async function PembayaranPage({ searchParams }: { searchParams: P
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Jadwal Pembayaran Kesehatan"
-        description="Pembayaran klaim per bulan untuk Finance. Klaim yang disetujui dibayar penuh di bulan approval."
+        description="Klaim dibayar penuh di bulan approval."
         breadcrumbs={[{ label: "Pengajuan & Keuangan" }, { label: "Kesehatan & Plafon", href: "/kesehatan" }, { label: "Jadwal Pembayaran" }]}
         actions={
           <nav aria-label="Pilih bulan" className="flex items-center gap-2">

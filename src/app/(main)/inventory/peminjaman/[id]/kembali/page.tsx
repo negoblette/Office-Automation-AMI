@@ -31,7 +31,7 @@ export default async function ReturnDemoLoanPage({ params }: { params: Promise<{
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Pengecekan Unit"
-        description={`${loan.number} · ${loan.borrowerName}${loan.hafNumber ? ` · HAF ${loan.hafNumber}` : ""}. Barang sudah tiba di AMI: cek setiap unit, lalu taruh kembali di rak.`}
+        description={`${loan.number} · ${loan.borrowerName}${loan.hafNumber ? ` · HAF ${loan.hafNumber}` : ""}`}
         breadcrumbs={[
           { label: "Operasional & Aset" },
           { label: "Inventaris / Unit Demo", href: "/inventory" },
@@ -45,7 +45,7 @@ export default async function ReturnDemoLoanPage({ params }: { params: Promise<{
           <CircleAlert className="mt-0.5 size-[18px] shrink-0" aria-hidden />
           <span className="min-w-0 wrap-anywhere">
             <span className="font-semibold">Verifikasi ditolak {rejection.by}:</span> {rejection.reason}
-            <span className="block pt-1">Cek ulang unit sesuai catatan di atas. Isian pengecekan sebelumnya sudah terisi — ubah yang perlu, lalu simpan lagi.</span>
+            <span className="block pt-1">Cek ulang unit, ubah yang perlu, lalu simpan lagi.</span>
           </span>
         </p>
       )}

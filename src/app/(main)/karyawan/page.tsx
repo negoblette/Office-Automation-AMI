@@ -29,7 +29,6 @@ export default async function KaryawanPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Direktori Karyawan & Dokumen"
-        description="Kelola data karyawan aktif dan pantau kelengkapan data diri yang diisi masing-masing karyawan."
         breadcrumbs={[{ label: "SDM" }, { label: "Karyawan & Dokumen" }]}
         actions={
           <>
@@ -48,7 +47,7 @@ export default async function KaryawanPage() {
           label="Karyawan Aktif"
           value={rows.length}
           icon={Users}
-          footer={joinedThisMonth > 0 ? `+${joinedThisMonth} bergabung bulan ini` : "Belum ada yang bergabung bulan ini"}
+          footer={joinedThisMonth > 0 ? `+${joinedThisMonth} bergabung bulan ini` : undefined}
         />
         <StatCard
           label="Data Diri Lengkap"
@@ -71,9 +70,8 @@ export default async function KaryawanPage() {
           unit="karyawan"
           icon={CircleAlert}
           tone="danger"
-          footer="Perlu melengkapi data di Profil Saya"
         />
-        <StatCard label="Arsip (Resign)" value={archiveCount} unit="orang" icon={Archive} tone="neutral" footer="Data tetap tersimpan" />
+        <StatCard label="Arsip (Resign)" value={archiveCount} unit="orang" icon={Archive} tone="neutral" />
       </div>
 
       <KaryawanTabs active="aktif" activeCount={rows.length} archiveCount={archiveCount} />

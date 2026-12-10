@@ -65,7 +65,7 @@ export default async function RuangMeetingPage({ searchParams }: { searchParams:
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Ruang Meeting"
-        description={`Booking ruang meeting tanpa approval — siapa cepat dia dapat. Senin–Jumat, ${hours.start}–${hours.end}.`}
+        description={`Senin–Jumat, ${hours.start}–${hours.end}`}
         breadcrumbs={[{ label: "Operasional & Aset" }, { label: "Ruang Meeting" }]}
         actions={
           activeRooms.length > 0 && (

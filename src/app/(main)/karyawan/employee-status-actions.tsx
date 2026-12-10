@@ -15,7 +15,7 @@ export function ResignButton({ employeeId, name }: { employeeId: string; name: s
         </Button>
       }
       title={`Resign ${name}?`}
-      description="Karyawan dipindahkan ke Arsip dan akunnya dinonaktifkan. Data tidak dihapus dan bisa diaktifkan kembali."
+      description="Dipindahkan ke Arsip dan akunnya dinonaktifkan. Bisa diaktifkan kembali."
       dateLabel="Tanggal keluar"
       fieldName="endDate"
       confirmLabel="Resign"
@@ -46,7 +46,7 @@ export function RehireButton({
       title={`Aktifkan kembali ${name}?`}
       description={
         <>
-          Record lama dipakai lagi dengan periode kerja baru, dan akunnya diaktifkan kembali.
+          Data lama dan akunnya dipakai lagi.
           {lastEndDate && ` Terakhir keluar ${formatDate(`${lastEndDate}T00:00:00Z`)}.`}
         </>
       }

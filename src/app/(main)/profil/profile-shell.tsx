@@ -22,7 +22,7 @@ export function ProfileShell({
 }: {
   active: string;
   title: string;
-  description: string;
+  description?: string;
   children: React.ReactNode;
   /** Bila diisi, tampil tombol "Unduh Biodata (PDF)". */
   employeeId?: string | null;

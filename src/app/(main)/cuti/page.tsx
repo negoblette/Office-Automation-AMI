@@ -30,7 +30,6 @@ export default async function CutiPage({ searchParams }: { searchParams: Promise
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Cuti"
-        description={isAdmin ? "Pengajuan cuti Anda dan seluruh karyawan." : "Ajukan cuti dan pantau saldo serta status pengajuan Anda."}
         breadcrumbs={[{ label: "Pengajuan & Keuangan" }, { label: "Cuti & Libur" }]}
         actions={
           balance && (

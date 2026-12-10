@@ -50,7 +50,7 @@ function StepsEditor({ approvers }: { approvers: SelectOption[] }) {
         </Button>
       )}
       <p className="text-xs text-muted-foreground">
-        Level berurutan. Beberapa approver dalam satu level = salah satu cukup. Level yang berisi pemohon sendiri otomatis dilewati.
+        Beberapa approver dalam satu level = salah satu cukup. Pemohon sendiri otomatis dilewati.
       </p>
     </div>
   );
@@ -65,7 +65,7 @@ function RegularFlowOptions({ approvers }: { approvers: SelectOption[] }) {
       <CheckboxField
         name="noApproval"
         label="Tanpa approval"
-        hint="Pengajuan langsung disetujui (tetap tercatat), mis. cuti divisi Direktur."
+        hint="Pengajuan langsung disetujui."
         onCheckedChange={(checked) => setValue("steps", checked ? [] : [{ approverIds: [] }])}
       />
       {!noApproval && (
@@ -99,7 +99,7 @@ export function FlowDialog({ flow, approvers, fallback = false }: { flow?: FlowV
       <Plus aria-hidden /> Flow
     </Button>
   );
-  const description = "Perubahan hanya berlaku untuk pengajuan baru; pengajuan yang sedang berjalan tetap memakai alur saat diajukan.";
+  const description = "Hanya berlaku untuk pengajuan baru.";
 
   if (flow?.scope === "FALLBACK" || (!flow && fallback)) {
     return (
@@ -107,7 +107,7 @@ export function FlowDialog({ flow, approvers, fallback = false }: { flow?: FlowV
         wide
         trigger={trigger}
         title={flow ? "Ubah Flow Fallback" : "Tambah Flow Fallback"}
-        description={`Dipakai bila semua level flow biasa terlewati (pemohon adalah approver-nya sendiri). ${description}`}
+        description={`Dipakai bila pemohon adalah approver-nya sendiri. ${description}`}
         schema={fallbackFlowSchema}
         defaults={{ steps }}
         submitLabel="Simpan"
@@ -141,7 +141,7 @@ export function FlowDialog({ flow, approvers, fallback = false }: { flow?: FlowV
           name="division"
           label="Divisi pemohon"
           options={[{ value: "", label: "Semua divisi" }, ...divisions.options]}
-          hint="Flow divisi spesifik diutamakan daripada flow semua divisi."
+          hint="Flow divisi diutamakan daripada semua divisi."
         />
       </div>
       <RegularFlowOptions approvers={approvers} />

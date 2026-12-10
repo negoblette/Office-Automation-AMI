@@ -49,7 +49,6 @@ export default async function OvertimePage({ searchParams }: { searchParams: Pro
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Overtime"
-        description="Ajukan planning sebelum lembur (opsional). Catat setiap sesi: Mulai Overtime saat mulai, Clock Out saat selesai lalu pilih customer & project. Sesi yang disetujui approver bisa diajukan lewat Reimburse Overtime."
         breadcrumbs={[{ label: "Utama" }, { label: "Overtime" }]}
         actions={
           canUse ? (
@@ -102,9 +101,7 @@ async function Planning({ employeeId, isAdmin, today }: { employeeId: string | n
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">{isAdmin ? "Planning Overtime Karyawan" : "Planning Overtime"}</h2>
-          <p className="text-sm text-muted-foreground">
-            Rencana lembur (rentang tanggal & jam) diajukan ke approver sebelum dikerjakan. Opsional — sesi tetap bisa tanpa planning.
-          </p>
+          <p className="text-sm text-muted-foreground">Opsional, diajukan sebelum lembur.</p>
         </div>
         {options && <PlanDialog options={options} today={today} />}
       </div>

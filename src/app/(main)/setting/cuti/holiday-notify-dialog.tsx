@@ -19,7 +19,7 @@ export function HolidayNotifyDialog({ selected, users }: { selected: string[]; u
         </Button>
       }
       title="Penerima notifikasi perubahan libur"
-      description="Diberi tahu lewat email & lonceng setiap kali sinkronisasi menambah, memindah, atau menghapus libur nasional, beserta pengajuan cuti yang hari kerjanya ikut berubah. Kosongkan untuk mengirim ke semua Admin."
+      description="Kosongkan untuk mengirim ke semua Admin."
       schema={holidayNotifyUsersSchema}
       defaults={{ userIds: selected }}
       submitLabel="Simpan"

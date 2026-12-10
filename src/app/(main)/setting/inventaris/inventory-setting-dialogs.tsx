@@ -27,7 +27,7 @@ export function FormCounterDialog({ kind, year, lastValue }: { kind: "PTF" | "HA
         </Button>
       }
       title={`Nomor ${FORM_NAME[kind]}`}
-      description={`Isi nomor form terakhir yang sudah dipakai di tahun ${year} (termasuk form manual sebelum memakai sistem). Form berikutnya memakai nomor ini + 1. Nomor kembali ke 001 setiap awal tahun.`}
+      description={`Nomor terakhir yang sudah dipakai di tahun ${year}, termasuk form manual.`}
       schema={trialFormCounterSchema}
       defaults={{ lastNumber: String(lastValue) as never }}
       submitLabel="Simpan"
@@ -56,7 +56,7 @@ export function OperationalDialog({ selected, users }: { selected: string[]; use
         </Button>
       }
       title="Atur Operational"
-      description="Operational menyiapkan peminjaman yang sudah disetujui, mengecek barang yang kembali, menerima peringatan jatuh tempo, dan bisa mengelola unit & posisi rak. Boleh lebih dari satu orang, role apa pun."
+      description="Boleh lebih dari satu orang, role apa pun."
       schema={operationalUsersSchema}
       defaults={{ userIds: selected }}
       submitLabel="Simpan"
@@ -84,7 +84,7 @@ export function RackDialog({ rack }: { rack?: RackView }) {
         )
       }
       title={rack ? `Ubah ${rack.name}` : "Tambah Rak"}
-      description="Posisi di rak = huruf kolom + nomor baris, mis. A1. Rak 4 kolom × 5 baris berisi posisi A1 sampai D5."
+      description="Rak 4 kolom × 5 baris berisi posisi A1 sampai D5."
       schema={rackSchema}
       defaults={{ name: rack?.name ?? "", columns: (rack?.columns ?? 4) as never, rows: (rack?.rows ?? 5) as never, note: rack?.note ?? "" }}
       submitLabel="Simpan"

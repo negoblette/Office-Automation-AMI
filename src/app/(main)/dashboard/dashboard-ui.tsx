@@ -119,7 +119,7 @@ export function FolderPictogram() {
  * Bagian antrian approval. Tabelnya `ApprovalQueueTable` apa adanya (filter, cari, urut, paginasi,
  * Setujui/Koreksi/Batalkan); gayanya diatur dari `styles.queueTable`. Antrian kosong → stempel TUNTAS.
  */
-export function QueueSection({ title, description, rows }: { title: string; description: string; rows: ApprovalRow[] }) {
+export function QueueSection({ title, rows }: { title: string; rows: ApprovalRow[] }) {
   return (
     <section aria-labelledby="antrian-judul" className="relative flex flex-col gap-3.5">
       <div className={styles.rise} style={riseStyle(7)}>
@@ -127,7 +127,6 @@ export function QueueSection({ title, description, rows }: { title: string; desc
           icon={ClipboardCheck}
           title={title}
           titleId="antrian-judul"
-          description={description}
           action={
             <Link
               href="/approval"
@@ -213,7 +212,7 @@ function EmptyQueueSeal() {
       </div>
       <div className={styles.emptyText}>
         <p className="text-[19px] leading-snug font-extrabold tracking-[-0.02em] text-ink">Antrian Anda kosong</p>
-        <p className="mt-1.5 text-ink-3">Tidak ada pengajuan yang menunggu persetujuan Anda. Pengajuan baru dari tim akan muncul di sini.</p>
+        <p className="mt-1.5 text-ink-3">Tidak ada pengajuan yang menunggu persetujuan Anda.</p>
       </div>
     </div>
   );
@@ -222,15 +221,11 @@ function EmptyQueueSeal() {
 /* ---------- kartu lain (isi tetap, gaya disesuaikan) ---------- */
 
 /** Sertifikat & unit yang berakhir ≤ 30 hari (Admin). */
-export function ExpiringCard({ items, includeAssets }: { items: ExpiringItem[]; includeAssets: boolean }) {
+export function ExpiringCard({ items }: { items: ExpiringItem[] }) {
   return (
-    <DashboardCard
-      title="Akan Berakhir (30 hari)"
-      description={includeAssets ? "Sertifikat karyawan, support & garansi unit" : "Sertifikat karyawan"}
-      icon={Hourglass}
-    >
+    <DashboardCard title="Akan Berakhir (30 hari)" icon={Hourglass}>
       {items.length === 0 ? (
-        <p className="text-sm text-ink-3">Tidak ada yang berakhir dalam 30 hari ke depan.</p>
+        <p className="text-sm text-ink-3">Tidak ada.</p>
       ) : (
         <ul className="flex flex-col gap-1">
           {items.slice(0, 8).map((item) => (
@@ -261,7 +256,7 @@ export function ExpiringCard({ items, includeAssets }: { items: ExpiringItem[]; 
 /** Status pengajuan milik user (Staf). */
 export function MyRequestsList({ rows }: { rows: ApprovalRow[] }) {
   if (rows.length === 0) {
-    return <EmptyState look="card" title="Belum ada pengajuan" description="Pengajuan reimburse, cuti, dan klaim kesehatan Anda akan tampil di sini." />;
+    return <EmptyState look="card" title="Belum ada pengajuan" />;
   }
   return (
     <ul className="flex flex-col gap-1">
@@ -299,9 +294,9 @@ type ReminderCertificate = { id: string; name: string; daysLeft: number | null; 
 export function StaffReminderCard({ documentMissing, certificates }: { documentMissing: string[]; certificates: ReminderCertificate[] }) {
   const empty = documentMissing.length === 0 && certificates.length === 0;
   return (
-    <DashboardCard title="Reminder" description="Hal yang perlu Anda lengkapi" icon={FileWarning}>
+    <DashboardCard title="Reminder" icon={FileWarning}>
       {empty ? (
-        <p className="text-sm text-ink-3">Semua dokumen lengkap dan tidak ada sertifikat yang akan berakhir.</p>
+        <p className="text-sm text-ink-3">Tidak ada yang perlu dilengkapi.</p>
       ) : (
         <ul className="flex flex-col gap-2 text-sm">
           {certificates.map((c) => (

@@ -78,8 +78,7 @@ export function OvertimeClockCard({ open, options }: { open: OvertimeRow | null;
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Tekan Mulai Overtime saat mulai lembur. Saat selesai, Clock Out lalu pilih customer & project — diajukan ke approver.
-              Bisa beberapa kali sehari.
+              Tekan Mulai Overtime saat mulai lembur, lalu Clock Out saat selesai.
             </p>
           )}
           {error && (
@@ -144,8 +143,8 @@ function FinishDialog({ overtime, options, revise = false }: { overtime: Overtim
       title={revise ? `Revisi Overtime ${overtime.number ?? ""}`.trim() : "Selesai Overtime"}
       description={
         revise
-          ? `Overtime ${formatDate(`${overtime.date}T00:00:00Z`, "weekday")} ${overtime.clockIn}–${overtime.clockOut}. Perbaiki isian lalu ajukan ulang ke approver.`
-          : `Overtime mulai ${overtime.clockIn}. Jam selesai dicatat saat Anda menekan Clock Out, lalu diajukan ke approver. Pilih customer & project yang dikerjakan.`
+          ? `Overtime ${formatDate(`${overtime.date}T00:00:00Z`, "weekday")} ${overtime.clockIn}–${overtime.clockOut}`
+          : `Mulai ${overtime.clockIn}. Jam selesai dicatat saat Anda menekan Clock Out.`
       }
       schema={overtimeFinishSchema}
       defaults={{
@@ -181,8 +180,8 @@ function PlanField({ plans }: { plans: OvertimePlanOption[] }) {
       error={error}
       hint={
         selected
-          ? `Jam rencana ${selected.time}. Customer, project & pekerjaan diisi dari planning (masih bisa diubah).`
-          : "Opsional. Planning yang sudah disetujui untuk tanggal ini — memilihnya mengisi customer, project & pekerjaan."
+          ? `Jam rencana ${selected.time}`
+          : "Opsional. Mengisi customer, project & pekerjaan."
       }
     >
       <Controller

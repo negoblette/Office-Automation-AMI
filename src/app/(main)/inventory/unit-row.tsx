@@ -95,7 +95,6 @@ export function UnitRow({ index, racks, onRemove, onCopy }: { index: number; rac
           min={1}
           max={MAX_UNITS_PER_FORM}
           step={1}
-          hint="Unit sejenis di baris ini. Tiap unit tercatat sendiri di Daftar Unit."
         />
         {many ? (
           <TextareaField
@@ -104,7 +103,7 @@ export function UnitRow({ index, racks, onRemove, onCopy }: { index: number; rac
             className="sm:col-span-2"
             rows={Math.min(Math.max(quantity, 3), 8)}
             placeholder={"Satu serial number per baris\nmis.\nSN0001\nSN0002"}
-            hint={`Opsional, satu per baris (bisa ditempel dari Excel). ${serialCount} dari ${quantity} unit ber-S/N${
+            hint={`Opsional, satu per baris. ${serialCount} dari ${quantity} unit ber-S/N${
               serialCount < quantity ? ` — ${quantity - serialCount} unit tanpa S/N` : ""
             }.`}
           />
@@ -134,7 +133,7 @@ export function UnitRow({ index, racks, onRemove, onCopy }: { index: number; rac
           htmlFor={`${base}.rackPosition`}
           required={Boolean(rack)}
           error={errors?.rackPosition?.message}
-          hint={rack ? (many ? "Semua unit di baris ini disimpan di posisi yang sama." : undefined) : "Pilih rak dulu"}
+          hint={rack ? undefined : "Pilih rak dulu"}
         >
           <Controller
             control={control}

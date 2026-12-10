@@ -110,7 +110,7 @@ export function NotificationBell({ items }: { items: NotificationItem[] }) {
               Notifikasi
             </Popover.Title>
             {count === 0 ? (
-              <p className="px-2.5 pb-3 text-sm text-ink-3">Tidak ada notifikasi. Semua dokumen masih berlaku dan tidak ada yang perlu ditindaklanjuti.</p>
+              <p className="px-2.5 pb-3 text-sm text-ink-3">Tidak ada notifikasi.</p>
             ) : (
               <ul className="max-h-[70vh] overflow-y-auto">
                 {visible.map((item, index) => {

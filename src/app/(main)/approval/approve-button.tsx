@@ -11,7 +11,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -104,14 +103,13 @@ export function ApproveButton({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Setujui {label}?</DialogTitle>
-          <DialogDescription>Pengajuan diteruskan ke approver berikutnya, atau disetujui final jika ini level terakhir.</DialogDescription>
         </DialogHeader>
         <FormAlert message={error} />
         {requestedAmount !== null && (
           <FormField
             label="Nominal disetujui"
             htmlFor={`amount-${requestId}`}
-            hint={`Diajukan ${formatRupiah(requestedAmount)}. Boleh lebih kecil, tidak boleh lebih besar.`}
+            hint={`Maksimal ${formatRupiah(requestedAmount)} (yang diajukan).`}
           >
             <RupiahInput id={`amount-${requestId}`} value={approvedAmount} onChange={setApprovedAmount} />
           </FormField>
@@ -120,7 +118,7 @@ export function ApproveButton({
           <FormField
             label="Hari dipotong dari saldo cuti"
             htmlFor={`deduct-${requestId}`}
-            hint={`Dari ${leaveDeduct.workingDays} hari kerja. Terisi sesuai aturan: cuti tahunan semua, cuti kematian 0, cuti melahirkan hanya yang melewati jatah (laki-laki 2 hari kerja, perempuan 90 hari kerja). Saldo dipotong saat disetujui final.`}
+            hint={`Dari ${leaveDeduct.workingDays} hari kerja, sudah terisi sesuai aturan jenis cutinya.`}
           >
             <Input
               id={`deduct-${requestId}`}

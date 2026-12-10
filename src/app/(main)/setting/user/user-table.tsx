@@ -28,7 +28,7 @@ function RoleDialog({ user }: { user: UserRow }) {
         </Button>
       }
       title={`Ubah role ${user.name}`}
-      description="Admin melihat & mengelola semua data. Admin yang menjadi approver tidak bisa diturunkan sebelum Approval Flow diubah."
+      description="Admin yang menjadi approver tidak bisa diturunkan sebelum Approval Flow diubah."
       schema={userRoleSchema}
       defaults={{ role: user.role }}
       submitLabel="Simpan"

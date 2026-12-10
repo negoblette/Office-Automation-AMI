@@ -395,9 +395,10 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
 - **Daftar Opportunity:** tanpa kartu % Win; filter beberapa pilihan (`lib/sales-opportunity-filter.ts`): tahun & kuartal closing (tanggal
   closing, atau perkiraan bila Pending), sales, sales process, status. Komponen filter bersama: `MultiFilter` (`sales/filter-chips.tsx`);
   pilihan Sales di Opportunity & Pending Invoice = semua akun Sales aktif, walau belum punya data (`salesOptions`).
-- **Tampilan ringkas (permintaan user):** teks penjelasan di Portal Sales seminimal mungkin — tanpa deskripsi halaman/tabel yang bisa
-  dipahami dari judulnya; arti kolom cukup lewat `title`. Laporan dibagi tab Ringkasan / Revenue & COGS / Win & Lost (`ReportTabs`); kolom
-  Aktivitas dihapus, "Opp baru" = "Oppy", "Revenue ÷ target" = "Pencapaian Revenue".
+- **Tampilan ringkas (permintaan user, berlaku juga untuk Portal Umum sejak 2026-12-10):** teks penjelasan seminimal mungkin — tanpa
+  deskripsi halaman/tabel/kartu yang bisa dipahami dari judulnya; arti kolom cukup lewat `title`. Yang tetap ditulis, satu kalimat
+  pendek: akibat aksi yang tidak bisa dibatalkan, batas/format isian, langkah berikutnya, dan keamanan (password, kunci pemulihan).
+- **Laporan Sales** dibagi tab Ringkasan / Revenue & COGS / Win & Lost (`ReportTabs`); kolom Aktivitas dihapus, "Opp baru" = "Oppy", "Revenue ÷ target" = "Pencapaian Revenue".
 - **Dashboard Sales** selalu hanya data pemilik akun, juga untuk Kepala Divisi & Admin (`ownTargetProgress`, `ownPipelineByStage`); data sales
   lain dilihat di Laporan (Approver divisi Sales & Admin).
 - **Database Item** (`SalesCatalogItem`, `services/sales-catalog.ts`, `/sales/item`): hanya Admin yang melihat & mengisi (tanpa harga), soft

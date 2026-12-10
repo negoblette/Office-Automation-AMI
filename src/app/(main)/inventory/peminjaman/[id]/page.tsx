@@ -484,8 +484,7 @@ function PartialReleaseSection({
         </dl>
         {loan.status === "FOLLOW_UP" && (
           <p className="text-sm text-muted-foreground">
-            Unit yang sudah kembali bisa diselesaikan lebih dulu tanpa menunggu unit lain: setelah diverifikasi engineer, unitnya bebas (bisa dipinjam lagi
-            atau dikembalikan ke distributor). Unit yang masih di peminjam dicatat Tidak lengkap dengan keterangannya, lalu dijadwalkan diambil susulan.
+            Unit yang sudah kembali bisa diselesaikan lebih dulu; sisanya dijadwalkan diambil susulan.
           </p>
         )}
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -582,15 +581,15 @@ function StatusNote({
       icon = Clock;
       body = canApprove ? (
         <>
-          <span className="font-semibold">Menunggu persetujuan Anda.</span> Periksa kegunaan, unit, dan lama pinjam, lalu Setujui atau Tolak dengan alasan.
+          <span className="font-semibold">Menunggu persetujuan Anda.</span>
         </>
       ) : (
         <>
           <span className="font-semibold">Menunggu approval{waitingFor ? ` ${waitingFor}` : ""}.</span>
           {isRequester &&
             (loan.approval.partlyApproved
-              ? " Sudah disetujui sebagian, jadi tidak bisa diubah lagi; masih bisa dibatalkan."
-              : " Selama belum disetujui, Anda masih bisa mengubah atau membatalkannya.")}
+              ? " Sudah disetujui sebagian: hanya bisa dibatalkan."
+              : " Masih bisa diubah atau dibatalkan.")}
         </>
       );
       break;
@@ -604,7 +603,7 @@ function StatusNote({
             {loan.approval.rejection && `, ${formatDateTime(loan.approval.rejection.at)}`}:
           </span>{" "}
           {loan.approval.rejection?.reason}
-          {isRequester && <span className="block pt-1">Ubah pengajuan lalu ajukan ulang, atau batalkan bila tidak jadi.</span>}
+          {isRequester && <span className="block pt-1">Ubah lalu ajukan ulang, atau batalkan.</span>}
         </>
       );
       break;
@@ -619,8 +618,8 @@ function StatusNote({
           </span>{" "}
           {isOperational
             ? loan.itemSenderName
-              ? `Item Sender: ${loan.itemSenderName}. Cetak form untuk ditandatangani, antar barang, lalu tekan Sudah Diantar.`
-              : "Siapkan barang dari posisi rak yang tertera, lalu pilih Item Sender (pengantar barang) dan cetak form."
+              ? `Item Sender: ${loan.itemSenderName}. Cetak form, antar barang, lalu tekan Sudah Diantar.`
+              : "Siapkan barang, pilih Item Sender, lalu cetak form."
             : `Barang sedang disiapkan Operational${loan.itemSenderName ? ` dan diantar oleh ${loan.itemSenderName}` : ""}.`}
         </>
       );
@@ -645,17 +644,7 @@ function StatusNote({
               Perpanjangan s/d {date(pendingExtension.newDueDate)} menunggu approval{extensionWaiting ? ` ${extensionWaiting}` : ""} — jatuh tempo belum berubah.
             </span>
           )}
-          {(soon || loan.overdue) && (
-            <span className="block pt-1">
-              Pemohon & Operational diingatkan lewat email dan lonceng
-              {canExtend ? ". Bila unit masih dipakai, ajukan perpanjangan." : "."}
-            </span>
-          )}
-          {isOperational && (
-            <span className="block pt-1">
-              Saat barang akan diambil, tekan Jadwalkan Pengambilan — Hardware Admission Form terbit untuk dibawa kurir.
-            </span>
-          )}
+          {(soon || loan.overdue) && canExtend && <span className="block pt-1">Bila unit masih dipakai, ajukan perpanjangan.</span>}
         </>
       );
       break;
@@ -674,8 +663,8 @@ function StatusNote({
           {rejected.reason}
           <span className="block pt-1">
             {isOperational
-              ? "Cek ulang unit sesuai catatan, lalu buka Pengecekan Unit dan simpan lagi. Unit yang masih rusak / tidak lengkap ditindaklanjuti dulu, baru diverifikasi lagi."
-              : "Operational mengecek ulang unit (dan menindaklanjuti unit bermasalah), lalu hasilnya diverifikasi lagi."}
+              ? "Cek ulang unit sesuai catatan, lalu simpan lagi Pengecekan Unit."
+              : "Operational sedang mengecek ulang unit."}
           </span>
         </>
       ) : (
@@ -685,8 +674,8 @@ function StatusNote({
             {loan.courierName && ` oleh kurir ${loan.courierName}`}.
           </span>{" "}
           {isOperational
-            ? `Cetak HAF ${loan.hafNumber ?? ""} (asli + copy) untuk dibawa kurir. Setelah barang tiba di AMI, wajib isi Pengecekan Unit: cek setiap unit dan taruh kembali di rak.`
-            : `HAF ${loan.hafNumber ?? ""} dibawa kurir. Setelah barang tiba di AMI, Operational mengecek setiap unit.`}
+            ? `Cetak HAF ${loan.hafNumber ?? ""} (asli + copy) untuk kurir. Setelah barang tiba, isi Pengecekan Unit.`
+            : `HAF ${loan.hafNumber ?? ""} dibawa kurir.`}
         </>
       );
       break;
@@ -708,8 +697,8 @@ function StatusNote({
             ? `${problems} unit dicatat rusak / tidak lengkap${followedUp ? ` dan sudah ditindaklanjuti${loan.followUpNote ? ` (${loan.followUpNote})` : ""}` : ""}. `
             : "Semua unit dicatat Baik. "}
           {canVerify
-            ? "Cek ulang fisik setiap unit (dan hasil tindak lanjutnya) di tabel bawah; Setujui bila sesuai, atau Tolak dengan alasan supaya Operational mengecek ulang."
-            : "Unit tertahan sampai hasil pengecekan disetujui; setelah itu peminjaman Selesai."}
+            ? "Cek fisik setiap unit, lalu Setujui atau Tolak."
+            : "Unit tertahan sampai disetujui."}
         </>
       );
       break;
@@ -744,11 +733,11 @@ function StatusNote({
           <span className="block pt-1">
             {isOperational
               ? partial
-                ? "Isi hasil tindak lanjut unit yang tersisa, lalu selesaikan lewat Selesaikan Unit yang Sudah Kembali. Peminjaman Selesai setelah semua unit diselesaikan."
-                : "Tindak lanjuti bersama PIC. Unit yang sudah kembali bisa diselesaikan lebih dulu lewat Selesaikan Unit yang Sudah Kembali (mis. untuk dikembalikan ke distributor); atau setelah semua beres, tekan Selesaikan Tindak Lanjut. Keduanya diverifikasi engineer."
+                ? "Isi hasil tindak lanjut unit yang tersisa, lalu tekan Selesaikan Unit yang Sudah Kembali."
+                : "Tindak lanjuti bersama PIC. Setelah semua beres, tekan Selesaikan Tindak Lanjut."
               : isPic
-                ? "Anda PIC peminjaman ini — bantu tindak lanjuti dengan peminjam. Operational menyelesaikan unit yang sudah beres, lalu engineer memverifikasi."
-                : "PIC & Operational sedang menindaklanjuti; unit tertahan sampai diselesaikan & diverifikasi engineer."}
+                ? "Anda PIC peminjaman ini — bantu tindak lanjuti dengan peminjam."
+                : "PIC & Operational sedang menindaklanjuti."}
           </span>
         </>
       );
@@ -768,8 +757,8 @@ function StatusNote({
           {flagged
             ? `${flagged} unit tetap rusak / tidak lengkap setelah tindak lanjut — lihat kolom Kondisi kembali.`
             : loan.followUpNote || loan.items.some((item) => isProblemCondition(item.returnCondition))
-              ? "Tindak lanjut selesai; semua unit sudah lengkap / diperbaiki dan bisa dipinjam lagi."
-              : "Semua unit kembali dalam kondisi baik dan sudah ditaruh di rak."}
+              ? "Tindak lanjut selesai; semua unit bisa dipinjam lagi."
+              : "Semua unit kembali dalam kondisi baik."}
           {loan.releases.some((release) => release.status === "APPROVED") && " Unit diselesaikan bertahap — lihat Penyelesaian unit."}
         </>
       );
@@ -777,7 +766,7 @@ function StatusNote({
     }
     case "CANCELLED":
       tone = "neutral";
-      body = <span className="font-semibold">Dibatalkan pemohon. Approval-nya dihentikan dan unitnya sudah bisa diajukan lagi.</span>;
+      body = <span className="font-semibold">Dibatalkan pemohon.</span>;
       break;
     default:
       return null;

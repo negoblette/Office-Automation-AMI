@@ -189,7 +189,7 @@ function CorrectionDialog({ employeeId, day, defaultDate }: { employeeId: string
         )
       }
       title={day ? `Koreksi absen ${formatDate(`${day.date}T00:00:00Z`)}` : "Koreksi / Tambah Absen"}
-      description="Untuk lupa clock in / clock out atau salah absen. Terlambat & pulang cepat dihitung ulang dengan jam kerja saat ini. Perubahan tercatat di audit."
+      description="Terlambat & pulang cepat dihitung ulang otomatis."
       schema={attendanceCorrectionSchema}
       defaults={{ date: day?.date ?? defaultDate ?? "", clockIn: day?.clockIn ?? "", clockOut: day?.clockOut ?? "", note: "" }}
       submitLabel="Simpan Koreksi"
@@ -242,7 +242,7 @@ export function AppealCard({ days }: { days: AttendanceDay[] }) {
           </Button>
         }
         title="Appeal Absensi"
-        description="Centang tanggal tidak hadir yang mau di-appeal. Tanpa appeal yang disetujui, saldo cuti dipotong 1 hari per tanggal."
+        description="Tanpa appeal yang disetujui, saldo cuti dipotong 1 hari per tanggal."
         schema={appealDatesSchema}
         defaults={{ dates: [], reason: "" as never, note: "", fileKey: "", fileName: "" }}
         submitLabel="Ajukan Appeal"

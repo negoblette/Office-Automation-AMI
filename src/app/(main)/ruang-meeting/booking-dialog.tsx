@@ -53,8 +53,8 @@ export function BookingDialog({
       title={editing ? "Ubah Booking" : "Booking Ruang Meeting"}
       description={
         editing
-          ? "Booking hanya bisa diubah SATU kali. Setelah disimpan, perubahan berikutnya harus lewat batal lalu booking ulang."
-          : `Senin–Jumat, ${hours.start}–${hours.end}, kelipatan 30 menit, paling jauh 30 hari ke depan. Siapa cepat dia dapat.`
+          ? "Booking hanya bisa diubah satu kali."
+          : `Senin–Jumat, ${hours.start}–${hours.end}, kelipatan 30 menit, paling jauh 30 hari ke depan.`
       }
       schema={meetingBookingSchema}
       defaults={defaults}
@@ -73,7 +73,7 @@ export function BookingDialog({
         required
         maxLength={AGENDA_MAX_LENGTH}
         placeholder="mis. Rapat mingguan tim Sales"
-        hint="Tampil di kalender agar orang lain tahu ruang dipakai untuk apa."
+        hint="Terlihat semua karyawan di kalender."
       />
     </FormDialog>
   );

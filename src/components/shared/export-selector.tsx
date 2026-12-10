@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { requestStatusBadge } from "@/components/shared/approval-status";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { RequestStatus } from "@/generated/prisma/enums";
 import { formatRupiah } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -127,7 +127,6 @@ export function ExportSelector({
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Ekspor {noun} — {who}</DialogTitle>
-            <DialogDescription>Centang {noun} yang mau diekspor, lalu pilih Ekspor PDF atau Ekspor Excel.</DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-semibold">

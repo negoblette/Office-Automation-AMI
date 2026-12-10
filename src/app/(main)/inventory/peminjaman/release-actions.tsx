@@ -115,7 +115,7 @@ export function UnitFollowUpDialog({ loanId, units }: { loanId: string; units: U
         </Button>
       }
       title="Isi hasil tindak lanjut per unit"
-      description="Centang unit yang sudah ditindaklanjuti, pilih hasilnya, lalu tulis catatannya. Hasil yang berbeda diisi bergantian. Setelah itu unitnya bisa diselesaikan lewat Selesaikan Unit yang Sudah Kembali."
+      description="Centang unit dengan hasil yang sama. Hasil yang berbeda diisi bergantian."
       schema={unitFollowUpSchema}
       defaults={{ itemIds: [], result: "" as never, note: "" }}
       submitLabel="Simpan Hasil"
@@ -151,7 +151,7 @@ export function ReleaseUnitsDialog({ loanId, units }: { loanId: string; units: U
         </Button>
       }
       title="Selesaikan unit yang sudah kembali"
-      description="Centang unit yang sudah ada di AMI supaya bebas lebih dulu (mis. dikembalikan ke distributor), tanpa menunggu unit lain. Unit diverifikasi engineer dulu; setelah disetujui unit bisa dipinjam / dikembalikan, sementara unit lain tetap ditindaklanjuti. Bila semua unit sudah bebas, peminjaman Selesai."
+      description="Centang unit yang sudah ada di AMI. Unit bebas setelah diverifikasi engineer."
       schema={loanReleaseSchema}
       defaults={{ itemIds: [], note: "" }}
       submitLabel="Ajukan Verifikasi"
@@ -168,7 +168,7 @@ export function ReleaseUnitsDialog({ loanId, units }: { loanId: string; units: U
       action={(values) => submitLoanReleaseAction(loanId, values)}
     >
       <UnitChecklist units={units} legend="Unit" selectAllLabel="Pilih semua yang sudah kembali" />
-      <TextareaField name="note" label="Catatan" rows={2} maxLength={500} placeholder="mis. Akan dikembalikan ke distributor 10 Des" hint="Opsional. Terlihat oleh approver." />
+      <TextareaField name="note" label="Catatan" rows={2} maxLength={500} placeholder="mis. Akan dikembalikan ke distributor 10 Des" hint="Opsional." />
     </FormDialog>
   );
 }
@@ -189,7 +189,7 @@ export function RemainingPickupDialog({ loanId, units, couriers, checkedAt }: { 
         </Button>
       }
       title="Jadwalkan pengambilan sisa unit"
-      description="Untuk unit yang masih di peminjam. HAF memakai nomor yang sama tetapi hanya memuat unit yang dicentang — cetak lalu bawa kurir. Setelah unit tiba, isi hasil tindak lanjutnya."
+      description="Nomor HAF tetap sama, hanya memuat unit yang dicentang."
       schema={remainingPickupSchema}
       defaults={{ itemIds: [], pickupDate: today, courierId: "" }}
       submitLabel="Jadwalkan"
@@ -204,9 +204,8 @@ export function RemainingPickupDialog({ loanId, units, couriers, checkedAt }: { 
         required
         min={checkedAt ?? undefined}
         max={addDaysIso(today, MAX_PICKUP_AHEAD_DAYS)}
-        hint="Tertulis sebagai Date di HAF."
       />
-      <SelectInputField name="courierId" label="Kurir AMI" required options={couriers} placeholder="Pilih karyawan…" hint="Tertulis di kolom Received By pada HAF." />
+      <SelectInputField name="courierId" label="Kurir AMI" required options={couriers} placeholder="Pilih karyawan…" />
     </FormDialog>
   );
 }

@@ -33,12 +33,9 @@ export function HealthSummaryCard({ summary }: { summary: HealthSummary }) {
     <AmountVisibilityProvider>
       <section className="rounded-2xl bg-card p-5 shadow-card">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-1">
-              <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">Plafon Kesehatan {summary.year}</h2>
-              <AmountVisibilityToggle label="Tampilkan nominal plafon" className="-my-2" />
-            </div>
-            <p className="text-xs text-muted-foreground">Tidak ada carry over ke tahun berikutnya.</p>
+          <div className="flex items-center gap-1">
+            <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">Plafon Kesehatan {summary.year}</h2>
+            <AmountVisibilityToggle label="Tampilkan nominal plafon" className="-my-2" />
           </div>
           <p className="text-2xl font-bold tabular-nums">
             <SensitiveAmount value={summary.remaining} />

@@ -96,12 +96,12 @@ export function ReturnForm({
       <form onSubmit={onSubmit} noValidate className="flex flex-col gap-6">
         <FormAlert message={serverError} />
         <div className="flex flex-col gap-[26px] rounded-2xl bg-card p-5 shadow-card sm:p-6">
-          <FormSection title="Barang tiba di AMI" description="Kapan barang tiba, dan siapa yang menyerahkannya di peminjam (sesuai tanda tangan Returned By di HAF).">
+          <FormSection title="Barang tiba di AMI">
             <DateInputField name="returnedAt" label="Tanggal tiba" required min={pickupDate ?? undefined} max={today} />
             <TextInputField name="returnedByName" label="Diserahkan oleh (Returned By)" placeholder="mis. Bapak Surahman" autoComplete="off" hint="Opsional." />
           </FormSection>
 
-          <FormSection title={`Cek unit (${units.length})`} description="Periksa setiap unit, lalu taruh kembali di rak.">
+          <FormSection title={`Cek unit (${units.length})`}>
             <ol className="flex flex-col gap-4 sm:col-span-2">
               {fields.map((field, index) => (
                 <UnitCheck key={field.id} index={index} unit={units[index]} racks={racks} />
@@ -109,16 +109,15 @@ export function ReturnForm({
             </ol>
           </FormSection>
 
-          <FormSection title="Catatan" description="Opsional — mis. kelengkapan kardus, aksesori.">
+          <FormSection title="Catatan" description="Opsional.">
             <TextareaField name="note" label="Catatan umum" className="sm:col-span-2" />
           </FormSection>
         </div>
 
         {flagged > 0 && (
           <p role="status" className="rounded-2xl bg-amber-soft px-5 py-4 text-sm text-amber-deep">
-            <span className="font-semibold">{flagged} unit rusak / tidak lengkap.</span> Setelah disimpan, peminjaman berstatus Perlu Tindak
-            Lanjut (belum Selesai), unit tersebut tertahan, dan PIC & Operational diberi tahu lewat email & lonceng. Setelah tindak lanjut
-            selesai, hasilnya diverifikasi engineer.
+            <span className="font-semibold">{flagged} unit rusak / tidak lengkap.</span> Unit tertahan sampai ditindaklanjuti; PIC & Operational
+            diberi tahu.
           </p>
         )}
         {incomplete && <FormAlert message="Masih ada unit yang belum dicek atau isian yang kurang. Periksa kolom yang ditandai." />}

@@ -45,7 +45,6 @@ export default async function InventorySettingPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Inventaris & Rak"
-        description="Atur siapa Operational untuk peminjaman unit demo, dan daftar rak tempat unit disimpan."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Inventaris & Rak" }]}
       />
 
@@ -54,10 +53,7 @@ export default async function InventorySettingPage() {
           <div className="max-w-2xl space-y-1">
             <h2 className="text-base font-semibold">Operational</h2>
             <p className="text-sm text-muted-foreground">
-              Menyiapkan peminjaman yang sudah disetujui (pilih Item Sender, cetak form, Sudah Diantar), menjadwalkan pengambilan (HAF untuk kurir),
-              mengisi Pengecekan Unit saat barang tiba, menerima peringatan jatuh tempo, dan bisa mengelola unit & posisi rak. Mereka otomatis mendapat
-              menu Inventaris walau bukan divisi Engineer / Sales. Langkah-langkah peminjaman ini hanya untuk yang terdaftar di sini — Admin tidak
-              otomatis menjadi Operational.
+              Menyiapkan, mengambil, dan mengecek unit yang dipinjam. Admin tidak otomatis menjadi Operational.
             </p>
           </div>
           <OperationalDialog selected={operationalIds} users={options} />
@@ -87,10 +83,7 @@ export default async function InventorySettingPage() {
         <div className="max-w-2xl space-y-1">
           <h2 className="text-base font-semibold">Nomor form</h2>
           <p className="text-sm text-muted-foreground">
-            Urut ulang dari 001 tiap tahun. Product Trial Form (barang keluar dari AMI) terbit saat peminjaman diajukan atau Operational
-            mencatat pengembalian barang ke principal / distributor; Hardware Admission Form (barang masuk ke AMI) terbit saat Operational
-            menjadwalkan pengambilan peminjaman atau mencatat penerimaan barang principal / distributor. Segmen ketiga diisi pemilik unit:
-            AMI, atau nama principal / distributor. Atur nomor terakhir bila melanjutkan nomor form manual.
+            PTF = barang keluar, HAF = barang masuk. Urut ulang dari 001 tiap tahun.
           </p>
         </div>
         <ul className="flex flex-col divide-y divide-border">
@@ -119,7 +112,7 @@ export default async function InventorySettingPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-base font-semibold">Rak penyimpanan</h2>
-            <p className="text-sm text-muted-foreground">Posisi = huruf kolom + nomor baris (A1, B3, …). Satu posisi boleh berisi beberapa unit.</p>
+            <p className="text-sm text-muted-foreground">Posisi = huruf kolom + nomor baris, mis. A1.</p>
           </div>
           <RackDialog />
         </div>

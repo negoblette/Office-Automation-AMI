@@ -107,7 +107,7 @@ export function ConvertCandidateDialog({ candidate }: { candidate: CandidateDeta
         </Button>
       }
       title={`Jadikan ${candidate.fullName} karyawan`}
-      description={`Akun login dibuat dengan email ${candidate.email}. NIK, HP, dan ${candidate.documents.length} dokumen dipindahkan otomatis.`}
+      description={`Login memakai ${candidate.email}. Data & ${candidate.documents.length} dokumen ikut dipindahkan.`}
       schema={convertCandidateSchema}
       defaults={{ division: "" as never, position: candidate.appliedPosition, startDate: toJakartaIsoDate(), role: "STAFF", password: "" }}
       submitLabel="Jadikan Karyawan"

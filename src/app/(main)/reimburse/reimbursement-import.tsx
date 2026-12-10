@@ -49,7 +49,7 @@ export function ReimbursementImport({ onImported }: { onImported: (visits: Impor
           </div>
           <div className="text-sm">
             <p className="font-semibold text-foreground">Isi dari Excel</p>
-            <p className="text-muted-foreground">Unduh template, isi satu baris per transaksi, lalu unggah. Isian masuk ke form untuk diperiksa sebelum disimpan.</p>
+            <p className="text-muted-foreground">Satu baris per transaksi. Isian bisa diperiksa sebelum disimpan.</p>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">

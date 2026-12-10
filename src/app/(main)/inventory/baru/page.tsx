@@ -16,7 +16,6 @@ export default async function NewAssetsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Daftarkan Unit"
-        description="Daftarkan beberapa unit milik AMI sekaligus, satu baris per unit. Serial number boleh dikosongkan."
         breadcrumbs={[{ label: "Operasional & Aset" }, { label: "Inventaris / Unit Demo", href: "/inventory" }, { label: "Daftarkan Unit" }]}
       />
       <AssetBatchForm draftKey={`assets:${user.id}:baru`} racks={racks.map(({ id, name, columns, rows }) => ({ id, name, columns, rows }))} />

@@ -14,7 +14,6 @@ export default async function ProfilSertifikatPage() {
     <ProfileShell
       active="sertifikat"
       title="Sertifikat"
-      description="Sertifikat profesional Anda (ijazah diunggah di Dokumen & Keluarga). Admin mendapat pengingat sebelum sertifikat kadaluarsa."
     >
       {user.employeeId ? (
         <CertificatesPanel

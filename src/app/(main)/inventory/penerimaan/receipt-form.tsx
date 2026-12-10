@@ -77,13 +77,13 @@ export function ReceiptForm({ defaultValues, options, racks, today, draftKey }: 
         <FormAlert message={serverError} />
 
         <div className="flex flex-col gap-[26px] rounded-2xl bg-card p-5 shadow-card sm:p-6">
-          <FormSection title="Asal barang" description="Principal / distributor pengirim dan kontaknya (tertulis di HAF sebagai “From … up: …”).">
+          <FormSection title="Asal barang">
             <OwnerFields owners={options.owners} />
             <TextInputField name="contactName" label="Kontak (up:)" required placeholder="mis. Bapak Budi" autoComplete="off" />
-            <TextInputField name="senderName" label="Pengirim (Returned By)" placeholder="mis. kurir Cisco" autoComplete="off" hint="Opsional. Yang menyerahkan barang." />
+            <TextInputField name="senderName" label="Pengirim (Returned By)" placeholder="mis. kurir Cisco" autoComplete="off" hint="Opsional." />
           </FormSection>
 
-          <FormSection title="Penerimaan" description="Kapan barang diterima, siapa PIC & penerimanya di AMI.">
+          <FormSection title="Penerimaan">
             <DateInputField name="receivedDate" label="Tanggal terima" required max={today} />
             <SelectInputField
               name="picId"
@@ -94,12 +94,12 @@ export function ReceiptForm({ defaultValues, options, racks, today, draftKey }: 
               hint="Penanggung jawab dari AMI (Engineer / Sales)."
             />
             <SelectInputField name="receiverId" label="Diterima oleh (Received By)" required options={options.employees} placeholder="Pilih karyawan…" />
-            <TextareaField name="purpose" label="Keperluan / catatan" className="sm:col-span-2" placeholder="mis. Unit demo untuk POC Bank X" hint="Opsional. Tercetak di Remarks HAF." />
+            <TextareaField name="purpose" label="Keperluan / catatan" className="sm:col-span-2" placeholder="mis. Unit demo untuk POC Bank X" hint="Opsional." />
           </FormSection>
 
           <FormSection
             title={`Unit yang diterima (${total})`}
-            description="Satu baris per jenis unit; isi Jumlah untuk beberapa unit sejenis. “Salin” membuat baris baru dengan isian yang sama tanpa serial number. Support / warranty bisa dilengkapi nanti lewat Ubah Unit."
+            description="Satu baris per jenis unit."
           >
             <ol className="flex flex-col gap-4 sm:col-span-2" aria-label="Unit yang diterima">
               {fields.map((field, index) => (
@@ -197,7 +197,7 @@ function OwnerFields({ owners }: { owners: string[] }) {
         htmlFor="ownerName"
         required
         error={nameError}
-        hint="Tertulis di nomor HAF (…/AMI-HAF/<nama>/…) dan sebagai pemilik unit."
+        hint="Tertulis di nomor HAF."
       >
         <Controller
           control={control}

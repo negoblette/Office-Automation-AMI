@@ -14,7 +14,7 @@ export default async function SettingAbsensiPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Jam Kerja & Absensi"
-        description="Jam masuk & pulang untuk menandai terlambat dan pulang cepat. Sabtu, Minggu, dan hari libur tidak dihitung terlambat."
+        description="Sabtu, Minggu, dan hari libur tidak dihitung terlambat."
         breadcrumbs={[{ label: "Kontrol & Sistem" }, { label: "Setting", href: "/setting" }, { label: "Jam Kerja" }]}
       />
       <section className="flex max-w-xl flex-wrap items-center justify-between gap-4 rounded-2xl bg-card p-5 shadow-card sm:p-6">
@@ -31,7 +31,7 @@ export default async function SettingAbsensiPage() {
         <WorkHoursDialog hours={hours} />
       </section>
       <p className="max-w-xl text-sm text-muted-foreground">
-        Perubahan berlaku untuk absen berikutnya; status absen yang sudah tercatat tidak berubah (kecuali dikoreksi Admin).
+        Perubahan berlaku untuk absen berikutnya.
       </p>
     </div>
   );

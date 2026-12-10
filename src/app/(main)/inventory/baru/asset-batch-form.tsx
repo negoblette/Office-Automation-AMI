@@ -65,7 +65,7 @@ export function AssetBatchForm({ racks, draftKey }: { racks: RackOption[]; draft
           <OwnershipNote />
           <FormSection
             title={`Unit (${total})`}
-            description="Satu baris per jenis unit; isi Jumlah untuk beberapa unit sejenis. Serial number boleh dikosongkan. “Salin” membuat baris baru dengan isian yang sama tanpa serial number."
+            description="Satu baris per jenis unit."
           >
             <ol className="flex flex-col gap-4 sm:col-span-2" aria-label="Unit yang didaftarkan">
               {fields.map((field, index) => (
