@@ -118,7 +118,7 @@ export function OpportunityForm({
               required
               placeholder="mis. Pengadaan Server Data Center 2027"
               className="sm:col-span-2"
-              hint={customerName ? `Tampil sebagai "${opportunityTitle(customerName, name?.trim() || "…")}"` : "Tampil sebagai \"Customer - Nama opportunity\""}
+              hint={customerName ? `Tampil sebagai "${opportunityTitle(customerName, name?.trim() || "…")}"` : undefined}
             />
             <FormField
               label="Customer"
@@ -127,7 +127,6 @@ export function OpportunityForm({
               error={form.formState.errors.customerId?.message}
               hint={
                 <span>
-                  Dari master Customer & Project. Belum ada?{" "}
                   <CustomerDialog
                     trigger={
                       <button type="button" className="font-semibold text-brand hover:underline">
@@ -166,7 +165,7 @@ export function OpportunityForm({
               label="Contact"
               htmlFor="contactId"
               error={form.formState.errors.contactId?.message}
-              hint={!customerId ? "Pilih customer dulu" : contacts.length ? undefined : "Belum ada contact untuk customer ini (tambahkan di menu Contact)"}
+              hint={!customerId ? "Pilih customer dulu" : contacts.length ? undefined : "Belum ada contact untuk customer ini"}
             >
               <Controller
                 control={form.control}
@@ -188,7 +187,7 @@ export function OpportunityForm({
               required
               options={stageOptions}
               disabled={stageLocked}
-              hint={stageLocked ? "Opportunity sudah Win/Lost — buka lagi dulu untuk mengubah stage." : "Win rate naik setiap stage maju."}
+              hint={stageLocked ? "Buka lagi opportunity untuk mengubah stage." : undefined}
             />
             <SelectInputField name="salesProcess" label="Sales process" required options={processOptions} placeholder="Pilih sales process…" />
             <DateInputField name="expectedCloseDate" label="Perkiraan closing" required />
@@ -263,7 +262,7 @@ function ItemNameField({ index, catalog, onPick }: { index: number; catalog: Cat
   const error = useNestedError(name);
   if (!catalog.length) return <TextInputField name={name} label="Nama barang / jasa" required placeholder="mis. Lisensi Microsoft 365 E3" />;
   return (
-    <FormField label="Nama barang / jasa" htmlFor={name} required error={error} hint="Pilih dari Database Item atau ketik sendiri.">
+    <FormField label="Nama barang / jasa" htmlFor={name} required error={error}>
       <Controller
         control={form.control}
         name={name}
@@ -279,7 +278,7 @@ function ItemNameField({ index, catalog, onPick }: { index: number; catalog: Cat
             onBlur={field.onBlur}
             inputRef={field.ref}
             suggestions={catalog.map((entry) => entry.label)}
-            placeholder="mis. Lisensi Microsoft 365 E3"
+            placeholder="Pilih atau ketik nama barang"
             emptyText="Tidak ada di Database Item — tetap bisa dipakai"
             aria-required
             aria-invalid={error ? true : undefined}
@@ -308,7 +307,7 @@ function VendorField({ index, options }: { index: number; options: OpportunityFo
       error={error}
       hint={
         <>
-          {autoAmi && <span className="mb-0.5 block">Dikosongkan → otomatis {AMI_COMPANY_NAME} saat disimpan.</span>}
+          {autoAmi && <span className="mb-0.5 block">Kosong = {AMI_COMPANY_NAME}</span>}
           <CustomerDialog
           defaultRoles={["VENDOR"]}
           trigger={
@@ -456,11 +455,11 @@ export function ItemPaymentFields({ index, total, cogs, required = false }: { in
           name={`${base}.fullDueDate`}
           label="Tanggal bayar"
           required={required}
-          hint={required ? undefined : "Opsional; wajib diisi sebelum Win."}
+          hint={required ? undefined : "Wajib diisi sebelum Win."}
           className="max-w-56"
         />
       ) : (
-        !required && <p className="text-sm text-muted-foreground">Cara bayar boleh diatur nanti, wajib diisi sebelum Win.</p>
+        !required && <p className="text-sm text-muted-foreground">Wajib diisi sebelum Win.</p>
       )}
     </div>
   );
@@ -543,7 +542,7 @@ function ItemCard({
         <div className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)]">
           <TextInputField name={`${base}.quantity`} label="Qty" required inputMode="numeric" />
           <MoneyField name={`${base}.unitPrice`} label="Harga jual / unit" required />
-          <MoneyField name={`${base}.unitCost`} label="Harga beli / unit (COGS)" hint="Dari vendor; opsional" />
+          <MoneyField name={`${base}.unitCost`} label="Harga beli / unit (COGS)" />
         </div>
         <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
           <span>
@@ -617,14 +616,13 @@ function Installments({ index, total, cogs, required }: { index: number; total: 
                 : "sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_minmax(0,1.4fr)_auto]",
           )}
         >
-          <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} required={required} hint={required ? undefined : "Tanggal opsional"} />
+          <DateInputField name={`${name}.${termIndex}.dueDate`} label={`Termin ${termIndex + 1}`} required={required} />
           <MoneyField name={`${name}.${termIndex}.amount`} label="Nominal" required />
           {showCogs && (
             <MoneyField
               name={`${name}.${termIndex}.cogs`}
               label="COGS termin"
               placeholder={`Otomatis ${formatRupiah(cogsSplit[termIndex] ?? 0)}`}
-              hint={rows[termIndex]?.cogs === null || rows[termIndex]?.cogs === undefined || rows[termIndex]?.cogs === "" ? "Kosong = dibagi otomatis" : undefined}
             />
           )}
           <TextInputField name={`${name}.${termIndex}.note`} label="Keterangan" placeholder="mis. DP 30% / setelah instalasi" />
@@ -707,7 +705,6 @@ function ScheduleSection() {
     <section className="rounded-2xl bg-card shadow-card">
       <div className="border-b border-border p-5 sm:px-6">
         <h2 className="text-[21px] font-semibold">Termin Pembayaran</h2>
-        <p className="text-sm text-muted-foreground">Diatur per item, wajib lengkap sebelum Win. Daftar ini otomatis mengikuti isian item.</p>
       </div>
       {entries.length === 0 ? (
         <p className="p-5 text-sm text-muted-foreground sm:px-6">Belum ada termin.</p>

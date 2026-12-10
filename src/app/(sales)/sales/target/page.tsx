@@ -30,11 +30,6 @@ export default async function SalesTargetPage({ searchParams }: { searchParams: 
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Target"
-        description={
-          canEdit
-            ? "Atur target penjualan tiap sales per kuartal dan/atau per tahun. Kuartal tanpa target memakai target tahunan ÷ 4."
-            : "Target penjualan Anda dari Kepala Divisi Sales. Kuartal tanpa target memakai target tahunan ÷ 4."
-        }
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Target" }]}
       />
 
@@ -84,7 +79,7 @@ export default async function SalesTargetPage({ searchParams }: { searchParams: 
           </tbody>
         </table>
       </TableScroll>
-      <p className="text-sm text-muted-foreground">Angka abu-abu = turunan dari target tahunan ÷ 4 (kuartal itu tidak diisi).</p>
+      <p className="text-sm text-muted-foreground">Abu-abu = target tahunan ÷ 4.</p>
     </div>
   );
 }

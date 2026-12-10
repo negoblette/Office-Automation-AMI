@@ -107,7 +107,7 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
 
     const year = await salesReport(testDb, darwin, 2026, { kind: "year" });
     const sinta = year.rows.find((r) => r.name === "Sinta Lestari")!;
-    expect(sinta).toMatchObject({ target: 400, wonAmount: 200, wonCount: 2, lostCount: 1, winRate: 67, revenue: 150, achievement: 38, pendingAmount: 100, weightedAmount: 60, activitiesDone: 1 });
+    expect(sinta).toMatchObject({ target: 400, wonAmount: 200, wonCount: 2, lostCount: 1, winRate: 67, revenue: 150, achievement: 38, pendingAmount: 100, weightedAmount: 60 });
     // Pencapaian tim hanya dari sales bertarget (revenue Darwin tanpa target tidak ikut): 150 / 400.
     expect(year.total).toMatchObject({ target: 400, wonAmount: 500, wonCount: 3, lostCount: 1, winRate: 75, revenue: 450, targetedRevenue: 150, achievement: 38 });
 

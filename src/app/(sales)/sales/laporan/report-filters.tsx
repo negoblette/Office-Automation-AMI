@@ -106,7 +106,7 @@ export function ReportFilter({
           </FilterGroup>
         )}
         {people.length > 1 && (
-          <FilterGroup label="Sales (boleh lebih dari satu)">
+          <FilterGroup label="Sales">
             <Chip active={draft.selected.length === 0 || draft.selected.length === people.length} onClick={() => setDraft((d) => ({ ...d, selected: [] }))}>
               Semua sales
             </Chip>
@@ -143,16 +143,16 @@ const TABS = [
 const TH = "px-3 py-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase";
 
 /** Daftar opportunity Win / Lost di periode (2026-12-02), dengan tab Semua / Win / Lost; tombol Detail membuka rincian barangnya (2026-12-10). */
-export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; periodLabel: string }) {
+export function ClosedDealsTable({ deals }: { deals: ClosedDeal[] }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["value"]>("ALL");
   const [opened, setOpened] = useState<string | null>(null);
   const visible = deals.filter((deal) => tab === "ALL" || deal.status === tab);
   const count = (status: "WON" | "LOST") => deals.filter((deal) => deal.status === status).length;
 
   return (
-    <section className="rounded-2xl bg-card shadow-card" aria-label={`Opportunity Win dan Lost ${periodLabel}`}>
+    <section className="rounded-2xl bg-card shadow-card" aria-label="Opportunity Win dan Lost">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 pb-2">
-        <h2 className="text-[19px] font-semibold">Win / Lost · {periodLabel}</h2>
+        <h2 className="text-[19px] font-semibold">Daftar Win & Lost</h2>
         <div role="tablist" aria-label="Filter status" className="inline-flex rounded-lg bg-muted p-1">
           {TABS.map((item) => (
             <button
@@ -170,20 +170,19 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
         </div>
       </div>
       {visible.length === 0 ? (
-        <p className="px-4 pb-5 text-sm text-muted-foreground">Tidak ada opportunity {tab === "WON" ? "Win" : tab === "LOST" ? "Lost" : "Win / Lost"} di periode ini.</p>
+        <p className="px-4 pb-5 text-sm text-muted-foreground">Belum ada {tab === "WON" ? "Win" : tab === "LOST" ? "Lost" : "Win / Lost"}.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1080px] text-sm">
+          <table className="w-full min-w-[980px] text-sm">
             <thead className="bg-muted/60 text-left">
               <tr>
-                <th className={cn(TH, "px-4")}>Tanggal closing</th>
+                <th className={cn(TH, "px-4")}>Closing</th>
                 <th className={TH}>Opportunity</th>
                 <th className={TH}>Sales</th>
                 <th className={TH}>Status</th>
-                <th className={cn(TH, "text-right")}>Nilai kontrak</th>
+                <th className={cn(TH, "text-right")}>Nilai PO</th>
                 <th className={cn(TH, "text-right")}>COGS</th>
                 <th className={cn(TH, "text-right")}>Gross profit</th>
-                <th className={TH}>Alasan Lost</th>
                 <th className={TH}>
                   <span className="sr-only">Detail</span>
                 </th>
@@ -209,9 +208,10 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                       <StatusBadge variant={deal.status === "WON" ? "success" : "danger"}>{deal.status === "WON" ? "Win" : "Lost"}</StatusBadge>
                       {deal.invoiceProgress && deal.invoiceProgress.total > 0 && (
                         <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">
-                          Invoice {deal.invoiceProgress.done}/{deal.invoiceProgress.total} tagihan
+                          Invoice {deal.invoiceProgress.done}/{deal.invoiceProgress.total}
                         </span>
                       )}
+                      {deal.lostReason && <span className="mt-1 block max-w-48 text-xs text-muted-foreground">{deal.lostReason}</span>}
                     </td>
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
                       {formatRupiah(deal.amount)}
@@ -225,7 +225,6 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                     </td>
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{deal.cogs === null ? "—" : formatRupiah(deal.cogs)}</td>
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">{deal.cogs === null ? "—" : <GrossProfit total={deal.amount} cogs={deal.cogs} />}</td>
-                    <td className="px-3 py-3 text-muted-foreground">{deal.lostReason ?? "—"}</td>
                     <td className="px-3 py-3 text-right">
                       <button
                         type="button"
@@ -240,7 +239,7 @@ export function ClosedDealsTable({ deals, periodLabel }: { deals: ClosedDeal[]; 
                   </tr>
                   {opened === deal.id && (
                     <tr>
-                      <td colSpan={9} className="bg-panel/50 px-4 py-2">
+                      <td colSpan={8} className="bg-panel/50 px-4 py-2">
                         <DealItems deal={deal} />
                       </td>
                     </tr>

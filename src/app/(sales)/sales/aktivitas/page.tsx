@@ -20,13 +20,12 @@ export default async function SalesActivityPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Aktivitas"
-        description={options.owners ? "Telepon, meeting, kunjungan, dan demo seluruh tim Sales." : "Telepon, meeting, kunjungan, dan demo Anda ke customer."}
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Aktivitas" }]}
         actions={<ActivityDialog options={options} defaultOwnerId={defaultOwnerId} />}
       />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Terlambat" value={summary.overdue} unit="rencana" icon={AlarmClock} tone={summary.overdue ? "danger" : "neutral"} footer="Lewat waktu, belum diisi hasil" />
+        <StatCard label="Terlambat" value={summary.overdue} unit="rencana" icon={AlarmClock} tone={summary.overdue ? "danger" : "neutral"} footer="Belum diisi hasil" />
         <StatCard label="Hari ini" value={summary.today} unit="rencana" icon={CalendarClock} />
         <StatCard label="Akan datang" value={summary.upcoming} unit="rencana" icon={CalendarDays} />
         <StatCard label="Selesai bulan ini" value={summary.doneThisMonth} unit="aktivitas" icon={CalendarCheck} tone="success" />

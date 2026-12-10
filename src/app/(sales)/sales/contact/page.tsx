@@ -31,11 +31,6 @@ export default async function SalesContactPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Contact"
-        description={
-          seeAll
-            ? "Semua contact customer milik tim Sales."
-            : "Contact customer milik Anda. Contact hanya terlihat oleh Anda, Kepala Divisi Sales, dan Admin."
-        }
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Contact" }]}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -52,7 +47,7 @@ export default async function SalesContactPage() {
       />
 
       {rows.length === 0 ? (
-        <EmptyState look="card" icon={Contact} title="Belum ada contact" description="Tambahkan orang yang Anda hubungi di perusahaan customer lewat tombol Tambah Contact." />
+        <EmptyState look="card" icon={Contact} title="Belum ada contact" description="Klik Tambah Contact untuk mulai." />
       ) : (
         <ContactTable rows={rows} owners={owners} />
       )}

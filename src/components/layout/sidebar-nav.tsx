@@ -59,7 +59,7 @@ function SidebarItem({
   onNavigate?: () => void;
 }) {
   const Icon = item.icon;
-  const isActive = isPathActive(pathname, item.href);
+  const isActive = item.exact ? pathname === item.href : isPathActive(pathname, item.href);
   // null = ikuti route aktif; true/false = dibuka/ditutup manual.
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
 

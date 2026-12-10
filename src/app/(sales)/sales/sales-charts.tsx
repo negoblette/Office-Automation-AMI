@@ -23,10 +23,7 @@ export function QuarterlyRevenueChart({ data, year, title }: { data: QuarterPoin
   return (
     <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6" aria-label={title}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-[19px] font-semibold">{title}</h2>
-          <p className="text-sm text-muted-foreground">Tagihan yang sudah di-invoice per kuartal {year} (menurut tanggal invoice).</p>
-        </div>
+        <h2 className="text-[19px] font-semibold">{title}</h2>
         {/* Legenda: dua jenis tanda (kolom & garis), selalu tampil. */}
         <ul className="flex flex-wrap gap-4 text-sm text-ink-2">
           <li className="flex items-center gap-2">
@@ -155,7 +152,7 @@ export function PipelineStageChart({ data }: { data: StagePoint[] }) {
     <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6" aria-label="Pipeline per stage">
       <div className="mb-4">
         <h2 className="text-[19px] font-semibold">Pipeline per stage</h2>
-        <p className="text-sm text-muted-foreground">Nilai opportunity Pending di setiap stage · total {formatRupiah(total)}</p>
+        <p className="text-sm text-muted-foreground">Total {formatRupiah(total)}</p>
       </div>
       <ul className="flex flex-col gap-1">
         {data.map((d) => (

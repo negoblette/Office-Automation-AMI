@@ -26,7 +26,7 @@ export default async function NewOpportunityPage({ searchParams }: { searchParam
     <div className="flex flex-col gap-6">
       <PageHeader
         title={source ? "Duplikat Opportunity" : "Tambah Opportunity"}
-        description={source ? `Salinan dari ${source.number} · ${source.title}. Ubah seperlunya lalu simpan sebagai opportunity baru.` : "Nilai opportunity dihitung otomatis dari item (qty × harga satuan)."}
+        description={source ? `Salinan dari ${source.number} · ${source.title}` : undefined}
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Opportunity", href: "/sales/opportunity" }, { label: source ? "Duplikat" : "Tambah" }]}
       />
       <OpportunityForm

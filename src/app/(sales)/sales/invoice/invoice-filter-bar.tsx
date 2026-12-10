@@ -3,7 +3,7 @@
 import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import { useMemo } from "react";
 import { Input } from "@/components/ui/input";
-import { DUE_FILTERS, EMPTY_INVOICE_FILTER, type InvoiceFilter, SO_FILTERS } from "@/lib/sales-invoice-filter";
+import { DUE_FILTERS, EMPTY_INVOICE_FILTER, type InvoiceFilter, invoiceUnitYear, SO_FILTERS } from "@/lib/sales-invoice-filter";
 import type { InvoiceUnitRow } from "@/lib/services/sales-opportunity";
 import { Chip, FilterGroup } from "../filter-chips";
 
@@ -16,16 +16,19 @@ function optionsOf(units: InvoiceUnitRow[], pick: (unit: InvoiceUnitRow) => Opti
 }
 
 /**
- * Filter Pending Invoice (2026-12-10): pencarian + sales, customer, jenis barang, jatuh tempo, dan No SO — semuanya bisa dipilih
- * lebih dari satu dan langsung berlaku. Filter aktif tampil sebagai tombol yang bisa dihapus satu per satu.
+ * Filter Pending Invoice (2026-12-10): pencarian + tahun, sales, customer, jenis barang, dan jatuh tempo (tab Belum) atau No SO
+ * (tab Sudah) — semuanya bisa dipilih lebih dari satu dan langsung berlaku. Filter aktif tampil sebagai tombol yang bisa dihapus satu per satu.
  */
 export function InvoiceFilterBar({
   units,
+  invoiced,
   showOwner,
   filter,
   onChange,
 }: {
   units: InvoiceUnitRow[];
+  /** Tab yang tampil: sudah di-invoice atau belum. */
+  invoiced: boolean;
   showOwner: boolean;
   filter: InvoiceFilter;
   onChange: (filter: InvoiceFilter) => void;
@@ -33,13 +36,15 @@ export function InvoiceFilterBar({
   const groups = useMemo(
     () =>
       [
+        { key: "years" as const, label: "Tahun", options: optionsOf(units, (u) => ({ value: invoiceUnitYear(u), label: invoiceUnitYear(u) })).filter((o) => o.value) },
         ...(showOwner ? [{ key: "sales" as const, label: "Sales", options: optionsOf(units, (u) => ({ value: u.ownerId, label: u.ownerName })) }] : []),
         { key: "customers" as const, label: "Customer", options: optionsOf(units, (u) => ({ value: u.customerId, label: u.customerName })) },
         { key: "types" as const, label: "Jenis barang", options: optionsOf(units, (u) => ({ value: u.typeFilter, label: u.typeFilter })) },
-        { key: "due" as const, label: "Jatuh tempo", options: DUE_FILTERS as readonly Option[] },
-        { key: "so" as const, label: "No SO", options: SO_FILTERS as readonly Option[] },
+        invoiced
+          ? { key: "so" as const, label: "No SO", options: SO_FILTERS as readonly Option[] }
+          : { key: "due" as const, label: "Jatuh tempo", options: DUE_FILTERS as readonly Option[] },
       ] satisfies { key: GroupKey; label: string; options: readonly Option[] }[],
-    [units, showOwner],
+    [units, invoiced, showOwner],
   );
   const toggle = (key: GroupKey, value: string) =>
     onChange({ ...filter, [key]: filter[key].includes(value) ? filter[key].filter((item) => item !== value) : [...filter[key], value] });
@@ -51,14 +56,14 @@ export function InvoiceFilterBar({
         <label className="relative w-full sm:w-72">
           <span className="sr-only">Cari tagihan</span>
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
-          <Input value={filter.search} onChange={(event) => onChange({ ...filter, search: event.target.value })} placeholder="Cari opportunity, No SO, barang…" className="pl-10" />
+          <Input value={filter.search} onChange={(event) => onChange({ ...filter, search: event.target.value })} placeholder="Cari tagihan…" className="pl-10" />
         </label>
         <details className="group relative w-full sm:w-auto">
           <summary className="flex h-11 w-full cursor-pointer list-none items-center justify-between gap-3 rounded-xl border border-input bg-background px-4 text-sm">
             <span className="flex items-center gap-2">
               <SlidersHorizontal className="size-4 text-ink-3" aria-hidden />
               <span className="font-semibold">Filter</span>
-              <span className="text-muted-foreground">{active.length ? `${active.length} dipilih` : "Semua tagihan"}</span>
+              <span className="text-muted-foreground">{active.length ? `${active.length} dipilih` : "Semua"}</span>
             </span>
             <ChevronDown className="size-4 text-ink-3 transition-transform group-open:rotate-180" aria-hidden />
           </summary>
@@ -66,7 +71,7 @@ export function InvoiceFilterBar({
             {groups.map(
               (group) =>
                 group.options.length > 0 && (
-                  <FilterGroup key={group.key} label={`${group.label} (boleh lebih dari satu)`}>
+                  <FilterGroup key={group.key} label={group.label}>
                     {group.options.map((option) => (
                       <Chip key={option.value} active={filter[group.key].includes(option.value)} onClick={() => toggle(group.key, option.value)}>
                         {option.label}
@@ -92,7 +97,7 @@ export function InvoiceFilterBar({
             </button>
           ))}
           <button type="button" onClick={() => onChange({ ...EMPTY_INVOICE_FILTER, search: filter.search })} className="cursor-pointer text-sm font-semibold text-brand hover:underline">
-            Hapus semua filter
+            Hapus semua
           </button>
         </div>
       )}

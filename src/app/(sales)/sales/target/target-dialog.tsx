@@ -40,11 +40,11 @@ function QuarterlySum() {
   const quarters = (useWatch({ control, name: "quarters" }) as (number | null)[] | undefined) ?? [];
   const yearly = useWatch({ control, name: "yearly" }) as number | null;
   const sum = quarters.reduce<number>((total, value) => total + (Number(value) || 0), 0);
-  if (!sum) return <p className="text-sm text-muted-foreground">Kuartal yang dikosongkan memakai target tahunan ÷ 4.</p>;
+  if (!sum) return <p className="text-sm text-muted-foreground">Kuartal kosong = target tahunan ÷ 4.</p>;
   return (
     <p className="text-sm text-muted-foreground">
-      Total target kuartal <span className="font-semibold text-foreground tabular-nums">{formatRupiah(sum)}</span>
-      {yearly ? (Number(yearly) === sum ? " — sama dengan target tahunan." : ` — target tahunan ${formatRupiah(Number(yearly))} tetap dipakai untuk laporan setahun.`) : " — dipakai sebagai target tahunan."}
+      Total kuartal <span className="font-semibold text-foreground tabular-nums">{formatRupiah(sum)}</span>
+      {yearly ? (Number(yearly) === sum ? " (sama dengan tahunan)" : ` (beda dengan tahunan ${formatRupiah(Number(yearly))})`) : " (jadi target tahunan)"}
     </p>
   );
 }
@@ -60,7 +60,7 @@ export function TargetDialog({ userId, name, year, targets }: { userId: string; 
         </Button>
       }
       title={`Target ${name} · ${year}`}
-      description="Isi target tahunan, per kuartal, atau keduanya. Pencapaian dihitung dari revenue (tagihan yang sudah di-invoice)."
+      description="Isi tahunan, per kuartal, atau keduanya."
       schema={salesTargetSchema}
       defaults={{ yearly: targets.yearly as unknown as number, quarters: targets.quarters as unknown as number[] }}
       submitLabel="Simpan Target"

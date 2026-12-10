@@ -20,12 +20,12 @@ export default async function CatalogPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Database Item"
-        description="Daftar barang dan jasa yang diisi Admin. Sales memilihnya saat mengisi item opportunity, jadi SKU, jenis, dan vendor ikut terisi."
+        description="Pilihan barang dan jasa untuk form opportunity."
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Database Item" }]}
         actions={<CatalogItemDialog options={options} />}
       />
       {rows.length === 0 ? (
-        <EmptyState look="card" icon={PackageSearch} title="Belum ada item" description="Tambahkan barang atau jasa lewat tombol Tambah Item." />
+        <EmptyState look="card" icon={PackageSearch} title="Belum ada item" description="Klik Tambah Item untuk mulai." />
       ) : (
         <CatalogTable rows={rows} options={options} />
       )}

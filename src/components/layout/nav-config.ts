@@ -69,6 +69,8 @@ export type NavItem = {
   sales?: boolean;
   /** Overtime: karyawan divisi Engineer + Admin (rekap), 2026-10-30. */
   overtime?: boolean;
+  /** Menyala hanya di halaman itu sendiri, bukan di bawahnya (mis. `/sales` vs `/sales/laporan`). */
+  exact?: boolean;
   children?: NavChild[];
 };
 
@@ -222,7 +224,7 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
   {
     label: "Portal Sales",
     items: [
-      { label: "Dashboard Sales", href: "/sales", icon: TrendingUp },
+      { label: "Dashboard Sales", href: "/sales", icon: TrendingUp, exact: true },
       { label: "Opportunity", href: "/sales/opportunity", icon: Handshake },
       { label: "Pending Invoice", href: "/sales/invoice", icon: FileClock },
       { label: "Aktivitas", href: "/sales/aktivitas", icon: ListChecks },

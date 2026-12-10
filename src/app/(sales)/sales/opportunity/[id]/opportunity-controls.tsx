@@ -120,7 +120,7 @@ function WinButton({ opportunityId, items, today }: { opportunityId: string; ite
     return button(async () => {
       const ok = await confirm({
         title: "Item belum diisi",
-        description: "Termin pembayaran wajib diisi sebelum Win. Tambahkan item dan terminnya dulu di halaman Ubah.",
+        description: "Isi item dan termin pembayarannya dulu sebelum Win.",
         confirmLabel: "Isi item",
       });
       if (ok) router.push(`/sales/opportunity/${opportunityId}/ubah`);
@@ -131,7 +131,7 @@ function WinButton({ opportunityId, items, today }: { opportunityId: string; ite
       wide
       trigger={button()}
       title="Tandai Win"
-      description="Isi termin pembayaran setiap item. Setelah Win, terminnya muncul di Pending Invoice."
+      description="Isi termin pembayaran setiap item."
       schema={opportunityStatusSchema}
       defaults={{
         status: "WON",
@@ -212,7 +212,6 @@ export function StatusActions({ opportunityId, status, items }: { opportunityId:
           </Button>
         }
         title="Tandai Lost"
-        description="Alasan Lost dipakai untuk evaluasi di laporan."
         schema={opportunityStatusSchema}
         defaults={{ status: "LOST", closedDate: today, lostReason: "" }}
         submitLabel="Tandai Lost"

@@ -1,5 +1,6 @@
 // Filter Pending Invoice (2026-12-10): beberapa kelompok sekaligus, tiap kelompok boleh beberapa pilihan. Pilihan dalam satu
-// kelompok = ATAU, antar kelompok = DAN; kelompok kosong = semua.
+// kelompok = ATAU, antar kelompok = DAN; kelompok kosong = semua. Jatuh tempo hanya menyaring tagihan yang belum di-invoice dan
+// No SO hanya yang sudah, sesuai kolom yang tampil di tab masing-masing.
 
 export const DUE_FILTERS = [
   { value: "DUE", label: "Sudah jatuh tempo" },
@@ -14,9 +15,9 @@ export const SO_FILTERS = [
   { value: "EMPTY", label: "Belum ada No SO" },
 ] as const;
 
-export type InvoiceFilter = { search: string; sales: string[]; customers: string[]; types: string[]; due: string[]; so: string[] };
+export type InvoiceFilter = { search: string; years: string[]; sales: string[]; customers: string[]; types: string[]; due: string[]; so: string[] };
 
-export const EMPTY_INVOICE_FILTER: InvoiceFilter = { search: "", sales: [], customers: [], types: [], due: [], so: [] };
+export const EMPTY_INVOICE_FILTER: InvoiceFilter = { search: "", years: [], sales: [], customers: [], types: [], due: [], so: [] };
 
 type FilterableUnit = {
   ownerId: string;
@@ -28,7 +29,13 @@ type FilterableUnit = {
   title: string;
   salesOrderNo: string | null;
   dueDate: string | null;
+  invoicedAt: string | null;
 };
+
+/** Tahun tagihan: tahun invoice bila sudah di-invoice, selain itu tahun jatuh tempo ("" = tanpa tanggal). */
+export function invoiceUnitYear(unit: Pick<FilterableUnit, "dueDate" | "invoicedAt">): string {
+  return (unit.invoicedAt ?? unit.dueDate ?? "").slice(0, 4);
+}
 
 /** Kelompok jatuh tempo sebuah tagihan terhadap hari ini (tanggal ISO). */
 export function dueBucket(dueDate: string | null, today: string): DueFilter {
@@ -42,11 +49,11 @@ export function filterInvoiceUnits<T extends FilterableUnit>(units: readonly T[]
   const matches = (selected: string[], value: string) => selected.length === 0 || selected.includes(value);
   return units.filter(
     (unit) =>
+      matches(filter.years, invoiceUnitYear(unit)) &&
       matches(filter.sales, unit.ownerId) &&
       matches(filter.customers, unit.customerId) &&
       matches(filter.types, unit.typeFilter) &&
-      matches(filter.due, dueBucket(unit.dueDate, today)) &&
-      matches(filter.so, unit.salesOrderNo ? "FILLED" : "EMPTY") &&
+      (unit.invoicedAt ? matches(filter.so, unit.salesOrderNo ? "FILLED" : "EMPTY") : matches(filter.due, dueBucket(unit.dueDate, today))) &&
       (!search || [unit.title, unit.number, unit.salesOrderNo, unit.typeLabel, unit.itemName].some((text) => text?.toLowerCase().includes(search))),
   );
 }

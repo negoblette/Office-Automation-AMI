@@ -28,7 +28,6 @@ export default async function PendingInvoicePage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Pending Invoice"
-        description="Tagihan opportunity Win per termin pembayaran. Centang setiap termin setelah invoice-nya dibuat supaya masuk revenue."
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Pending Invoice" }]}
       />
       <div className="grid gap-4 sm:grid-cols-3">
@@ -38,7 +37,7 @@ export default async function PendingInvoicePage() {
           value={formatRupiah(sum(due))}
           icon={CalendarClock}
           tone={due.length ? "danger" : "neutral"}
-          footer={`${due.length} tagihan belum di-invoice`}
+          footer={`${due.length} tagihan`}
         />
         <StatCard label="Sudah di-invoice" value={formatRupiah(sum(done))} icon={FileCheck2} tone="success" footer={`${done.length} tagihan`} />
       </div>

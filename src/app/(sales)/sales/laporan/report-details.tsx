@@ -1,11 +1,10 @@
 "use client";
 
-import { ListTree } from "lucide-react";
 import Link from "next/link";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TableScroll } from "@/components/shared/table-scroll";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { formatDate, formatRupiah } from "@/lib/format";
 import { formatPercent, grossProfitPercent } from "@/lib/sales";
 import type { SalesReport } from "@/lib/services/sales-report";
@@ -29,7 +28,7 @@ export function GrossProfit({ total, cogs }: { total: number; cogs: number }) {
 
 /** Asal angka revenue: setiap tagihan yang sudah di-invoice di periode; baris Total = angka revenue di laporan. */
 function RevenueTable({ items, showOwner }: { items: RevenueItem[]; showOwner: boolean }) {
-  if (!items.length) return <p className="text-sm text-muted-foreground">Belum ada tagihan yang di-invoice di periode ini.</p>;
+  if (!items.length) return <p className="text-sm text-muted-foreground">Belum ada revenue di periode ini.</p>;
   const revenue = items.reduce((sum, item) => sum + item.revenue, 0);
   const cogs = items.reduce((sum, item) => sum + item.cogs, 0);
   return (
@@ -143,7 +142,6 @@ export function RevenueCardDialog({ items, showOwner, periodLabel, children }: {
       <DialogContent className="sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>Rincian Revenue · {periodLabel}</DialogTitle>
-          <DialogDescription>Semua tagihan yang sudah di-invoice di periode ini, menurut tanggal invoice.</DialogDescription>
         </DialogHeader>
         <RevenueTable items={items} showOwner={showOwner} />
       </DialogContent>
@@ -157,8 +155,8 @@ export function SalesDetailDialog({ name, periodLabel, revenueItems, deals }: { 
     <Dialog>
       <DialogTrigger
         render={
-          <Button variant="outline" size="sm" aria-label={`Detail penjualan ${name}`}>
-            <ListTree aria-hidden /> Detail
+          <Button variant="ghost" size="sm" className="text-brand" aria-label={`Detail penjualan ${name}`}>
+            Detail
           </Button>
         }
       />
@@ -167,16 +165,15 @@ export function SalesDetailDialog({ name, periodLabel, revenueItems, deals }: { 
           <DialogTitle>
             Penjualan {name} · {periodLabel}
           </DialogTitle>
-          <DialogDescription>Klik nama opportunity untuk membuka halaman lengkapnya.</DialogDescription>
         </DialogHeader>
         <section className="flex min-w-0 flex-col gap-2">
-          <h3 className="text-base font-semibold">Revenue (sudah di-invoice)</h3>
+          <h3 className="text-base font-semibold">Revenue</h3>
           <RevenueTable items={revenueItems} showOwner={false} />
         </section>
         <section className="flex min-w-0 flex-col gap-2">
           <h3 className="text-base font-semibold">Win / Lost ({deals.length})</h3>
           {deals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Tidak ada opportunity Win / Lost di periode ini.</p>
+            <p className="text-sm text-muted-foreground">Belum ada Win / Lost di periode ini.</p>
           ) : (
             <ul className="flex flex-col gap-3">
               {deals.map((deal) => (

@@ -381,15 +381,19 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
   tahunan ÷ 4, tahunan kosong = Σ kuartal, laporan per bulan = kuartal ÷ 3 (`effectiveTarget`, `periodTarget`).
 - **Pencapaian = REVENUE ÷ target** (bukan Win ÷ target) di Laporan, kartu target Dashboard & grafik per kuartal. "Nilai Win" → "Nilai PO
   Win". Kartu Laporan: Target → Revenue (klik = rincian `revenueItems`) → Pencapaian Revenue → Nilai PO Win; tombol Detail per sales & per
-  penjualan (`laporan/report-details.tsx`). Tabel "Nilai Win per Tahun Jatuh Tempo" diganti **Pending Invoice (Belum di-invoice)**: semua
+  penjualan (`laporan/report-details.tsx`). Tabel "Nilai Win per Tahun Jatuh Tempo" diganti **Belum di-invoice**: semua
   tagihan Win yang belum di-invoice saat ini per tahun jatuh tempo (`pendingInvoice.byDueYear`), ikut filter sales, tidak ikut filter periode.
 - **Jenis item (tampilan; enum DB tetap):** Hardware / Non Hardware (Perpetual, Subscription, Principal Warranty) / Services (External,
   Internal = `LOCAL_AMI`), lewat `ItemTypeFields` & `itemCategoryLabel`. "Lainnya" hanya untuk item lama. GP selalu dengan % = GP ÷ total.
 - **Win wajib termin lengkap:** setiap item punya cara bayar & semua tanggal terisi, minimal satu item; diisi di dialog Win, dicek server
   (`requireWinPayments`, harga dari DB). Opportunity Win yang sudah lengkap tidak bisa dikosongkan lagi; Win lama yang belum lengkap tetap
   bisa diubah.
-- **Pending Invoice:** nama tagihan = jenis barang, kolom No SO menggantikan Jatuh tempo (tanggalnya jadi teks kecil di Tagihan),
-  multi-filter di browser (`lib/sales-invoice-filter.ts`).
+- **Pending Invoice:** nama tagihan = jenis barang; tab Belum di-invoice menampilkan Jatuh tempo (tanpa No SO), tab Sudah di-invoice
+  menampilkan No SO (tanpa jatuh tempo). Multi-filter di browser (`lib/sales-invoice-filter.ts`), termasuk Tahun = tahun jatuh tempo
+  (belum) / tahun invoice (sudah).
+- **Tampilan ringkas (permintaan user):** teks penjelasan di Portal Sales seminimal mungkin — tanpa deskripsi halaman/tabel yang bisa
+  dipahami dari judulnya; arti kolom cukup lewat `title`. Laporan dibagi tab Ringkasan / Revenue & COGS / Win & Lost (`ReportTabs`); kolom
+  Aktivitas dihapus, "Opp baru" = "Oppy", "Revenue ÷ target" = "Pencapaian Revenue".
 - **Dashboard Sales** `?lihat=saya` ("Punya saya") untuk Kepala Divisi / Admin yang juga akun Sales.
 - **Database Item** (`SalesCatalogItem`, `services/sales-catalog.ts`, `/sales/item`): hanya Admin yang melihat & mengisi (tanpa harga), soft
   delete; menjadi saran nama barang di form opportunity (mengisi SKU, jenis, vendor), mengetik sendiri tetap boleh.

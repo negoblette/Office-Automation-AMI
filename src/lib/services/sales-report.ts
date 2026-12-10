@@ -12,7 +12,6 @@
 //   di tanggal invoice-nya. Nilai PO Win (nilai kontrak) tetap menurut tanggal closing, ditambah pembagian menurut tahun jatuh
 //   tempo termin (supaya terlihat bagian 2027 dari kontrak yang closing 2026) dan rekap per sales process.
 import type { Prisma, PrismaClient, SalesProcess } from "@/generated/prisma/client";
-import { jakartaDateTime } from "@/lib/attendance";
 import { toJakartaIsoDate } from "@/lib/format";
 import { amountByDueYear, billingUnits, billLabel, grossProfitPercent, itemCategoryLabel, opportunityTitle, revenueRecognition, SALES_STAGES, weightedAmount } from "@/lib/sales";
 import type { SalesTargetInput } from "@/lib/validators/sales";
@@ -20,7 +19,6 @@ import type { Actor } from "./access";
 import { logAudit } from "./audit";
 import { ServiceError } from "./errors";
 import { listSalesOwners, seesAllSales } from "./portal";
-import { visibleActivityWhere } from "./sales-activity";
 import { visibleOpportunityWhere } from "./sales-opportunity";
 
 type Db = Prisma.TransactionClient | PrismaClient;
@@ -142,7 +140,6 @@ export type ReportRow = {
   newCount: number;
   pendingAmount: number;
   weightedAmount: number;
-  activitiesDone: number;
 };
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
@@ -162,9 +159,8 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   const ids = selected.map((p) => p.id);
   const nameOf = new Map(people.map((p) => [p.id, p.name]));
   const { start, end } = periodRange(year, period);
-  const yearRange = periodRange(year, { kind: "year" });
 
-  const [opportunities, activities, targets] = await Promise.all([
+  const [opportunities, targets] = await Promise.all([
     db.salesOpportunity.findMany({
       where: { ...(await visibleOpportunityWhere(db, viewer)), ownerId: { in: ids } },
       select: {
@@ -200,15 +196,6 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
           },
         },
       },
-    }),
-    db.salesActivity.findMany({
-      where: {
-        ...(await visibleActivityWhere(db, viewer)),
-        ownerId: { in: ids },
-        status: "DONE",
-        scheduledAt: { gte: jakartaDateTime(yearRange.start, "00:00"), lte: jakartaDateTime(yearRange.end, "23:59") },
-      },
-      select: { ownerId: true, scheduledAt: true },
     }),
     loadTargets(db, year, ids),
   ]);
@@ -289,7 +276,6 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
       newCount: mine.filter((o) => inRange(o.created, start, end)).length,
       pendingAmount: pending.reduce((sum, o) => sum + o.amount, 0),
       weightedAmount: pending.reduce((sum, o) => sum + weightedAmount(o.amount, o.stage, o.status), 0),
-      activitiesDone: activities.filter((a) => a.ownerId === person.id && inRange(toJakartaIsoDate(a.scheduledAt), start, end)).length,
     };
   });
 
@@ -318,7 +304,6 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     newCount: sumOf("newCount"),
     pendingAmount: sumOf("pendingAmount"),
     weightedAmount: sumOf("weightedAmount"),
-    activitiesDone: sumOf("activitiesDone"),
   };
 
   // Revenue vs target per kuartal setahun (grafik) untuk sales terpilih.

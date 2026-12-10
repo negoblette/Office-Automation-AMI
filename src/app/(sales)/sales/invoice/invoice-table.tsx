@@ -47,7 +47,7 @@ function InvoiceCheckbox({ unit, today }: { unit: InvoiceUnitRow; today: string 
     return box(true, async () => {
       const ok = await confirm({
         title: "Batalkan tanda invoice?",
-        description: `${unit.number} · ${unitLabel(unit)} (${formatRupiah(unit.amount)}) kembali ke Pending Invoice dan tidak dihitung sebagai revenue.`,
+        description: `${unit.number} · ${unitLabel(unit)} · ${formatRupiah(unit.amount)} tidak lagi dihitung sebagai revenue.`,
         confirmLabel: "Batalkan tanda",
         tone: "danger",
       });
@@ -66,7 +66,7 @@ function InvoiceCheckbox({ unit, today }: { unit: InvoiceUnitRow; today: string 
     <FormDialog
       trigger={box(false)}
       title="Tandai sudah di-invoice"
-      description={`${unit.number} · ${unit.title} — ${unitLabel(unit)} · ${formatRupiah(unit.amount)}. Setelah ditandai, tagihan ini masuk revenue di tanggal invoice.`}
+      description={`${unit.title} · ${unitLabel(unit)} · ${formatRupiah(unit.amount)}`}
       schema={invoiceUnitSchema}
       defaults={{ kind: unit.kind, id: unit.id, invoiced: true, invoiceDate: today }}
       submitLabel="Tandai Sudah Invoice"
@@ -80,25 +80,28 @@ function InvoiceCheckbox({ unit, today }: { unit: InvoiceUnitRow; today: string 
 
 /**
  * Daftar tagihan opportunity Win (per termin; item tanpa termin = satu tagihan): tab Belum di-invoice (urut jatuh tempo,
- * yang sudah lewat/hari ini ditandai) / Sudah di-invoice (terbaru dulu). Filter (2026-12-10) berlaku untuk kedua tab.
+ * yang sudah lewat/hari ini ditandai) / Sudah di-invoice (terbaru dulu). Kolom pertama: Jatuh tempo di tab Belum, No SO di tab
+ * Sudah (2026-12-10).
  */
 export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRow[]; showOwner: boolean; today: string }) {
   const [tab, setTab] = useState<"PENDING" | "DONE">("PENDING");
   const [filter, setFilter] = useState<InvoiceFilter>(EMPTY_INVOICE_FILTER);
   const filtered = useMemo(() => filterInvoiceUnits(units, filter, today), [units, filter, today]);
-  const isFiltered = filtered.length !== units.length;
+  const done = tab === "DONE";
+  const inTab = (unit: InvoiceUnitRow) => Boolean(unit.invoicedAt) === done;
   const visible = filtered
-    .filter((unit) => (tab === "PENDING" ? !unit.invoicedAt : Boolean(unit.invoicedAt)))
+    .filter(inTab)
     .sort((a, b) =>
       tab === "PENDING"
         ? (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.number.localeCompare(b.number)
         : (b.invoicedAt ?? "").localeCompare(a.invoicedAt ?? "") || a.number.localeCompare(b.number),
     );
-  const count = (done: boolean) => filtered.filter((unit) => Boolean(unit.invoicedAt) === done).length;
+  const isFiltered = visible.length !== units.filter(inTab).length;
+  const count = (invoiced: boolean) => filtered.filter((unit) => Boolean(unit.invoicedAt) === invoiced).length;
 
   return (
     <section className="rounded-2xl bg-card shadow-card">
-      <InvoiceFilterBar units={units} showOwner={showOwner} filter={filter} onChange={setFilter} />
+      <InvoiceFilterBar units={units} invoiced={done} showOwner={showOwner} filter={filter} onChange={setFilter} />
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-2">
         <div role="tablist" aria-label="Status invoice" className="inline-flex rounded-lg bg-muted p-1">
           {(
@@ -122,28 +125,28 @@ export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRo
         <p className="text-sm text-muted-foreground">
           {isFiltered ? (
             <>
-              Hasil filter: {visible.length} tagihan · <span className="font-semibold text-foreground tabular-nums">{formatRupiah(visible.reduce((sum, unit) => sum + unit.amount, 0))}</span>
+              {visible.length} tagihan · <span className="font-semibold text-foreground tabular-nums">{formatRupiah(visible.reduce((sum, unit) => sum + unit.amount, 0))}</span>
             </>
           ) : (
-            "Centang setiap termin setelah invoice-nya dibuat — termin itu lalu dihitung sebagai revenue."
+            !done && "Centang bila invoice sudah dibuat."
           )}
         </p>
       </div>
       {visible.length === 0 ? (
-        <p className="px-4 pb-5 text-sm text-muted-foreground">{isFiltered ? "Tidak ada tagihan yang cocok dengan filter." : tab === "PENDING" ? "Tidak ada tagihan yang menunggu invoice." : "Belum ada tagihan yang ditandai sudah di-invoice."}</p>
+        <p className="px-4 pb-5 text-sm text-muted-foreground">{isFiltered ? "Tidak ada tagihan yang cocok." : "Belum ada tagihan."}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-sm">
+          <table className="w-full min-w-[860px] text-sm">
             <thead className="bg-muted/60">
               <tr>
                 <th className={cn(TH, "w-14 px-4")}>
                   <span className="sr-only">Sudah invoice</span>
                 </th>
-                <th className={TH}>No SO</th>
+                <th className={TH}>{done ? "No SO" : "Jatuh tempo"}</th>
                 <th className={TH}>Opportunity</th>
                 <th className={TH}>Tagihan</th>
                 {showOwner && <th className={TH}>Sales</th>}
-                {tab === "DONE" && <th className={TH}>Tanggal invoice</th>}
+                {done && <th className={TH}>Tanggal invoice</th>}
                 <th className={cn(TH, "text-right")}>Nilai</th>
               </tr>
             </thead>
@@ -155,7 +158,14 @@ export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRo
                     <td className="px-4 py-3">
                       <InvoiceCheckbox unit={unit} today={today} />
                     </td>
-                    <td className="px-3 py-3 font-medium">{unit.salesOrderNo ?? <span className="font-normal text-muted-foreground">Belum ada</span>}</td>
+                    {done ? (
+                      <td className="px-3 py-3 font-medium">{unit.salesOrderNo ?? <span className="font-normal text-muted-foreground">—</span>}</td>
+                    ) : (
+                      <td className={cn("px-3 py-3 whitespace-nowrap", overdue && "font-semibold text-danger")}>
+                        {unit.dueDate ? shortDate(unit.dueDate) : <span className="text-muted-foreground">—</span>}
+                        {overdue && <span className="block text-xs font-normal">{unit.dueDate === today ? "Hari ini" : "Sudah lewat"}</span>}
+                      </td>
+                    )}
                     <td className="px-3 py-3">
                       <Link href={`/sales/opportunity/${unit.opportunityId}`} className="font-semibold hover:underline">
                         {unit.title}
@@ -167,13 +177,9 @@ export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRo
                     <td className="px-3 py-3" title={unit.itemName}>
                       {unit.typeLabel}
                       <span className="block text-xs text-muted-foreground">{[unit.termLabel, unit.note].filter(Boolean).join(" · ")}</span>
-                      {/* Jatuh tempo tidak lagi jadi kolom (diganti No SO, 2026-12-10), tapi tetap terlihat di sini. */}
-                      <span className={cn("block text-xs", overdue ? "font-semibold text-danger" : "text-muted-foreground")}>
-                        {unit.dueDate ? `Jatuh tempo ${shortDate(unit.dueDate)}${overdue ? (unit.dueDate === today ? " (hari ini)" : " (sudah lewat)") : ""}` : "Tanpa tanggal"}
-                      </span>
                     </td>
                     {showOwner && <td className="px-3 py-3 whitespace-nowrap">{unit.ownerName}</td>}
-                    {tab === "DONE" && (
+                    {done && (
                       <td className="px-3 py-3 whitespace-nowrap">
                         {unit.invoicedAt ? shortDate(unit.invoicedAt) : "—"}
                         {unit.invoicedByName && <span className="block text-xs text-muted-foreground">{unit.invoicedByName}</span>}

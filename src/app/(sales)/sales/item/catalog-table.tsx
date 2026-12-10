@@ -23,7 +23,7 @@ const NO_VENDOR = "__none__";
 function VendorField({ vendors }: { vendors: SelectOption[] }) {
   const { control, formState } = useFormContext();
   return (
-    <FormField label="Distributor / vendor" htmlFor="vendorId" error={formState.errors.vendorId?.message as string | undefined} hint="Opsional, dari master Customer & Project.">
+    <FormField label="Distributor / vendor" htmlFor="vendorId" error={formState.errors.vendorId?.message as string | undefined}>
       <Controller
         control={control}
         name="vendorId"

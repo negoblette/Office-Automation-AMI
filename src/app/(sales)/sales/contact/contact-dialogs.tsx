@@ -49,7 +49,7 @@ export function ContactDialog({
         ))
       }
       title={contact ? `Ubah ${contact.fullName}` : "Tambah Contact"}
-      description={contact ? undefined : "Customer belum ada di daftar? Tambahkan dulu lewat tombol Tambah Customer."}
+      description={contact ? undefined : "Customer belum ada? Klik Tambah Customer dulu."}
       schema={salesContactSchema}
       defaults={{
         customerId: contact?.customer.id ?? "",
@@ -78,7 +78,7 @@ export function ContactDialog({
         <TextInputField name="phone" label="Telepon / HP" inputMode="tel" placeholder="0812… / 021-…" />
         <TextInputField name="email" label="Email" type="email" inputMode="email" autoComplete="off" />
       </div>
-      {owners && <SelectInputField name="ownerId" label="Sales pemilik" required options={owners} hint="Contact hanya terlihat oleh pemiliknya, Kepala Divisi Sales, dan Admin." />}
+      {owners && <SelectInputField name="ownerId" label="Sales pemilik" required options={owners} />}
       <TextareaField name="notes" label="Catatan" rows={3} />
     </FormDialog>
   );

@@ -1,4 +1,4 @@
-import { Contact, Handshake, Plus, Target, Trophy } from "lucide-react";
+import { Handshake, Plus, Target, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -28,7 +28,7 @@ function TargetCard({ title, revenue, target, achievement }: { title: string; re
       <p className="text-2xl font-bold tabular-nums">{achievement === null ? "—" : `${achievement}%`}</p>
       <ProgressBar value={achievement ?? 0} tone={achievement !== null && achievement >= 100 ? "success" : "info"} label={title} />
       <p className="text-sm text-muted-foreground tabular-nums">
-        Revenue {formatRupiah(revenue)} dari target {target === null ? "belum diatur" : formatRupiah(target)}
+        {target === null ? "Target belum diatur" : `${formatRupiah(revenue)} dari ${formatRupiah(target)}`}
       </p>
     </div>
   );
@@ -98,28 +98,19 @@ export default async function SalesDashboardPage({ searchParams }: { searchParam
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Portal Sales"
-        description={`Selamat datang, ${user.name}. Pipeline opportunity, aktivitas, dan target penjualan Anda ada di sini.`}
         breadcrumbs={[{ label: "Portal Sales" }, { label: "Dashboard" }]}
         actions={
-          <div className="flex flex-wrap gap-2">
-            <Link href="/dashboard" className={buttonVariants({ variant: "outline", size: "lg" })}>
-              Ke Dashboard Umum
-            </Link>
-            <Link href="/sales/contact" className={buttonVariants({ variant: "outline", size: "lg" })}>
-              <Contact aria-hidden /> Contact
-            </Link>
-            <Link href="/sales/opportunity/baru" className={buttonVariants({ size: "lg" })}>
-              <Plus aria-hidden /> Opportunity
-            </Link>
-          </div>
+          <Link href="/sales/opportunity/baru" className={buttonVariants({ size: "lg" })}>
+            <Plus aria-hidden /> Opportunity
+          </Link>
         }
       />
 
       {canSwitch && <ScopeSwitch mine={mine} />}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Pipeline (Pending)" value={formatRupiah(summary.pendingAmount)} icon={Handshake} footer={`${summary.pendingCount} opportunity berjalan`} />
-        <StatCard label="Forecast tertimbang" value={formatRupiah(summary.weightedAmount)} icon={Target} footer="Nilai × win rate stage" />
+        <StatCard label="Pipeline" value={formatRupiah(summary.pendingAmount)} icon={Handshake} footer={`${summary.pendingCount} opportunity`} />
+        <StatCard label="Forecast" value={formatRupiah(summary.weightedAmount)} icon={Target} footer="Nilai × win rate" />
         <StatCard
           label={`Nilai PO Win ${year}`}
           value={formatRupiah(summary.wonAmount)}
@@ -134,7 +125,7 @@ export default async function SalesDashboardPage({ searchParams }: { searchParam
           <TargetCard title={`Target Q${quarter} ${year}`} revenue={quarterScope.revenue} target={quarterScope.target} achievement={quarterScope.achievement} />
           <TargetCard title={`Target tahun ${year}`} revenue={yearScope.revenue} target={yearScope.target} achievement={yearScope.achievement} />
           <Link href="/sales/laporan" className="text-sm font-semibold text-brand hover:underline">
-            Lihat laporan penjualan
+            Lihat laporan
           </Link>
         </div>
         <PipelineStageChart data={stages} />
@@ -147,7 +138,7 @@ export default async function SalesDashboardPage({ searchParams }: { searchParam
             Semua aktivitas
           </Link>
         </div>
-        <ActivityList rows={todayActivities} options={activityOptions} emptyText="Tidak ada rencana aktivitas hari ini." />
+        <ActivityList rows={todayActivities} options={activityOptions} emptyText="Tidak ada aktivitas." />
       </section>
 
       <section className="flex flex-col gap-3">
@@ -158,7 +149,7 @@ export default async function SalesDashboardPage({ searchParams }: { searchParam
           </Link>
         </div>
         {upcoming.length === 0 ? (
-          <EmptyState look="card" icon={Handshake} title="Belum ada opportunity berjalan" description="Tambahkan lewat tombol Opportunity di atas." />
+          <EmptyState look="card" icon={Handshake} title="Belum ada opportunity berjalan" description="Klik tombol Opportunity untuk menambah." />
         ) : (
           <ul className="divide-y divide-border rounded-2xl bg-card shadow-card">
             {upcoming.map((row) => {

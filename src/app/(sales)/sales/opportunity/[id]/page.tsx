@@ -142,13 +142,13 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
             </p>
           </div>
           <div>
-            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Forecast tertimbang</p>
+            <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Forecast</p>
             <p className="text-xl font-bold tabular-nums">{formatRupiah(opportunity.weighted)}</p>
           </div>
         </div>
         <StageStepper opportunityId={opportunity.id} stage={opportunity.stage} status={opportunity.status} />
         {opportunity.status !== "PENDING" && (
-          <p className="text-sm text-muted-foreground">Stage terkunci karena opportunity sudah {OPPORTUNITY_STATUS_LABEL[opportunity.status]}. Tekan Buka lagi untuk mengubahnya.</p>
+          <p className="text-sm text-muted-foreground">Tekan Buka lagi untuk mengubah stage.</p>
         )}
       </section>
 
@@ -272,7 +272,6 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
             <span className="block text-[19px] font-semibold">Termin Pembayaran & Invoice</span>
             {billsByYear.length > 0 && (
               <span className="mt-1 block text-sm font-normal text-muted-foreground">
-                Menurut tahun jatuh tempo:{" "}
                 {billsByYear.map((entry) => `${entry.year ?? "Tanpa tanggal"} ${formatRupiah(entry.amount)}`).join(" · ")}
               </span>
             )}

@@ -26,7 +26,6 @@ export default async function OpportunityPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Opportunity"
-        description={seeAll ? "Semua opportunity tim Sales." : "Opportunity milik Anda. Hanya terlihat oleh Anda, Kepala Divisi Sales, dan Admin."}
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Opportunity" }]}
         actions={
           <Link href="/sales/opportunity/baru" className={buttonVariants({ size: "lg" })}>
@@ -36,9 +35,9 @@ export default async function OpportunityPage() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Pipeline (Pending)" value={formatRupiah(summary.pendingAmount)} icon={Handshake} footer={`${summary.pendingCount} opportunity berjalan`} />
-        <StatCard label="Forecast tertimbang" value={formatRupiah(summary.weightedAmount)} icon={Target} footer="Nilai × win rate stage" />
-        <StatCard label={`Win ${year}`} value={formatRupiah(summary.wonAmount)} icon={Trophy} tone="success" footer={`${summary.wonCount} opportunity Win`} />
+        <StatCard label="Pipeline" value={formatRupiah(summary.pendingAmount)} icon={Handshake} footer={`${summary.pendingCount} opportunity`} />
+        <StatCard label="Forecast" value={formatRupiah(summary.weightedAmount)} icon={Target} footer="Nilai × win rate" />
+        <StatCard label={`Nilai PO Win ${year}`} value={formatRupiah(summary.wonAmount)} icon={Trophy} tone="success" footer={`${summary.wonCount} Win`} />
         <StatCard
           label={`% Win ${year}`}
           value={summary.winRate === null ? "—" : `${summary.winRate}%`}
@@ -49,7 +48,7 @@ export default async function OpportunityPage() {
       </div>
 
       {rows.length === 0 ? (
-        <EmptyState look="card" icon={Handshake} title="Belum ada opportunity" description="Catat peluang penjualan ke customer lewat tombol Tambah Opportunity." />
+        <EmptyState look="card" icon={Handshake} title="Belum ada opportunity" description="Klik Tambah Opportunity untuk mulai." />
       ) : (
         <OpportunityTable rows={rows} owners={owners} />
       )}

@@ -156,7 +156,6 @@ export function ActivityDialog({
         ))
       }
       title={activity ? "Ubah Aktivitas" : "Tambah Aktivitas"}
-      description={activity ? undefined : "Rencana yang lewat waktunya ditandai terlambat sampai diisi hasilnya."}
       schema={salesActivitySchema}
       defaults={{
         type: activity?.type ?? "VISIT",
