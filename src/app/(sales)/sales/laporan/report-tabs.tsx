@@ -9,7 +9,7 @@ export function ReportTabs({ tabs }: { tabs: { label: string; content: React.Rea
   const id = useId();
   return (
     <div className="flex flex-col gap-4">
-      <div role="tablist" aria-label="Bagian laporan" className="flex gap-1 overflow-x-auto border-b border-border">
+      <div role="tablist" aria-label="Bagian laporan" className="flex gap-1 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)]">
         {tabs.map((tab, index) => (
           <button
             key={tab.label}
@@ -20,7 +20,7 @@ export function ReportTabs({ tabs }: { tabs: { label: string; content: React.Rea
             aria-controls={`${id}-panel`}
             onClick={() => setActive(index)}
             className={cn(
-              "-mb-px cursor-pointer border-b-2 px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors",
+              "cursor-pointer border-b-2 px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors",
               active === index ? "border-brand text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >

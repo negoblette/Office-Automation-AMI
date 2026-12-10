@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { SelectField } from "@/components/form/select-field";
 import { ProgressBar } from "@/components/shared/progress-bar";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { DataTable, dataTableColumnHelper } from "@/components/table/data-table";
 import { formatDate, formatRupiah } from "@/lib/format";
-import { OPPORTUNITY_STATUS_LABEL, OPPORTUNITY_STATUS_VARIANT, SALES_STAGE_LABEL } from "@/lib/sales";
+import { OPPORTUNITY_STATUS_LABEL, OPPORTUNITY_STATUS_VARIANT, SALES_PROCESS_LABEL, SALES_STAGE_LABEL } from "@/lib/sales";
+import { closingYear, EMPTY_OPPORTUNITY_FILTER, filterOpportunities, NO_PROCESS, type OpportunityFilter } from "@/lib/sales-opportunity-filter";
 import type { OpportunityListRow } from "@/lib/services/sales-opportunity";
+import { ActiveFilters, MultiFilter, type MultiFilterGroup, uniqueOptions } from "../filter-chips";
 
 const col = dataTableColumnHelper<OpportunityListRow>();
 const shortDate = (iso: string) => formatDate(`${iso}T00:00:00Z`, "short");
@@ -89,56 +90,63 @@ function buildColumns(showOwner: boolean, showCustomer: boolean) {
   ]);
 }
 
-const STATUS_FILTER = [
-  { value: "ALL", label: "Semua status" },
-  { value: "PENDING", label: "Pending" },
-  { value: "WON", label: "Win" },
-  { value: "LOST", label: "Lost" },
-];
+const QUARTER_OPTIONS = ["1", "2", "3", "4"].map((value) => ({ value, label: `Q${value}` }));
+const STATUS_OPTIONS = (["PENDING", "WON", "LOST"] as const).map((value) => ({ value, label: OPPORTUNITY_STATUS_LABEL[value] }));
+const PROCESS_OPTIONS = Object.entries(SALES_PROCESS_LABEL).map(([value, label]) => ({ value, label }));
 
-/** Daftar opportunity. `owners` diisi untuk Kepala Divisi Sales & Admin: kolom Sales + filter per sales. */
+type GroupKey = keyof OpportunityFilter;
+
+/**
+ * Daftar opportunity. Filter (2026-12-10) boleh beberapa pilihan sekaligus: tahun & kuartal closing, sales, sales process, status.
+ * `showOwner` untuk Kepala Divisi Sales & Admin: kolom Sales + filter per sales.
+ */
 export function OpportunityTable({
   rows,
-  owners,
+  showOwner = false,
   showCustomer = true,
   compact = false,
 }: {
   rows: OpportunityListRow[];
-  owners?: { value: string; label: string }[];
+  showOwner?: boolean;
   showCustomer?: boolean;
   /** Tanpa filter (dipakai di halaman contact). */
   compact?: boolean;
 }) {
-  const columns = useMemo(() => buildColumns(Boolean(owners), showCustomer), [owners, showCustomer]);
-  const [status, setStatus] = useState("ALL");
-  const [owner, setOwner] = useState("ALL");
-  const data = useMemo(
-    () => rows.filter((row) => (status === "ALL" || row.status === status) && (owner === "ALL" || row.ownerId === owner)),
-    [rows, status, owner],
+  const columns = useMemo(() => buildColumns(showOwner, showCustomer), [showOwner, showCustomer]);
+  const [filter, setFilter] = useState(EMPTY_OPPORTUNITY_FILTER);
+  const data = useMemo(() => filterOpportunities(rows, filter), [rows, filter]);
+  const groups = useMemo<MultiFilterGroup<GroupKey>[]>(
+    () => [
+      { key: "years", label: "Tahun closing", options: uniqueOptions(rows, (row) => ({ value: closingYear(row), label: closingYear(row) })) },
+      { key: "quarters", label: "Kuartal", options: QUARTER_OPTIONS },
+      ...(showOwner ? [{ key: "sales" as const, label: "Sales", options: uniqueOptions(rows, (row) => ({ value: row.ownerId, label: row.ownerName })) }] : []),
+      {
+        key: "processes",
+        label: "Sales process",
+        options: rows.some((row) => !row.salesProcess) ? [...PROCESS_OPTIONS, { value: NO_PROCESS, label: "Belum diisi" }] : PROCESS_OPTIONS,
+      },
+      { key: "statuses", label: "Status", options: STATUS_OPTIONS },
+    ],
+    [rows, showOwner],
   );
+  const toggle = (key: GroupKey, value: string) =>
+    setFilter((current) => ({ ...current, [key]: current[key].includes(value) ? current[key].filter((item) => item !== value) : [...current[key], value] }));
+  const filtered = Object.values(filter).some((selected) => selected.length > 0);
 
   return (
     <DataTable
       columns={columns}
       data={data}
       getRowId={(row) => row.id}
-      searchPlaceholder="Cari nama, nomor, customer, contact…"
+      searchPlaceholder="Cari opportunity…"
       rowNoun="opportunity"
-      emptyMessage="Tidak ada opportunity."
-      toolbar={
-        compact ? undefined : (
-          <>
-            <SelectField options={STATUS_FILTER} value={status} onChange={(value) => setStatus(value ?? "ALL")} className="w-40" aria-label="Filter status" />
-            {owners && (
-              <SelectField
-                options={[{ value: "ALL", label: "Semua sales" }, ...owners]}
-                value={owner}
-                onChange={(value) => setOwner(value ?? "ALL")}
-                className="w-48"
-                aria-label="Filter sales"
-              />
-            )}
-          </>
+      emptyMessage={filtered ? "Tidak ada opportunity yang cocok." : "Tidak ada opportunity."}
+      toolbar={compact ? undefined : <MultiFilter groups={groups} selected={filter} onToggle={toggle} align="end" />}
+      belowToolbar={
+        filtered && (
+          <div className="pb-3.5">
+            <ActiveFilters groups={groups} selected={filter} onToggle={toggle} onClear={() => setFilter(EMPTY_OPPORTUNITY_FILTER)} />
+          </div>
         )
       }
     />

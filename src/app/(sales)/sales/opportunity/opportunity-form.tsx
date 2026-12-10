@@ -384,9 +384,11 @@ function ItemsSection({ options }: { options: OpportunityFormOptions }) {
           </div>
           <div className="flex items-center gap-2">
             <dt className="text-muted-foreground">Gross profit</dt>
-            <dd className={cn("font-semibold tabular-nums", total - cogs < 0 && "text-danger")}>
-              {formatRupiah(total - cogs)} ({formatPercent(grossProfitPercent(total - cogs, total))})
-            </dd>
+            <dd className={cn("font-semibold tabular-nums", total - cogs < 0 && "text-danger")}>{formatRupiah(total - cogs)}</dd>
+          </div>
+          <div className="flex items-center gap-2">
+            <dt className="text-muted-foreground">% GP</dt>
+            <dd className={cn("font-semibold tabular-nums", total - cogs < 0 && "text-danger")}>{formatPercent(grossProfitPercent(total - cogs, total) ?? 0)}</dd>
           </div>
         </dl>
       </div>
@@ -552,9 +554,12 @@ function ItemCard({
             COGS <span className="font-semibold text-foreground tabular-nums">{formatRupiah(cogs)}</span>
           </span>
           <span>
-            GP{" "}
+            GP <span className={cn("font-semibold tabular-nums", total - cogs < 0 ? "text-danger" : "text-foreground")}>{formatRupiah(total - cogs)}</span>
+          </span>
+          <span>
+            % GP{" "}
             <span className={cn("font-semibold tabular-nums", total - cogs < 0 ? "text-danger" : "text-foreground")}>
-              {formatRupiah(total - cogs)} ({formatPercent(grossProfitPercent(total - cogs, total))})
+              {formatPercent(grossProfitPercent(total - cogs, total) ?? 0)}
             </span>
           </span>
         </p>

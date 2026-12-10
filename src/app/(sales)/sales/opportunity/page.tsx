@@ -1,4 +1,4 @@
-import { Handshake, Percent, Plus, Target, Trophy } from "lucide-react";
+import { Handshake, Plus, Target, Trophy } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
-import { listSalesOwners, seesAllSales } from "@/lib/services/portal";
+import { seesAllSales } from "@/lib/services/portal";
 import { listOpportunities, summarizeOpportunities } from "@/lib/services/sales-opportunity";
 import { OpportunityTable } from "./opportunity-table";
 
@@ -19,7 +19,6 @@ export default async function OpportunityPage() {
   const user = await requireSalesPortal();
   const year = Number(toJakartaIsoDate().slice(0, 4));
   const [rows, seeAll] = await Promise.all([listOpportunities(prisma, user), seesAllSales(prisma, user)]);
-  const owners = seeAll ? (await listSalesOwners(prisma)).map((o) => ({ value: o.id, label: o.name })) : undefined;
   const summary = summarizeOpportunities(rows, year);
 
   return (
@@ -34,23 +33,16 @@ export default async function OpportunityPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Pipeline" value={formatRupiah(summary.pendingAmount)} icon={Handshake} footer={`${summary.pendingCount} opportunity`} />
-        <StatCard label="Forecast" value={formatRupiah(summary.weightedAmount)} icon={Target} footer="Nilai × win rate" />
-        <StatCard label={`Nilai PO Win ${year}`} value={formatRupiah(summary.wonAmount)} icon={Trophy} tone="success" footer={`${summary.wonCount} Win`} />
-        <StatCard
-          label={`% Win ${year}`}
-          value={summary.winRate === null ? "—" : `${summary.winRate}%`}
-          icon={Percent}
-          tone="neutral"
-          footer={`${summary.wonCount} Win · ${summary.lostCount} Lost`}
-        />
+      <div className="grid gap-4 md:grid-cols-3">
+        <StatCard compact label="Pipeline" value={formatRupiah(summary.pendingAmount)} icon={Handshake} footer={`${summary.pendingCount} opportunity`} />
+        <StatCard compact label="Forecast" value={formatRupiah(summary.weightedAmount)} icon={Target} footer="Nilai × win rate" />
+        <StatCard compact label={`Nilai PO Win ${year}`} value={formatRupiah(summary.wonAmount)} icon={Trophy} tone="success" footer={`${summary.wonCount} Win`} />
       </div>
 
       {rows.length === 0 ? (
         <EmptyState look="card" icon={Handshake} title="Belum ada opportunity" description="Klik Tambah Opportunity untuk mulai." />
       ) : (
-        <OpportunityTable rows={rows} owners={owners} />
+        <OpportunityTable rows={rows} showOwner={seeAll} />
       )}
     </div>
   );

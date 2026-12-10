@@ -174,10 +174,10 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     await opportunity("darwin", 800, { status: "LOST", date: "2026-05-21" }, "PROPOSAL", 100);
 
     const q2 = await salesReport(testDb, darwin, 2026, { kind: "quarter", quarter: 2 }, [u.sinta, u.darwin]);
-    expect(q2.rows.find((r) => r.name === "Sinta Lestari")).toMatchObject({ wonAmount: 1_500, revenue: 1_000, cogs: 600, grossProfit: 400, margin: 40 });
+    expect(q2.rows.find((r) => r.name === "Sinta Lestari")).toMatchObject({ wonAmount: 1_500, revenue: 1_000, cogs: 600, grossProfit: 400 });
     // COGS Darwin dibagi sebanding termin: 1.500 × 800 / 2.000 = 600.
-    expect(q2.rows.find((r) => r.name === "Darwin")).toMatchObject({ wonAmount: 2_000, revenue: 800, cogs: 600, grossProfit: 200, margin: 25 });
-    expect(q2.total).toMatchObject({ wonAmount: 3_500, revenue: 1_800, cogs: 1_200, grossProfit: 600, margin: 33.3 });
+    expect(q2.rows.find((r) => r.name === "Darwin")).toMatchObject({ wonAmount: 2_000, revenue: 800, cogs: 600, grossProfit: 200 });
+    expect(q2.total).toMatchObject({ wonAmount: 3_500, revenue: 1_800, cogs: 1_200, grossProfit: 600 });
     // Belum di-invoice: Win Rp 500 milik Sinta + termin 2027 milik Darwin.
     const pendingInvoice = {
       count: 2,
@@ -212,7 +212,7 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
       { vendor: "PT Vendor", revenue: 1_000, cogs: 600 },
       { vendor: "Tanpa vendor", revenue: 800, cogs: 600 },
     ]);
-    expect(q2.revenueByYear).toEqual([{ year: 2026, revenue: 1_800, cogs: 1_200, grossProfit: 600, margin: 33.3 }]);
+    expect(q2.revenueByYear).toEqual([{ year: 2026, revenue: 1_800, cogs: 1_200, grossProfit: 600 }]);
 
     // Termin Maret 2027 belum di-invoice → belum ada revenue 2027.
     const y2027 = await salesReport(testDb, darwin, 2027, { kind: "year" }, [u.darwin]);
@@ -233,6 +233,6 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
 
     const y2026 = await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.darwin]);
     expect(y2026.total).toMatchObject({ revenue: 800, cogs: 1_500, grossProfit: -700 });
-    expect(y2026.revenueByYear).toEqual([{ year: 2026, revenue: 800, cogs: 1_500, grossProfit: -700, margin: -87.5 }]);
+    expect(y2026.revenueByYear).toEqual([{ year: 2026, revenue: 800, cogs: 1_500, grossProfit: -700 }]);
   });
 });

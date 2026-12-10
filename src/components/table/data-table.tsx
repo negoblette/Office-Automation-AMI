@@ -79,6 +79,8 @@ type DataTableProps<TData extends RowData> = {
   searchPlaceholder?: string;
   /** Elemen tambahan di kanan kotak pencarian (filter, tombol). */
   toolbar?: React.ReactNode;
+  /** Baris di bawah kotak pencarian, mis. filter yang sedang dipakai. */
+  belowToolbar?: React.ReactNode;
   pageSize?: number;
   /** Kata benda untuk teks paginasi, mis. "karyawan". */
   rowNoun?: string;
@@ -101,6 +103,7 @@ export function DataTable<TData extends RowData>({
   data,
   searchPlaceholder,
   toolbar,
+  belowToolbar,
   pageSize = 10,
   rowNoun = "data",
   emptyMessage = "Belum ada data.",
@@ -262,6 +265,7 @@ export function DataTable<TData extends RowData>({
           {toolbar && <div className="flex flex-wrap items-center gap-2 sm:ml-auto">{toolbar}</div>}
         </div>
       )}
+      {belowToolbar}
 
       {cards && (
         <div className="md:hidden">

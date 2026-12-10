@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { billingUnits, revenueRecognition, termCogsSplit } from "@/lib/sales";
+import { billingUnits, formatPercent, grossProfitPercent, revenueRecognition, termCogsSplit } from "@/lib/sales";
 import { salesOpportunitySchema } from "@/lib/validators/sales";
 import { salesItem } from "@/test/sales";
+
+describe("% GP (2026-12-10)", () => {
+  it("GP ÷ total, satu desimal, boleh minus; total 0 = null", () => {
+    expect([grossProfitPercent(400, 1_000), grossProfitPercent(600, 1_800), grossProfitPercent(-700, 800), grossProfitPercent(0, 0)]).toEqual([40, 33.3, -87.5, null]);
+    expect([formatPercent(33.3), formatPercent(null)]).toEqual(["33,3%", "—"]);
+  });
+});
 
 describe("COGS per termin (2026-12-04)", () => {
   it("kosong = dibagi sebanding nominal; sisa pembulatan di termin kosong terakhir", () => {

@@ -86,7 +86,7 @@ function InvoiceCheckbox({ unit, today }: { unit: InvoiceUnitRow; today: string 
 export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRow[]; showOwner: boolean; today: string }) {
   const [tab, setTab] = useState<"PENDING" | "DONE">("PENDING");
   const [filter, setFilter] = useState<InvoiceFilter>(EMPTY_INVOICE_FILTER);
-  const filtered = useMemo(() => filterInvoiceUnits(units, filter, today), [units, filter, today]);
+  const filtered = useMemo(() => filterInvoiceUnits(units, filter), [units, filter]);
   const done = tab === "DONE";
   const inTab = (unit: InvoiceUnitRow) => Boolean(unit.invoicedAt) === done;
   const visible = filtered
@@ -101,7 +101,7 @@ export function InvoiceTable({ units, showOwner, today }: { units: InvoiceUnitRo
 
   return (
     <section className="rounded-2xl bg-card shadow-card">
-      <InvoiceFilterBar units={units} invoiced={done} showOwner={showOwner} filter={filter} onChange={setFilter} />
+      <InvoiceFilterBar units={units} showOwner={showOwner} filter={filter} onChange={setFilter} />
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-3 pb-2">
         <div role="tablist" aria-label="Status invoice" className="inline-flex rounded-lg bg-muted p-1">
           {(

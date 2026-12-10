@@ -323,7 +323,7 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     // Data lama: Win sebelum 2026-12-10 boleh punya item tanpa termin (sekarang ditolak `requireWinPayments`), jadi ditulis langsung.
     await testDb.salesOpportunity.update({ where: { id }, data: { status: "WON", closedDate: new Date("2026-11-20T00:00:00Z") } });
     const units = await listInvoiceUnits(testDb, sinta);
-    expect(units[0]).toMatchObject({ typeLabel: "Lainnya", typeFilter: "Lainnya", customerName: "PT Contoh Pelanggan", ownerId: sinta.id });
+    expect(units[0]).toMatchObject({ typeLabel: "Lainnya", typeGroup: "OTHER", ownerId: sinta.id });
     expect(units.map((unit) => [unit.kind, unit.itemName, unit.termLabel, unit.dueDate, unit.amount, unit.invoicedAt])).toEqual([
       ["term", "Lisensi 2 tahun", "Termin 1/2", "2026-11-25", 40, null],
       ["term", "Lisensi 2 tahun", "Termin 2/2", "2027-06-01", 60, null],

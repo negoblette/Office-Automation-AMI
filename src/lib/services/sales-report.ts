@@ -13,7 +13,7 @@
 //   tempo termin (supaya terlihat bagian 2027 dari kontrak yang closing 2026) dan rekap per sales process.
 import type { Prisma, PrismaClient, SalesProcess } from "@/generated/prisma/client";
 import { toJakartaIsoDate } from "@/lib/format";
-import { amountByDueYear, billingUnits, billLabel, grossProfitPercent, itemCategoryLabel, opportunityTitle, revenueRecognition, SALES_STAGES, weightedAmount } from "@/lib/sales";
+import { amountByDueYear, billingUnits, billLabel, itemCategoryLabel, opportunityTitle, revenueRecognition, SALES_STAGES, weightedAmount } from "@/lib/sales";
 import type { SalesTargetInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
@@ -135,15 +135,12 @@ export type ReportRow = {
   /** COGS yang diakui bersama revenue itu (COGS item dibagi sebanding nilai terminnya). */
   cogs: number;
   grossProfit: number;
-  /** Margin gross profit (%), satu desimal; null bila revenue 0. */
-  margin: number | null;
   newCount: number;
   pendingAmount: number;
   weightedAmount: number;
 };
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
-const marginOf = grossProfitPercent;
 
 /**
  * Laporan hasil penjualan untuk satu periode (bulan / kuartal / tahun) dan sales terpilih (`userIds`, kosong = semua yang
@@ -272,7 +269,6 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
       revenue,
       cogs,
       grossProfit: revenue - cogs,
-      margin: marginOf(revenue - cogs, revenue),
       newCount: mine.filter((o) => inRange(o.created, start, end)).length,
       pendingAmount: pending.reduce((sum, o) => sum + o.amount, 0),
       weightedAmount: pending.reduce((sum, o) => sum + weightedAmount(o.amount, o.stage, o.status), 0),
@@ -300,7 +296,6 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     revenue,
     cogs,
     grossProfit: revenue - cogs,
-    margin: marginOf(revenue - cogs, revenue),
     newCount: sumOf("newCount"),
     pendingAmount: sumOf("pendingAmount"),
     weightedAmount: sumOf("weightedAmount"),
@@ -398,7 +393,7 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   }
   const revenueByYear = [...years.values()]
     .sort((a, b) => a.year - b.year)
-    .map((entry) => ({ ...entry, grossProfit: entry.revenue - entry.cogs, margin: marginOf(entry.revenue - entry.cogs, entry.revenue) }));
+    .map((entry) => ({ ...entry, grossProfit: entry.revenue - entry.cogs }));
 
   // Tagihan opportunity Win yang belum di-invoice (belum masuk revenue), semua periode.
   const pendingUnits = deals.filter((o) => o.status === "WON").flatMap((o) => o.units.filter((u) => !u.invoicedAt));

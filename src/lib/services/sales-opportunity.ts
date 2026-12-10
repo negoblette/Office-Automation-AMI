@@ -20,6 +20,8 @@ import {
   COMPANY_ROLE_LABEL,
   HARDWARE_TYPE_SUGGESTIONS,
   itemCategoryLabel,
+  itemGroup,
+  type SalesItemGroup,
   opportunityTitle,
   opportunityTotal,
   SUPPLIER_ROLES,
@@ -610,15 +612,13 @@ export type InvoiceUnitRow = {
   number: string;
   title: string;
   salesOrderNo: string | null;
-  customerId: string;
-  customerName: string;
   ownerId: string;
   ownerName: string;
   closedDate: string | null;
   /** Nama tagihan = jenis barang (2026-12-10), mis. "Hardware · Server"; nama barangnya di `itemName`. */
   typeLabel: string;
-  /** Jenis tanpa jenis hardware bebas, untuk filter: "Hardware", "Non Hardware · Subscription", … */
-  typeFilter: string;
+  /** Kelompok jenis untuk filter: Hardware / Non Hardware / Services. */
+  typeGroup: SalesItemGroup;
   itemName: string;
   /** "Termin 1/3", "Bayar penuh", "Seluruh nilai item". */
   termLabel: string;
@@ -639,7 +639,7 @@ export async function listInvoiceUnits(db: Db, viewer: Actor): Promise<InvoiceUn
       name: true,
       closedDate: true,
       salesOrderNo: true,
-      customer: { select: { id: true, name: true } },
+      customer: { select: { name: true } },
       ownerId: true,
       owner: personSelect,
       items: {
@@ -670,15 +670,13 @@ export async function listInvoiceUnits(db: Db, viewer: Actor): Promise<InvoiceUn
       number: opp.number,
       title: opportunityTitle(opp.customer.name, opp.name),
       salesOrderNo: opp.salesOrderNo,
-      customerId: opp.customer.id,
-      customerName: opp.customer.name,
       ownerId: opp.ownerId,
       ownerName: personName(opp.owner),
       closedDate: isoOrNull(opp.closedDate),
     };
     return opp.items.flatMap((item): InvoiceUnitRow[] => {
       const termCount = item.terms.length;
-      const type = { typeLabel: itemCategoryLabel(item), typeFilter: itemCategoryLabel({ ...item, hardwareType: null }), itemName: item.description };
+      const type = { typeLabel: itemCategoryLabel(item), typeGroup: itemGroup(item.category), itemName: item.description };
       if (!termCount) {
         const amount = item.quantity * Number(item.unitPrice);
         if (amount <= 0) return [];

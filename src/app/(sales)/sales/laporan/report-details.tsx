@@ -6,7 +6,6 @@ import { TableScroll } from "@/components/shared/table-scroll";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { formatDate, formatRupiah } from "@/lib/format";
-import { formatPercent, grossProfitPercent } from "@/lib/sales";
 import type { SalesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
 
@@ -16,14 +15,10 @@ export type ClosedDeal = SalesReport["closedDeals"][number];
 const TH = "px-3 py-2.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase";
 const shortDate = (iso: string) => formatDate(`${iso}T00:00:00Z`, "short");
 
-/** "Rp 400 (40%)" — GP ÷ total. */
+/** Gross profit = total − COGS, merah bila rugi (tanpa persen di Laporan, permintaan user 2026-12-10). */
 export function GrossProfit({ total, cogs }: { total: number; cogs: number }) {
   const grossProfit = total - cogs;
-  return (
-    <span className={cn(grossProfit < 0 && "text-danger")}>
-      {formatRupiah(grossProfit)} <span className={cn("text-xs", grossProfit >= 0 && "text-muted-foreground")}>({formatPercent(grossProfitPercent(grossProfit, total))})</span>
-    </span>
-  );
+  return <span className={cn(grossProfit < 0 && "text-danger")}>{formatRupiah(grossProfit)}</span>;
 }
 
 /** Asal angka revenue: setiap tagihan yang sudah di-invoice di periode; baris Total = angka revenue di laporan. */
@@ -134,7 +129,7 @@ export function RevenueCardDialog({ items, showOwner, periodLabel, children }: {
             <button
               type="button"
               aria-label="Lihat rincian revenue"
-              className="absolute inset-0 cursor-pointer rounded-2xl outline-none hover:ring-2 hover:ring-brand/40 focus-visible:ring-2 focus-visible:ring-brand"
+              className="absolute inset-0 cursor-pointer rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand"
             />
           }
         />

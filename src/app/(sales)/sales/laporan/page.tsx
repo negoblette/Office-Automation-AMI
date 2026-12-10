@@ -7,7 +7,7 @@ import { TableScroll } from "@/components/shared/table-scroll";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
-import { formatCompactRupiah, formatPercent, MONTH_LONG, SALES_PROCESS_LABEL } from "@/lib/sales";
+import { formatCompactRupiah, MONTH_LONG, SALES_PROCESS_LABEL } from "@/lib/sales";
 import { type ReportPeriod, type ReportRow, reportYears, salesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
 import { QuarterlyRevenueChart } from "../sales-charts";
@@ -108,15 +108,14 @@ function SalesRow({ row, label, strong, detail }: { row: Omit<ReportRow, "id" | 
   );
 }
 
-const PROFIT_COLUMNS = ["Revenue", "COGS", "Gross profit", "% GP"];
+const PROFIT_COLUMNS = ["Revenue", "COGS", "Gross profit"];
 
-function ProfitCells({ row }: { row: { revenue: number; cogs: number; grossProfit: number; margin: number | null } }) {
+function ProfitCells({ row }: { row: { revenue: number; cogs: number; grossProfit: number } }) {
   return (
     <>
       <td className={NUM}>{formatRupiah(row.revenue)}</td>
       <td className={NUM}>{formatRupiah(row.cogs)}</td>
       <td className={cn(NUM, row.grossProfit < 0 && "text-danger")}>{formatRupiah(row.grossProfit)}</td>
-      <td className={NUM}>{formatPercent(row.margin)}</td>
     </>
   );
 }
