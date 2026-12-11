@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SalesItemGroup } from "@/lib/sales";
-import { EMPTY_INVOICE_FILTER, filterInvoiceUnits } from "@/lib/sales-invoice-filter";
+import { EMPTY_INVOICE_FILTER, filterInvoiceUnits, groupInvoiceUnits } from "@/lib/sales-invoice-filter";
 
 const base = {
   ownerId: "felix",
@@ -41,5 +41,23 @@ describe("filter Pending Invoice (2026-12-10)", () => {
     expect(ids({ search: "so-77" })).toEqual(["a"]);
     expect(ids({ search: "pt xyz" })).toEqual(["c"]);
     expect(ids({ search: "server", sales: ["sinta"] })).toEqual(["b"]);
+  });
+});
+
+describe("kelompok per project di Pending Invoice (2026-12-11)", () => {
+  it("satu kelompok per opportunity, urut menurut tagihan pertamanya, dengan subtotal", () => {
+    const rows = [
+      { id: "1", opportunityId: "enseval", amount: 8 },
+      { id: "2", opportunityId: "danamon", amount: 75 },
+      { id: "3", opportunityId: "enseval", amount: 20 },
+      { id: "4", opportunityId: "ikpp", amount: 30 },
+      { id: "5", opportunityId: "danamon", amount: 5 },
+    ];
+    expect(groupInvoiceUnits(rows).map((g) => [g.opportunityId, g.units.map((u) => u.id), g.total])).toEqual([
+      ["enseval", ["1", "3"], 28],
+      ["danamon", ["2", "5"], 80],
+      ["ikpp", ["4"], 30],
+    ]);
+    expect(groupInvoiceUnits([])).toEqual([]);
   });
 });

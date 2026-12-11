@@ -8,7 +8,7 @@ import { DateInputField } from "@/components/form/fields";
 import { FormDialog } from "@/components/form/form-dialog";
 import { useFeedback } from "@/components/shared/feedback";
 import { formatDate, formatRupiah } from "@/lib/format";
-import { EMPTY_INVOICE_FILTER, filterInvoiceUnits, type InvoiceFilter } from "@/lib/sales-invoice-filter";
+import { EMPTY_INVOICE_FILTER, filterInvoiceUnits, groupInvoiceUnits, type InvoiceFilter } from "@/lib/sales-invoice-filter";
 import type { InvoiceUnitRow } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
 import { invoiceUnitSchema } from "@/lib/validators/sales";
@@ -81,8 +81,9 @@ function InvoiceCheckbox({ unit, today }: { unit: InvoiceUnitRow; today: string 
 
 /**
  * Daftar tagihan opportunity Win (per termin; item tanpa termin = satu tagihan): tab Belum di-invoice (urut jatuh tempo,
- * yang sudah lewat/hari ini ditandai) / Sudah di-invoice (terbaru dulu). Kolom pertama: Jatuh tempo di tab Belum, No SO di tab
- * Sudah (2026-12-10).
+ * yang sudah lewat/hari ini ditandai) / Sudah di-invoice (terbaru dulu). Dikelompokkan per opportunity / project (2026-12-11):
+ * baris judul berisi nama, nomor, No SO (tab Sudah), sales, jumlah & subtotal tagihan; kolom pertama Jatuh tempo (tab Belum) /
+ * Tanggal invoice (tab Sudah).
  */
 export function InvoiceTable({ units, owners, today }: { units: InvoiceUnitRow[]; owners?: FilterOption[]; today: string }) {
   const showOwner = Boolean(owners);
@@ -98,6 +99,7 @@ export function InvoiceTable({ units, owners, today }: { units: InvoiceUnitRow[]
         ? (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.number.localeCompare(b.number)
         : (b.invoicedAt ?? "").localeCompare(a.invoicedAt ?? "") || a.number.localeCompare(b.number),
     );
+  const groups = groupInvoiceUnits(visible);
   const isFiltered = visible.length !== units.filter(inTab).length;
   const count = (invoiced: boolean) => filtered.filter((unit) => Boolean(unit.invoicedAt) === invoiced).length;
 
@@ -138,60 +140,70 @@ export function InvoiceTable({ units, owners, today }: { units: InvoiceUnitRow[]
         <p className="px-4 pb-5 text-sm text-muted-foreground">{isFiltered ? "Tidak ada tagihan yang cocok." : "Belum ada tagihan."}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="w-full min-w-[640px] text-sm">
             <thead className="bg-muted/60">
               <tr>
                 <th className={cn(TH, "w-14 px-4")}>
                   <span className="sr-only">Sudah invoice</span>
                 </th>
-                <th className={TH}>{done ? "No SO" : "Jatuh tempo"}</th>
-                <th className={TH}>Opportunity</th>
+                <th className={TH}>{done ? "Tanggal invoice" : "Jatuh tempo"}</th>
                 <th className={TH}>Tagihan</th>
-                {showOwner && <th className={TH}>Sales</th>}
-                {done && <th className={TH}>Tanggal invoice</th>}
                 <th className={cn(TH, "text-right")}>Nilai</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
-              {visible.map((unit) => {
-                const overdue = !unit.invoicedAt && unit.dueDate !== null && unit.dueDate <= today;
-                return (
-                  <tr key={`${unit.kind}:${unit.id}`}>
-                    <td className="px-4 py-3">
-                      <InvoiceCheckbox unit={unit} today={today} />
-                    </td>
-                    {done ? (
-                      <td className="px-3 py-3 font-medium">{unit.salesOrderNo ?? <span className="font-normal text-muted-foreground">—</span>}</td>
-                    ) : (
-                      <td className={cn("px-3 py-3 whitespace-nowrap", overdue && "font-semibold text-danger")}>
-                        {unit.dueDate ? shortDate(unit.dueDate) : <span className="text-muted-foreground">—</span>}
-                        {overdue && <span className="block text-xs font-normal">{unit.dueDate === today ? "Hari ini" : "Sudah lewat"}</span>}
-                      </td>
-                    )}
-                    <td className="px-3 py-3">
-                      <Link href={`/sales/opportunity/${unit.opportunityId}`} className="font-semibold hover:underline">
-                        {unit.title}
-                      </Link>
-                      <span className="block font-mono text-xs text-muted-foreground">
-                        {unit.number}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3" title={unit.itemName}>
-                      {unit.typeLabel}
-                      <span className="block text-xs text-muted-foreground">{[unit.termLabel, unit.note].filter(Boolean).join(" · ")}</span>
-                    </td>
-                    {showOwner && <td className="px-3 py-3 whitespace-nowrap">{unit.ownerName}</td>}
-                    {done && (
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        {unit.invoicedAt ? shortDate(unit.invoicedAt) : "—"}
-                        {unit.invoicedByName && <span className="block text-xs text-muted-foreground">{unit.invoicedByName}</span>}
-                      </td>
-                    )}
-                    <td className="px-3 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(unit.amount)}</td>
+            {groups.map((group) => {
+              const head = group.units[0];
+              return (
+                <tbody key={group.opportunityId} className="border-t border-border">
+                  {/* Judul project: satu baris per opportunity, tagihannya di bawah. */}
+                  <tr className="bg-panel/70">
+                    <th scope="rowgroup" colSpan={4} className="py-2.5 pr-3 pl-4 text-left font-normal">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                        <div className="min-w-0">
+                          <Link href={`/sales/opportunity/${group.opportunityId}`} className="font-semibold hover:underline">
+                            {head.title}
+                          </Link>
+                          <span className="block text-xs text-muted-foreground">
+                            <span className="font-mono">{head.number}</span>
+                            {done && head.salesOrderNo && ` · No SO ${head.salesOrderNo}`}
+                            {showOwner && ` · ${head.ownerName}`}
+                          </span>
+                        </div>
+                        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                          {group.units.length} tagihan · <span className="text-sm font-semibold text-foreground">{formatRupiah(group.total)}</span>
+                        </span>
+                      </div>
+                    </th>
                   </tr>
-                );
-              })}
-            </tbody>
+                  {group.units.map((unit) => {
+                    const overdue = !unit.invoicedAt && unit.dueDate !== null && unit.dueDate <= today;
+                    return (
+                      <tr key={`${unit.kind}:${unit.id}`} className="border-t border-border">
+                        <td className="px-4 py-3">
+                          <InvoiceCheckbox unit={unit} today={today} />
+                        </td>
+                        {done ? (
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            {unit.invoicedAt ? shortDate(unit.invoicedAt) : "—"}
+                            {unit.invoicedByName && <span className="block text-xs text-muted-foreground">{unit.invoicedByName}</span>}
+                          </td>
+                        ) : (
+                          <td className={cn("px-3 py-3 whitespace-nowrap", overdue && "font-semibold text-danger")}>
+                            {unit.dueDate ? shortDate(unit.dueDate) : <span className="text-muted-foreground">—</span>}
+                            {overdue && <span className="block text-xs font-normal">{unit.dueDate === today ? "Hari ini" : "Sudah lewat"}</span>}
+                          </td>
+                        )}
+                        <td className="px-3 py-3" title={unit.itemName}>
+                          {unit.typeLabel}
+                          <span className="block text-xs text-muted-foreground">{[unit.termLabel, unit.note].filter(Boolean).join(" · ")}</span>
+                        </td>
+                        <td className="px-3 py-3 text-right font-semibold whitespace-nowrap tabular-nums">{formatRupiah(unit.amount)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              );
+            })}
           </table>
         </div>
       )}

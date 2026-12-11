@@ -34,3 +34,20 @@ export function filterInvoiceUnits<T extends FilterableUnit>(units: readonly T[]
       (!search || [unit.title, unit.number, unit.salesOrderNo, unit.typeLabel, unit.itemName].some((text) => text?.toLowerCase().includes(search))),
   );
 }
+
+export type InvoiceGroup<T> = { opportunityId: string; units: T[]; total: number };
+
+/**
+ * Tagihan dikelompokkan per opportunity / project (2026-12-11), supaya terlihat tagihan dari project mana. Urutan kelompok =
+ * urutan tagihan pertamanya di `units` (jadi ikut urutan tab: jatuh tempo terdekat / invoice terbaru), isi kelompok tetap urut.
+ */
+export function groupInvoiceUnits<T extends { opportunityId: string; amount: number }>(units: readonly T[]): InvoiceGroup<T>[] {
+  const groups = new Map<string, InvoiceGroup<T>>();
+  for (const unit of units) {
+    const group = groups.get(unit.opportunityId) ?? { opportunityId: unit.opportunityId, units: [], total: 0 };
+    group.units.push(unit);
+    group.total += unit.amount;
+    groups.set(unit.opportunityId, group);
+  }
+  return [...groups.values()];
+}

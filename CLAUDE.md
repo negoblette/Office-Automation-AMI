@@ -388,8 +388,9 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
 - **Win wajib termin lengkap:** setiap item punya cara bayar & semua tanggal terisi, minimal satu item; diisi di dialog Win, dicek server
   (`requireWinPayments`, harga dari DB). Opportunity Win yang sudah lengkap tidak bisa dikosongkan lagi; Win lama yang belum lengkap tetap
   bisa diubah.
-- **Pending Invoice:** nama tagihan = jenis barang; tab Belum di-invoice menampilkan Jatuh tempo (tanpa No SO), tab Sudah di-invoice
-  menampilkan No SO (tanpa jatuh tempo). Filter di browser (`lib/sales-invoice-filter.ts`) hanya Tahun (tahun jatuh tempo bila belum /
+- **Pending Invoice:** nama tagihan = jenis barang; tagihan dikelompokkan per opportunity/project (2026-12-11, `groupInvoiceUnits`): baris
+  judul = nama, nomor, sales, jumlah & subtotal tagihan (+ No SO di tab Sudah); kolom pertama Jatuh tempo (tab Belum) / Tanggal invoice
+  (tab Sudah). Filter di browser (`lib/sales-invoice-filter.ts`) hanya Tahun (tahun jatuh tempo bila belum /
   tahun invoice bila sudah), Sales, dan Jenis barang (Hardware / Non Hardware / Services) saja (permintaan user).
 - **Daftar Opportunity:** tanpa kartu % Win; filter beberapa pilihan (`lib/sales-opportunity-filter.ts`): tahun & kuartal closing (tanggal
   closing, atau perkiraan bila Pending), sales, sales process, status. Komponen filter bersama: `MultiFilter` (`sales/filter-chips.tsx`);
