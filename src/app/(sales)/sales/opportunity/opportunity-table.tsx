@@ -23,7 +23,8 @@ function buildColumns(showOwner: boolean, showCustomer: boolean) {
       cell: ({ row }) => (
         <Link href={`/sales/opportunity/${row.original.id}`} className="block min-w-48 rounded-md hover:underline">
           <span className="block font-semibold text-foreground">{row.original.title}</span>
-          <span className="font-mono text-xs text-muted-foreground">{row.original.number}</span>
+          {/* Sales process menggantikan nomor OPP di daftar (2026-12-11); nomor tetap bisa dicari & tampil di detail. */}
+          <span className="text-xs text-muted-foreground">{row.original.salesProcess ? SALES_PROCESS_LABEL[row.original.salesProcess] : "—"}</span>
         </Link>
       ),
     }),

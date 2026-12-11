@@ -393,7 +393,7 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
   selalu tampil, "—" bila kosong); kolom pertama Jatuh tempo (tab Belum) / Tanggal invoice
   (tab Sudah). Filter di browser (`lib/sales-invoice-filter.ts`) hanya Tahun (tahun jatuh tempo bila belum /
   tahun invoice bila sudah), Sales, dan Jenis barang (Hardware / Non Hardware / Services) saja (permintaan user).
-- **Daftar Opportunity:** tanpa kartu % Win; filter beberapa pilihan (`lib/sales-opportunity-filter.ts`): tahun & kuartal closing (tanggal
+- **Daftar Opportunity:** tanpa kartu % Win; di bawah nama tampil Sales Process (bukan nomor OPP, 2026-12-11; nomor tetap bisa dicari); filter beberapa pilihan (`lib/sales-opportunity-filter.ts`): tahun & kuartal closing (tanggal
   closing, atau perkiraan bila Pending), sales, sales process, status. Komponen filter bersama: `MultiFilter` (`sales/filter-chips.tsx`);
   pilihan Sales di Opportunity & Pending Invoice = semua akun Sales aktif, walau belum punya data (`salesOptions`).
 - **Tampilan ringkas (permintaan user, berlaku juga untuk Portal Umum sejak 2026-12-10):** teks penjelasan seminimal mungkin — tanpa
