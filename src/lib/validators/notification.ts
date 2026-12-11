@@ -8,9 +8,9 @@ const ID = /^[\w-]{1,64}$/;
 // holidaychange (2026-11-18): id sinkronisasi (UUID); holidaysync:blocked: tanggal sinkronisasi yang ditahan.
 // loanpickup / loannoops (2026-11-19): antrian Pengecekan Unit Operational / peringatan Admin "belum ada Operational".
 // loanfollowup (2026-11-20): id peminjaman + minggu ke-n sejak barang tiba.
-// Portal Sales (2026-12-01): salesoverdue (antrian), salestoday:<tanggal>, salesterm:<id termin>:<jatuh tempo>.
+// Portal Sales (2026-12-01): salesterm:<id termin>:<jatuh tempo> (salesoverdue / salestoday ikut dihapus bersama Aktivitas, 2026-12-11).
 export const NOTIFICATION_KEY =
-  /^(approval|loanqueue|loanpickup|loannoops|loanfollowup:[\w-]{1,64}:\d{1,4}|rejected:[\w-]{1,64}:\d{1,16}|expiry:(?:doc|cert)-[\w-]{1,64}:\d{4}-\d{2}-\d{2}:(?:expired|week|month)|loandue:[\w-]{1,64}:\d{4}-\d{2}-\d{2}:(?:soon|overdue-\d{1,4})|holidaychange:[\w-]{1,64}|holidaysync:blocked:\d{4}-\d{2}-\d{2}|salesoverdue|salestoday:\d{4}-\d{2}-\d{2}|salesterm:[\w-]{1,64}:\d{4}-\d{2}-\d{2})$/;
+  /^(approval|loanqueue|loanpickup|loannoops|loanfollowup:[\w-]{1,64}:\d{1,4}|rejected:[\w-]{1,64}:\d{1,16}|expiry:(?:doc|cert)-[\w-]{1,64}:\d{4}-\d{2}-\d{2}:(?:expired|week|month)|loandue:[\w-]{1,64}:\d{4}-\d{2}-\d{2}:(?:soon|overdue-\d{1,4})|holidaychange:[\w-]{1,64}|holidaysync:blocked:\d{4}-\d{2}-\d{2}|salesterm:[\w-]{1,64}:\d{4}-\d{2}-\d{2})$/;
 
 export const notificationKeySchema = z.string().regex(NOTIFICATION_KEY, "Notifikasi tidak dikenal");
 

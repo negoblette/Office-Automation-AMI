@@ -1,8 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { saveActivity } from "@/lib/services/sales-activity";
 import { listInvoiceUnits, saveOpportunity, setInvoiceUnit, setOpportunityStatus } from "@/lib/services/sales-opportunity";
 import { effectiveTarget, listTargets, ownPipelineByStage, ownTargetProgress, periodTarget, salesReport, saveTargets } from "@/lib/services/sales-report";
-import { invoiceUnitSchema, opportunityStatusSchema, salesActivitySchema, salesOpportunitySchema, salesTargetSchema } from "@/lib/validators/sales";
+import { invoiceUnitSchema, opportunityStatusSchema, salesOpportunitySchema, salesTargetSchema } from "@/lib/validators/sales";
 import { testDb } from "@/test/db";
 import { salesItem } from "@/test/sales";
 import { resetAndSeed } from "@/test/seed";
@@ -98,12 +97,6 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     await opportunity("sinta", 100, undefined, "PROPOSAL"); // pipeline 60%
     const darwin300 = await opportunity("darwin", 300, { status: "WON", date: "2026-03-05" });
     await invoice(darwin300.id, "2026-03-06");
-    await saveActivity(
-      testDb,
-      darwin,
-      null,
-      salesActivitySchema.parse({ type: "CALL", subject: "Follow up", date: "2026-03-11", time: "10:00", customerId, ownerId: u.sinta, status: "DONE", result: "Oke" }),
-    );
 
     const year = await salesReport(testDb, darwin, 2026, { kind: "year" });
     const sinta = year.rows.find((r) => r.name === "Sinta Lestari")!;
@@ -129,9 +122,13 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     const focused = await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.sinta]);
     expect(focused.rows.map((r) => r.name)).toEqual(["Sinta Lestari"]);
     expect(focused.selectedIds).toEqual([u.sinta]);
-    expect(focused.quarterly[0]).toEqual({ quarter: 1, revenue: 150, wonAmount: 150, wonCount: 1, target: 200 });
-    expect(focused.quarterly[2]).toEqual({ quarter: 3, revenue: 0, wonAmount: 50, wonCount: 1, target: 100 });
-    expect(year.quarterly[0]).toMatchObject({ revenue: 450, wonAmount: 450 });
+    expect(focused.quarterly.map((s) => s.name)).toEqual(["Sinta Lestari"]);
+    expect(focused.quarterly[0].points[0]).toEqual({ quarter: 1, revenue: 150, wonAmount: 150, wonCount: 1, target: 200 });
+    expect(focused.quarterly[0].points[2]).toEqual({ quarter: 3, revenue: 0, wonAmount: 50, wonCount: 1, target: 100 });
+    // Grafik per sales: target & revenue tiap sales terpisah (tidak dijumlahkan).
+    const perSales = Object.fromEntries(year.quarterly.map((s) => [s.name, s.points[0]]));
+    expect(perSales["Sinta Lestari"]).toMatchObject({ revenue: 150, target: 200 });
+    expect(perSales["Darwin"]).toMatchObject({ revenue: 300, wonAmount: 300, target: null });
   });
 
   it("Laporan: staf hanya dirinya, Kepala Divisi (Approver) semua sales; Dashboard selalu milik sendiri", async () => {

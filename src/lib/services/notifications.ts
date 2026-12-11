@@ -15,7 +15,7 @@
 // peminjaman yang disetujui & menunggu disiapkan ("loanqueue") dan yang dalam pengambilan & menunggu Pengecekan Unit
 // ("loanpickup") — aturannya sama dengan antrian approval. Admin: peringatan "belum ada Operational" ("loannoops").
 //
-// Portal Sales (2026-12-01): aktivitas terlambat / hari ini dan termin pembayaran Win yang jatuh di periode berjalan
+// Portal Sales (2026-12-01): termin pembayaran Win yang jatuh di periode berjalan
 // (`sales-notifications.ts`).
 import { Prisma, type PrismaClient, type Role } from "@/generated/prisma/client";
 import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
@@ -33,7 +33,7 @@ import { salesNotificationItems } from "./sales-notifications";
 export type NotificationItem = {
   /** Kunci + versi notifikasi; dipakai untuk menyembunyikan (lihat atas). */
   key: string;
-  kind: "expiry" | "approval" | "rejected" | "loan" | "holiday" | "activity" | "payment";
+  kind: "expiry" | "approval" | "rejected" | "loan" | "holiday" | "payment";
   title: string;
   detail: string;
   href: string;
@@ -251,7 +251,7 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
     loanFollowUpItems(db, user, todayIso),
     loanDueItems(db, user, todayIso),
     holidayItems(db, user, now),
-    salesNotificationItems(db, user, todayIso, now),
+    salesNotificationItems(db, user, todayIso),
   ]);
 
   // Sertifikat yang dihapus / peminjaman yang dibatalkan pemohon / perpanjangan yang dibatalkan (atau barang keburu

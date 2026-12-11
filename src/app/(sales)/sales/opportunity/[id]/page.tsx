@@ -1,11 +1,11 @@
-import { Copy, Pencil, Plus } from "lucide-react";
+import { Copy, Pencil } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TableScroll } from "@/components/shared/table-scroll";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDate, formatDateTime, formatRupiah } from "@/lib/format";
@@ -23,10 +23,8 @@ import {
   SALES_STAGE_LABEL,
   termCogsSplit,
 } from "@/lib/sales";
-import { activityFormOptions, listActivities } from "@/lib/services/sales-activity";
 import { getOpportunity } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
-import { ActivityDialog, ActivityList } from "../../aktivitas/activity-ui";
 import { DeleteOpportunityButton, StageStepper, StatusActions } from "./opportunity-controls";
 
 export const metadata: Metadata = { title: "Detail Opportunity" };
@@ -85,7 +83,6 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
   const showBillCogs = bills.some((bill) => bill.cogs !== null);
   const grossProfit = opportunity.amount - opportunity.cogs;
   const margin = grossProfitPercent(grossProfit, opportunity.amount);
-  const [activities, activityOptions] = await Promise.all([listActivities(prisma, user, { opportunityId: opportunity.id }), activityFormOptions(prisma, user)]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -354,23 +351,6 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
           )}
         </table>
       </TableScroll>
-
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-[19px] font-semibold">Aktivitas</h2>
-          <ActivityDialog
-            options={activityOptions}
-            prefill={{ customerId: opportunity.customerId, contactId: opportunity.contact && !opportunity.contact.deletedAt ? opportunity.contact.id : undefined, opportunityId: opportunity.id }}
-            defaultOwnerId={activityOptions.owners?.some((o) => o.value === user.id) ? user.id : undefined}
-            trigger={
-              <Button variant="outline" size="sm">
-                <Plus aria-hidden /> Tambah Aktivitas
-              </Button>
-            }
-          />
-        </div>
-        <ActivityList rows={activities} options={activityOptions} emptyText="Belum ada aktivitas untuk opportunity ini." />
-      </section>
 
       <section className="rounded-2xl bg-card p-5 shadow-card sm:p-6">
         <h2 className="mb-3 text-[19px] font-semibold">Riwayat Stage & Status</h2>

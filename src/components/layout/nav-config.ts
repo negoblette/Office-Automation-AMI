@@ -11,7 +11,6 @@ import {
   Goal,
   Handshake,
   HeartPulse,
-  ListChecks,
   Lock,
   LayoutGrid,
   MonitorSmartphone,
@@ -217,7 +216,7 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /**
- * Menu Portal Sales (2026-12-01). Modul sales (Opportunity, Contact, Aktivitas, Target, Laporan) ditambahkan per tahap;
+ * Menu Portal Sales (2026-12-01). Modul sales (Opportunity, Contact, Target, Laporan; Aktivitas dihapus 2026-12-11) ditambahkan per tahap;
  * "Dashboard Umum" kembali ke menu biasa (absensi, reimburse, dst.).
  */
 export const SALES_NAV_GROUPS: NavGroup[] = [
@@ -227,7 +226,6 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
       { label: "Dashboard Sales", href: "/sales", icon: TrendingUp, exact: true },
       { label: "Opportunity", href: "/sales/opportunity", icon: Handshake },
       { label: "Pending Invoice", href: "/sales/invoice", icon: FileClock },
-      { label: "Aktivitas", href: "/sales/aktivitas", icon: ListChecks },
       { label: "Contact", href: "/sales/contact", icon: Contact },
       { label: "Target", href: "/sales/target", icon: Goal },
       { label: "Laporan", href: "/sales/laporan", icon: BarChart3 },

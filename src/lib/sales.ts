@@ -2,8 +2,6 @@
 // periode termin, dan hitungan nilai opportunity.
 import type {
   CompanyRole,
-  SalesActivityStatus,
-  SalesActivityType,
   SalesItemCategory,
   SalesLicenseTerm,
   SalesOpportunityStatus,
@@ -276,32 +274,6 @@ export function amountByDueYear(units: readonly { dueDate: string | null; amount
     years.set(year, (years.get(year) ?? 0) + unit.amount);
   }
   return [...years.entries()].map(([year, amount]) => ({ year, amount })).sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
-}
-
-// ---------------------------------------------------------------------
-// Aktivitas (Tahap 4)
-// ---------------------------------------------------------------------
-
-export const SALES_ACTIVITY_TYPE_LABEL: Record<SalesActivityType, string> = {
-  CALL: "Telepon",
-  MEETING: "Meeting",
-  VISIT: "Kunjungan",
-  EMAIL: "Email",
-  DEMO: "Presentasi / Demo",
-  OTHER: "Lainnya",
-};
-
-export const SALES_ACTIVITY_STATUS_LABEL: Record<SalesActivityStatus, string> = {
-  PLANNED: "Rencana",
-  DONE: "Selesai",
-  CANCELLED: "Batal",
-};
-
-export const SALES_ACTIVITY_STATUS_VARIANT = { PLANNED: "pending", DONE: "success", CANCELLED: "neutral" } as const satisfies Record<SalesActivityStatus, string>;
-
-/** Rencana yang waktunya sudah lewat = terlambat (belum ditandai Selesai/Batal). */
-export function isActivityOverdue(activity: { status: SalesActivityStatus; scheduledAt: Date | string }, now: Date = new Date()): boolean {
-  return activity.status === "PLANNED" && new Date(activity.scheduledAt).getTime() < now.getTime();
 }
 
 // ---------------------------------------------------------------------

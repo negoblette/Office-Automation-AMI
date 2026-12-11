@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, aktivitas/, target/, laporan/, item/ (Admin)
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, target/, laporan/, item/ (Admin)
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -361,11 +361,9 @@ Simpan gagal di semua `FormDialog` & form opportunity — daftar field (label da
 Nominal kosong → "Nominal wajib diisi", tanggal kosong → "Tanggal wajib diisi" (`validators/common.ts`).
 **Portal di Dashboard Umum (2026-12-04):** tombol Portal Sales (akun Sales & Admin) dan Portal Engineer "segera hadir" (divisi
 Engineer & Admin) di kepala Dashboard (`PortalShortcuts`).
-**Portal Sales — Aktivitas (Tahap 4, 2026-12-01):** `SalesActivity` (`services/sales-activity.ts`, `/sales/aktivitas`):
-Telepon/Meeting/Kunjungan/Email/Demo/Lainnya ke customer, opsional contact & opportunity dari customer yang sama (dan terlihat
-oleh sales-nya). Waktu = tanggal + jam Jakarta (`jakartaDateTime`). Status Rencana → Selesai (hasil wajib; dikerjakan lebih
-awal dari jadwal → `scheduledAt` ikut waktu selesai) / Batal; Rencana lewat waktu = terlambat (`isActivityOverdue`). Langsung
-Selesai tidak boleh di masa depan. Tampil juga di detail contact & opportunity dan di Dashboard Sales (hari ini & terlambat).
+**Portal Sales — Aktivitas: DIHAPUS (2026-12-11, permintaan user).** Halaman `/sales/aktivitas`, menu, bagian di Dashboard Sales &
+detail contact/opportunity, service, validator, dan notifikasinya dibuang. Tabel `SalesActivity` (+ enum) masih ada di schema/DB
+hanya supaya data lama tidak hilang — jangan dipakai lagi; menghapus tabelnya butuh migrasi terpisah atas persetujuan user.
 **Portal Sales — Target & Laporan (Tahap 5, 2026-12-01):** `SalesTarget` per sales per tahun (`month` 0 = tahunan, 1–12 =
 bulanan), diatur Kepala Divisi Sales & Admin di `/sales/target`. Target efektif (`effectiveTarget`): tahunan, atau Σ bulanan
 bila tahunan kosong; bulan kosong = tahunan ÷ 12 (turunan). `/sales/laporan` (`services/sales-report.ts`): per sales per
@@ -381,7 +379,8 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
   tahunan ÷ 4, tahunan kosong = Σ kuartal, laporan per bulan = kuartal ÷ 3 (`effectiveTarget`, `periodTarget`).
 - **Pencapaian = REVENUE ÷ target** (bukan Win ÷ target) di Laporan, kartu target Dashboard & grafik per kuartal. "Nilai Win" → "Nilai PO
   Win". Kartu Laporan: Target → Revenue (klik = rincian `revenueItems`) → Pencapaian Revenue → Nilai PO Win; tombol Detail per sales & per
-  penjualan (`laporan/report-details.tsx`). Tabel "Nilai Win per Tahun Jatuh Tempo" diganti **Belum di-invoice**: semua
+  penjualan (`laporan/report-details.tsx`). Grafik **Revenue vs Target** = satu grafik kuartal untuk sales yang dipilih lewat tombol nama
+  (target tiap sales tidak dijumlahkan; `RevenueTargetBySales`, data `quarterly[].points`, 2026-12-11). Tabel "Nilai Win per Tahun Jatuh Tempo" diganti **Belum di-invoice**: semua
   tagihan Win yang belum di-invoice saat ini per tahun jatuh tempo (`pendingInvoice.byDueYear`), ikut filter sales, tidak ikut filter periode.
 - **Jenis item (tampilan; enum DB tetap):** Hardware / Non Hardware (Perpetual, Subscription, Principal Warranty) / Services (External,
   Internal = `LOCAL_AMI`), lewat `ItemTypeFields` & `itemCategoryLabel`. "Lainnya" hanya untuk item lama. % GP
@@ -405,8 +404,7 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
   delete; menjadi saran nama barang di form opportunity (mengisi SKU, jenis, vendor), mengetik sendiri tetap boleh.
 
 **Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
-aktivitas Rencana milik user yang terlambat (`salesoverdue`) & hari ini (`salestoday:<tanggal>`), aturan hapus seperti antrian
-approval (`seen`); termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)
+termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)
 untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).
 **Login (hardening 2026-10):** gagal dicatat `LOGIN_FAILED` di AuditLog (dengan IP). Ditahan 15 menit bila 5 gagal
 dari email+IP yang sama, 20 gagal ke satu email, atau 20 gagal dari satu IP (`login-throttle.ts`). Password baru 15–128

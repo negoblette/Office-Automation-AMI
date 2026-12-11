@@ -301,18 +301,24 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     weightedAmount: sumOf("weightedAmount"),
   };
 
-  // Revenue vs target per kuartal setahun (grafik) untuk sales terpilih.
-  const quarterly = [1, 2, 3, 4].map((quarter) => {
-    const range = periodRange(year, { kind: "quarter", quarter });
-    const won = deals.filter((o) => o.status === "WON" && inRange(o.closed, range.start, range.end));
-    const parts = deals.flatMap((o) => o.recognized).filter((part) => inRange(part.date, range.start, range.end));
-    const quarterTargets = ids.map((id) => effectiveTarget(targets.get(id)!, quarter).amount).filter((t): t is number => t !== null);
+  // Revenue vs target per kuartal setahun (grafik), PER SALES — target tiap sales tidak dijumlahkan (permintaan user 2026-12-11).
+  const quarterly = selected.map((person) => {
+    const mine = deals.filter((o) => o.ownerId === person.id);
     return {
-      quarter,
-      revenue: parts.reduce((sum, part) => sum + part.revenue, 0),
-      wonAmount: won.reduce((sum, o) => sum + o.amount, 0),
-      wonCount: won.length,
-      target: quarterTargets.length ? quarterTargets.reduce((a, b) => a + b, 0) : null,
+      id: person.id,
+      name: person.name,
+      points: [1, 2, 3, 4].map((quarter) => {
+        const range = periodRange(year, { kind: "quarter", quarter });
+        const won = mine.filter((o) => o.status === "WON" && inRange(o.closed, range.start, range.end));
+        const parts = mine.flatMap((o) => o.recognized).filter((part) => inRange(part.date, range.start, range.end));
+        return {
+          quarter,
+          revenue: parts.reduce((sum, part) => sum + part.revenue, 0),
+          wonAmount: won.reduce((sum, o) => sum + o.amount, 0),
+          wonCount: won.length,
+          target: effectiveTarget(targets.get(person.id)!, quarter).amount,
+        };
+      }),
     };
   });
 

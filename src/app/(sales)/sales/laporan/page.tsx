@@ -10,7 +10,7 @@ import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
 import { formatCompactRupiah, MONTH_LONG, SALES_PROCESS_LABEL } from "@/lib/sales";
 import { type ReportPeriod, type ReportRow, reportYears, salesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
-import { QuarterlyRevenueChart } from "../sales-charts";
+import { RevenueTargetBySales } from "../sales-charts";
 import { RevenueCardDialog, SalesDetailDialog } from "./report-details";
 import { ClosedDealsTable, ReportFilter } from "./report-filters";
 import { ReportTabs } from "./report-tabs";
@@ -23,15 +23,41 @@ const percent = (value: number | null) => (value === null ? "—" : `${value}%`)
 
 type Column = string | { label: string; title?: string; left?: boolean };
 
-/** Tabel laporan: judul, kolom pertama rata kiri, sisanya angka rata kanan. `empty` diisi = belum ada data. */
-function ReportTable({ title, note, columns, empty, className, children }: { title: string; note?: string; columns: Column[]; empty?: string | false; className?: string; children: React.ReactNode }) {
+/**
+ * Tabel laporan: judul, kolom pertama rata kiri, sisanya angka rata kanan. `empty` diisi = belum ada data.
+ * `widths` = lebar tetap per kolom, supaya tabel yang bertumpuk (mis. tab Revenue & COGS) kolom angkanya sejajar.
+ */
+function ReportTable({
+  title,
+  note,
+  columns,
+  empty,
+  widths,
+  className,
+  children,
+}: {
+  title: string;
+  note?: string;
+  columns: Column[];
+  empty?: string | false;
+  widths?: string[];
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
     <TableScroll as="section" label={title} className="rounded-2xl bg-card shadow-card">
-      <table className={cn("w-full text-sm", className)}>
+      <table className={cn("w-full text-sm", widths && !empty && "table-fixed", className)}>
         <caption className="px-4 pt-4 pb-3 text-left text-[19px] font-semibold">
           {title}
           {note && <span className="ml-2 text-sm font-normal text-muted-foreground">{note}</span>}
         </caption>
+        {widths && !empty && (
+          <colgroup>
+            {widths.map((width, index) => (
+              <col key={index} style={{ width }} />
+            ))}
+          </colgroup>
+        )}
         {empty ? (
           <tbody>
             <tr>
@@ -109,6 +135,8 @@ function SalesRow({ row, label, strong, detail }: { row: Omit<ReportRow, "id" | 
 }
 
 const PROFIT_COLUMNS = ["Revenue", "COGS", "Gross profit"];
+/** Lebar kolom yang sama untuk ketiga tabel di tab Revenue & COGS. */
+const PROFIT_WIDTHS = ["40%", "20%", "20%", "20%"];
 
 function ProfitCells({ row }: { row: { revenue: number; cogs: number; grossProfit: number } }) {
   return (
@@ -191,7 +219,7 @@ export default async function SalesReportPage({
       </ReportTable>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <QuarterlyRevenueChart data={report.quarterly} year={year} title={`Revenue vs Target ${year}`} />
+        <RevenueTargetBySales series={report.quarterly} year={year} title={`Revenue vs Target ${year}`} />
         <ReportTable title="Belum di-invoice" note="semua periode" columns={["Jatuh tempo", "Nilai"]} empty={report.pendingInvoice.count === 0 && "Tidak ada tagihan."}>
           {report.pendingInvoice.byDueYear.map((entry) => (
             <tr key={entry.year ?? "none"}>
@@ -210,7 +238,7 @@ export default async function SalesReportPage({
 
   const profit = (
     <>
-      <ReportTable title="Per Sales" className="min-w-[640px]" columns={["Sales", ...PROFIT_COLUMNS]}>
+      <ReportTable title="Per Sales" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Sales", ...PROFIT_COLUMNS]}>
         {report.rows.map((row) => (
           <tr key={row.id}>
             <RowHead>{row.name}</RowHead>
@@ -225,7 +253,7 @@ export default async function SalesReportPage({
         )}
       </ReportTable>
 
-      <ReportTable title="Per Vendor" className="min-w-[640px]" columns={["Vendor", "Revenue", "COGS", "Gross profit"]} empty={report.vendorCogs.length === 0 && "Belum ada revenue di periode ini."}>
+      <ReportTable title="Per Vendor" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Vendor", ...PROFIT_COLUMNS]} empty={report.vendorCogs.length === 0 && "Belum ada revenue di periode ini."}>
         {report.vendorCogs.map((vendor) => (
           <tr key={vendor.vendor}>
             <RowHead muted={vendor.vendor === "Tanpa vendor"}>{vendor.vendor}</RowHead>
@@ -236,7 +264,7 @@ export default async function SalesReportPage({
         ))}
       </ReportTable>
 
-      <ReportTable title="Per Tahun" note="semua periode" className="min-w-[640px]" columns={["Tahun", ...PROFIT_COLUMNS]} empty={report.revenueByYear.length === 0 && "Belum ada revenue."}>
+      <ReportTable title="Per Tahun" note="semua periode" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Tahun", ...PROFIT_COLUMNS]} empty={report.revenueByYear.length === 0 && "Belum ada revenue."}>
         {report.revenueByYear.map((entry) => (
           <tr key={entry.year}>
             <RowHead>{entry.year}</RowHead>
