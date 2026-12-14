@@ -5,6 +5,7 @@ import type { ApprovalModule, Prisma } from "@/generated/prisma/client";
 import { applyApprovedExtension, revertApprovedExtension } from "./demo-loan-extension-effects";
 import { applyApprovedRelease, rejectRelease } from "./demo-loan-release-effects";
 import { applyVerifiedReturn, rejectVerifiedReturn } from "./demo-loan-return-effects";
+import { applyReviewedJob, returnReviewedJob } from "./engineer-job-review";
 import { applyApprovedHealthClaim, revertApprovedHealthClaim } from "./health-payout";
 import { ServiceError } from "./errors";
 import { applyApprovedLeave, revertApprovedLeave } from "./leave-balance";
@@ -58,6 +59,9 @@ export const FINAL_EFFECTS: Partial<Record<ApprovalModule, FinalEffect>> = {
   // 2026-12-08: pengembalian sebagian diverifikasi → unitnya bebas lebih dulu; unit terakhir → peminjaman Selesai.
   // (Tanpa REVERT_EFFECTS: unit yang sudah bebas bisa langsung dipinjam / dikembalikan ke distributor.)
   DEMO_LOAN_RELEASE: (tx, entityId, approvedAt, options) => applyApprovedRelease(tx, entityId, approvedAt, options.actorId ?? null),
+  // 2026-12-14: pekerjaan engineer diperiksa (Ko Yosep) → Selesai dengan hasilnya; Sales baru diberi tahu sekarang.
+  // (Tanpa REVERT_EFFECTS: membuka lagi lewat tombol "Buka lagi" Kepala Divisi Engineer.)
+  ENGINEER_JOB: (tx, entityId, approvedAt, options) => applyReviewedJob(tx, entityId, approvedAt, options.actorId ?? null),
 };
 
 export type RevertEffect = (tx: Prisma.TransactionClient, entityId: string) => Promise<void>;
@@ -141,4 +145,6 @@ export const REJECT_EFFECTS: Partial<Record<ApprovalModule, RejectEffect>> = {
   OVERTIME_PLAN: (tx, entityId) => rejectPlan(tx, entityId),
   // 2026-12-08: pengembalian sebagian ditolak → unit tetap tertahan; Operational bisa mengajukan lagi.
   DEMO_LOAN_RELEASE: (tx, entityId, options) => rejectRelease(tx, entityId, options.actorId ?? null),
+  // 2026-12-14: pekerjaan engineer dikembalikan → Dikerjakan lagi; engineer memperbaiki lalu menyelesaikan lagi.
+  ENGINEER_JOB: (tx, entityId, options) => returnReviewedJob(tx, entityId, options.actorId ?? null),
 };

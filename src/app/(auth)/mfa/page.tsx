@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { BACKUP_CODE_COUNT, getMfaStatus, startMfaSetup } from "@/lib/services/mfa";
+import { isPortal, PORTAL_HOME } from "@/lib/services/portal";
 import { MfaSetupForm, RegenerateBackupCodesForm } from "./mfa-forms";
 
 export const metadata: Metadata = { title: "Keamanan Akun (MFA)" };
@@ -16,8 +17,9 @@ export const metadata: Metadata = { title: "Keamanan Akun (MFA)" };
  */
 export default async function MfaPage({ searchParams }: { searchParams: Promise<{ lanjut?: string }> }) {
   const user = await requireUser({ allowMfaSetup: true });
-  // `?lanjut=sales` (2026-12-01): datang dari Portal Sales → setelah MFA aktif kembali ke /sales.
-  const continueHref = (await searchParams).lanjut === "sales" ? "/sales" : "/dashboard";
+  // `?lanjut=sales` / `engineer` (2026-12-01): datang dari sebuah portal → setelah MFA aktif kembali ke portal itu.
+  const { lanjut } = await searchParams;
+  const continueHref = isPortal(lanjut) ? PORTAL_HOME[lanjut] : "/dashboard";
   const status = await getMfaStatus(prisma, user.id);
   const setup = !status.enabled && status.required ? await startMfaSetup(prisma, user.id) : null;
   const qr = setup ? await QRCode.toDataURL(setup.uri, { margin: 1, width: 220 }) : null;

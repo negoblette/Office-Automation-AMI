@@ -31,6 +31,7 @@ import {
 import { type InvoiceUnitInput, type OpportunityStatusInput, paymentIssues, type SalesOpportunityInput, type WinItemInput } from "@/lib/validators/sales";
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
+import { closeOpenEngineerJobs } from "./engineer-job-close";
 import { ServiceError } from "./errors";
 import { nextDocumentNumber } from "./numbering";
 import { listSalesOwners, resolveSalesOwner, seesAllSales } from "./portal";
@@ -197,8 +198,11 @@ export type OpportunityDetail = NonNullable<Awaited<ReturnType<typeof getOpportu
 
 const isoOrNull = (date: Date | null) => (date ? toJakartaIsoDate(date) : null);
 
-/** Kunci baris opportunity (simpan / ganti status / tanda invoice tidak saling menimpa). */
-async function lockOpportunity(tx: Prisma.TransactionClient, opportunityId: string) {
+/**
+ * Kunci baris opportunity (simpan / ganti status / tanda invoice / permintaan engineer tidak saling menimpa). Urutan kunci:
+ * opportunity → pekerjaan engineer.
+ */
+export async function lockOpportunity(tx: Prisma.TransactionClient, opportunityId: string) {
   await tx.$queryRaw`SELECT id FROM "SalesOpportunity" WHERE id = ${opportunityId} FOR UPDATE`;
 }
 
@@ -495,6 +499,8 @@ export async function setOpportunityStatus(db: PrismaClient, actor: Actor, oppor
     const after = await tx.salesOpportunity.update({ where: { id: before.id }, data });
     const note = input.status === "LOST" ? input.lostReason : (input.note ?? (input.status === "PENDING" ? "Dibuka lagi" : null));
     await recordHistory(tx, actor.id, after, note);
+    // Lost: pekerjaan engineer yang masih berjalan ikut ditutup (2026-12-11). Dibuka lagi → Sales meminta ulang.
+    if (input.status === "LOST") await closeOpenEngineerJobs(tx, actor.id, after.id, { reason: "Opportunity Lost", lostReason: input.lostReason });
     const payments = input.status === "WON" ? input.items : undefined;
     await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "SalesOpportunity", entityId: after.id, before, after: payments ? { ...after, payments } : after });
     return after;
@@ -506,6 +512,7 @@ export async function deleteOpportunity(db: PrismaClient, actor: Actor, opportun
     await lockOpportunity(tx, opportunityId);
     const before = await findEditable(tx, actor, opportunityId);
     if (await invoicedUnitCount(tx, before.id)) throw new ServiceError(INVOICED_LOCK_MESSAGE);
+    await closeOpenEngineerJobs(tx, actor.id, before.id, { reason: "Opportunity dihapus" });
     await tx.salesOpportunity.update({ where: { id: before.id }, data: { deletedAt: new Date() } });
     await logAudit(tx, { actorId: actor.id, action: "DELETE", entity: "SalesOpportunity", entityId: before.id, before });
   });

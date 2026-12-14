@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarCog, ChevronRight, Clock, Database, DoorOpen, GitBranch, HeartPulse, KeyRound, UserCog, Warehouse, type LucideIcon } from "lucide-react";
+import { CalendarCog, ChevronRight, Clock, Database, DoorOpen, GitBranch, HardHat, HeartPulse, KeyRound, UserCog, Warehouse, type LucideIcon } from "lucide-react";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireAdmin } from "@/lib/auth/guards";
 import { isRecoveryKeyHolder } from "@/lib/services/recovery-key";
@@ -44,6 +44,12 @@ const SETTING_SECTIONS: { title: string; description?: string; href: string; ico
     description: "Operational, nomor form & rak",
     href: "/setting/inventaris",
     icon: Warehouse,
+  },
+  {
+    title: "Engineer",
+    description: "Timer Implementation",
+    href: "/setting/engineer",
+    icon: HardHat,
   },
   {
     title: "Ruang Meeting",

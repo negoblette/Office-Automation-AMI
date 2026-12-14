@@ -18,6 +18,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { LoanPurpose } from "@/generated/prisma/enums";
 import { addDaysIso, formatLoanDuration, LOAN_PURPOSE_HINT, LOAN_PURPOSE_LABEL, MAX_LOAN_ITEMS, maxLoanEnd, RETURN_CONDITION_LABEL, snSuffix } from "@/lib/demo-loan";
+import type { ActionResult } from "@/lib/actions";
 import { formatDate, toJakartaIsoDate } from "@/lib/format";
 import { snLabel } from "@/lib/inventory";
 import { ASSET_CATEGORY_LABEL } from "@/lib/labels";
@@ -62,6 +63,7 @@ export function LoanForm({
   defaultValues,
   options,
   draftKey,
+  poc,
 }: {
   loanId: string | null;
   /** Pengajuan yang ditolak: tombol jadi "Ajukan Ulang". */
@@ -69,6 +71,8 @@ export function LoanForm({
   defaultValues: LoanFormValues;
   options: LoanFormOptions;
   draftKey: string;
+  /** Diajukan dari pekerjaan PoC / Tender di Portal Engineer (2026-12-11): kegunaan pasti POC, lalu kembali ke pekerjaannya. */
+  poc?: { submit: (values: unknown) => Promise<ActionResult<{ loanId: string }>>; returnHref: string };
 }) {
   const router = useRouter();
   const { notify } = useFeedback();
@@ -83,11 +87,11 @@ export function LoanForm({
     (values) => {
       setIncomplete(false);
       submit(
-        () => (loanId ? reviseDemoLoanAction(loanId, values) : submitDemoLoanAction(values)),
+        () => (poc ? poc.submit(values) : loanId ? reviseDemoLoanAction(loanId, values) : submitDemoLoanAction(values)),
         (data) => {
           draft.clear();
           notify(!loanId ? "Pengajuan peminjaman terkirim untuk approval" : resubmit ? "Pengajuan diajukan ulang untuk approval" : "Perubahan pengajuan tersimpan");
-          router.push(`/inventory/peminjaman/${data.loanId}`);
+          router.push(poc?.returnHref ?? `/inventory/peminjaman/${data.loanId}`);
         },
       );
     },
@@ -103,9 +107,11 @@ export function LoanForm({
         <FormAlert message={serverError} />
 
         <div className="flex flex-col gap-[26px] rounded-2xl bg-card p-5 shadow-card sm:p-6">
-          <FormSection title="Jenis pengajuan">
-            <PurposeField />
-          </FormSection>
+          {!poc && (
+            <FormSection title="Jenis pengajuan">
+              <PurposeField />
+            </FormSection>
+          )}
 
           <FormSection title="Unit yang dipinjam">
             <UnitPicker units={options.units} />
@@ -149,7 +155,7 @@ export function LoanForm({
 
         {incomplete && <FormAlert message="Masih ada isian yang belum lengkap. Periksa kolom yang ditandai." />}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Link href={loanId ? `/inventory/peminjaman/${loanId}` : "/inventory/peminjaman"} className={buttonVariants({ variant: "outline", size: "lg" })}>
+          <Link href={poc?.returnHref ?? (loanId ? `/inventory/peminjaman/${loanId}` : "/inventory/peminjaman")} className={buttonVariants({ variant: "outline", size: "lg" })}>
             Batal
           </Link>
           <Button type="submit" size="lg" disabled={pending}>

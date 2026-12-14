@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { auth } from "./index";
 import { canApprove, mfaRequired } from "@/lib/roles";
 import { isNightLocked } from "@/lib/services/night-lock";
-import { canUseSalesPortal } from "@/lib/services/portal";
+import { canUsePortal, type Portal } from "@/lib/services/portal";
 
 export type CurrentUser = {
   id: string;
@@ -128,15 +128,20 @@ export async function requireApprover(options: { nightLock?: "allow" } = {}): Pr
   return user;
 }
 
-/** Portal Sales (2026-12-01): Admin atau karyawan aktif divisi Sales; selain itu "Akses ditolak". */
-export async function requireSalesPortal(): Promise<CurrentUser> {
-  // Belum daftar MFA (mis. baru login lewat Login Sales): ke /mfa dulu, lalu kembali ke Portal Sales.
+async function requirePortal(portal: Portal): Promise<CurrentUser> {
+  // Belum daftar MFA (mis. baru login lewat Login Sales): ke /mfa dulu, lalu kembali ke portal itu.
   const pending = await getCurrentUser();
-  if (pending && !pending.mustChangePassword && pending.mustSetupMfa) redirect("/mfa?lanjut=sales");
+  if (pending && !pending.mustChangePassword && pending.mustSetupMfa) redirect(`/mfa?lanjut=${portal}`);
   const user = await requireUser();
-  if (!(await canUseSalesPortal(prisma, user))) redirect("/akses-ditolak");
+  if (!(await canUsePortal(prisma, portal, user))) redirect("/akses-ditolak");
   return user;
 }
+
+/** Portal Sales (2026-12-01): Admin atau karyawan aktif divisi Sales; selain itu "Akses ditolak". */
+export const requireSalesPortal = () => requirePortal("sales");
+
+/** Portal Engineer (2026-12-11): Admin atau karyawan aktif divisi Engineer. Ikut kunci jam malam Engineer (`requireUser`). */
+export const requireEngineerPortal = () => requirePortal("engineer");
 
 /** Wajib role ADMIN. Staf diarahkan ke halaman "Akses ditolak". */
 export async function requireAdmin(): Promise<CurrentUser> {

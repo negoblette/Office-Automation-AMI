@@ -192,5 +192,27 @@ export async function createApprovalEntity(module: ApprovalModule, requesterUser
       const release = await testDb.demoLoanRelease.create({ data: { loanId: loan.id, requesterId: requesterUserId, items: { create: [{ itemId: item.id }] } } });
       return release.id;
     }
+    case "ENGINEER_JOB": {
+      // Pemeriksaan pekerjaan engineer (2026-12-14): entityId = EngineerJob.id yang menunggu diperiksa (REVIEW).
+      const customer = await testDb.customer.create({ data: { name: `PT Uji ${randomUUID()}` } });
+      const opportunity = await testDb.salesOpportunity.create({
+        data: { number: `UJI-${randomUUID()}`, name: "Uji", customerId: customer.id, ownerId: requesterUserId, createdById: requesterUserId, amount: 0n, expectedCloseDate: new Date() },
+      });
+      const job = await testDb.engineerJob.create({
+        data: {
+          number: `UJI-${randomUUID()}`,
+          type: "INTRODUCE",
+          status: "REVIEW",
+          opportunityId: opportunity.id,
+          need: "uji",
+          requestedById: requesterUserId,
+          conclusion: "uji",
+          completedById: requesterUserId,
+          submittedAt: new Date(),
+          steps: { create: [{ sortOrder: 0, code: "PRESENTATION", status: "DONE", date: new Date() }] },
+        },
+      });
+      return job.id;
+    }
   }
 }

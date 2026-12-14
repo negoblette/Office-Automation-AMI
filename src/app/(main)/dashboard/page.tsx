@@ -17,7 +17,7 @@ import { listMyApprovalQueue } from "@/lib/services/approval-queries";
 import { getTodayAttendance } from "@/lib/services/attendance-queries";
 import { getAdminDashboard, getStaffDashboard } from "@/lib/services/dashboard-queries";
 import { getLeaveCalendar } from "@/lib/services/leave-queries";
-import { isSalesEmployee } from "@/lib/services/portal";
+import { isEngineerEmployee, isSalesEmployee } from "@/lib/services/portal";
 import { cn } from "@/lib/utils";
 import styles from "./dashboard.module.css";
 import { DashboardHeader } from "./dashboard-header";
@@ -48,17 +48,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return user.role === "ADMIN" ? <AdminDashboard user={user} calendar={calendar} /> : <StaffDashboard user={user} calendar={calendar} />;
 }
 
-/**
- * Tombol pindah portal (2026-12-04): Sales → Portal Sales, Engineer → Portal Engineer (belum dibuat, tampil "segera
- * hadir"), Admin → keduanya.
- */
+/** Tombol pindah portal (2026-12-04): Sales → Portal Sales, Engineer → Portal Engineer, Admin → keduanya. */
 async function PortalShortcuts({ user }: { user: CurrentUser }) {
   const isAdmin = user.role === "ADMIN";
-  const [sales, employee] = await Promise.all([
-    isAdmin ? true : isSalesEmployee(prisma, user.employeeId),
-    user.employeeId ? prisma.employee.findUnique({ where: { id: user.employeeId }, select: { division: true, status: true } }) : null,
+  const [sales, engineer] = await Promise.all([
+    isAdmin || isSalesEmployee(prisma, user.employeeId),
+    isAdmin || isEngineerEmployee(prisma, user.employeeId),
   ]);
-  const engineer = isAdmin || (employee?.status === "ACTIVE" && employee.division === "ENGINEER");
   if (!sales && !engineer) return null;
   return (
     <>
@@ -68,10 +64,9 @@ async function PortalShortcuts({ user }: { user: CurrentUser }) {
         </Link>
       )}
       {engineer && (
-        <span className={cn(softAction, "pointer-events-none opacity-60")} aria-disabled="true" title="Portal Engineer segera hadir">
+        <Link href="/engineer" className={softAction}>
           <HardHat className="size-4" aria-hidden /> Portal Engineer
-          <span className="rounded-full bg-tone-soft px-2 py-0.5 text-[11px] font-semibold text-ink-2">segera hadir</span>
-        </span>
+        </Link>
       )}
     </>
   );

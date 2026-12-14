@@ -35,6 +35,7 @@ import {
 import { formatDate, formatDateTime } from "@/lib/format";
 import { type ApprovalRow, getApprovalForEntity } from "@/lib/services/approval-queries";
 import { getDemoLoanDetail, getItemSenderOptions, type LoanDetail, type LoanExtensionView, type LoanItemView } from "@/lib/services/demo-loan-queries";
+import { leadsEngineers } from "@/lib/services/portal";
 import { cn } from "@/lib/utils";
 import { ReleaseUnitsDialog, RemainingPickupDialog, type UnitChoice, UnitFollowUpDialog } from "../release-actions";
 import {
@@ -70,6 +71,8 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
   const loan = await getDemoLoanDetail(prisma, id);
   if (!loan) notFound();
 
+  // Pekerjaan PoC / Tender-nya hanya bisa dibuka Kepala Divisi Engineer & Admin di sini; yang lain cukup nomornya.
+  const jobLinked = loan.engineerJob !== null && (await leadsEngineers(prisma, user));
   const isOperational = access.isOperational;
   const isRequester = loan.requesterId === user.id;
   const canEdit = isRequester && isEditableLoanStatus(loan.status) && !loan.approval.partlyApproved;
@@ -234,6 +237,20 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
             label="Tiba & dicek"
             value={date(loan.returnedAt)}
             sub={[loan.returnedByName && `Diserahkan ${loan.returnedByName}`, loan.returnReceiverName && `dicek ${loan.returnReceiverName}`].filter(Boolean).join(", ") || undefined}
+          />
+        )}
+        {loan.engineerJob && (
+          <Info
+            label="Pekerjaan engineer"
+            value={
+              jobLinked ? (
+                <Link href={`/engineer/pekerjaan/${loan.engineerJob.id}`} className="underline-offset-4 hover:underline">
+                  {loan.engineerJob.typeLabel} {loan.engineerJob.number}
+                </Link>
+              ) : (
+                `${loan.engineerJob.typeLabel} ${loan.engineerJob.number}`
+              )
+            }
           />
         )}
         {loan.remarks && <Info label="Keperluan (Remarks)" value={loan.remarks} className="sm:col-span-2" />}

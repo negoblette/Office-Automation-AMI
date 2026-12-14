@@ -214,6 +214,8 @@ export const APPROVAL_FLOWS: SeedFlow[] = [
   { scope: "REGULAR", module: "DEMO_LOAN", division: null, steps: [["yosep"]] },
   // Verifikasi hasil Pengecekan Unit oleh engineer (2026-11-20) -> Ko Yosep, lalu Selesai / Tindak lanjut.
   { scope: "REGULAR", module: "DEMO_LOAN_RETURN", division: null, steps: [["yosep"]] },
+  // Pemeriksaan pekerjaan engineer sebelum Selesai / Gagal (2026-12-14) -> Ko Yosep; pekerjaan Ko Yosep sendiri -> Fallback.
+  { scope: "REGULAR", module: "ENGINEER_JOB", division: null, steps: [["yosep"]] },
   // Klaim kesehatan -> Bu Ika; klaim Bu Ika sendiri -> Fallback.
   { scope: "REGULAR", module: "HEALTH", division: null, steps: [["ika"]] },
   { scope: "FALLBACK", module: null, division: null, steps: [["rudy", "leonard"]] },

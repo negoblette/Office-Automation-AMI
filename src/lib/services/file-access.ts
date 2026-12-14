@@ -1,15 +1,18 @@
 // Hak akses unduh file (Tech Spec §8, URD NF-04).
-// File tersimpan sebagai key di Document, Certificate, dan AttendanceAppeal (surat sakit);
-// dokumen kandidat juga di Document.
+// File tersimpan sebagai key di Document, Certificate, AttendanceAppeal (surat sakit), dan EngineerJobStep (hasil
+// pekerjaan engineer); dokumen kandidat juga di Document.
 // Pemilik file = karyawan pemilik data tersebut.
 import type { PrismaClient, Role } from "@/generated/prisma/client";
 import { type FileExtension, MIME_TYPES } from "@/lib/storage/validate";
+import { ENGINEER_DIVISION, SALES_DIVISION } from "./portal";
 
 export type FileOwner = {
   /** null = tidak ada karyawan pemilik (mis. dokumen kandidat) → hanya Admin. */
   employeeId: string | null;
   /** User yang tercantum sebagai approver pengajuan terkait file ini (mis. verifikator sertifikat). */
   approverIds?: string[];
+  /** User lain yang boleh membuka file ini (pekerjaan engineer: engineer yang ditunjuk, sales pemilik, kepala divisi). */
+  viewerIds?: string[];
   fileName: string;
   mimeType: string;
 };
@@ -20,11 +23,11 @@ export type FileAccessRepository = {
 
 /**
  * Admin boleh semua file. Approver (role APPROVER) boleh file pengajuan yang mencantumkan dirinya
- * sebagai approver. Staf hanya file miliknya sendiri.
+ * sebagai approver. Staf hanya file miliknya sendiri, atau file yang mencantumkannya di `viewerIds`.
  */
 export function canAccessFile(user: { id?: string; role: Role; employeeId: string | null }, owner: FileOwner): boolean {
   if (user.role === "ADMIN") return true;
-  if (user.id && owner.approverIds?.includes(user.id)) return true;
+  if (user.id && (owner.approverIds?.includes(user.id) || owner.viewerIds?.includes(user.id))) return true;
   return owner.employeeId !== null && owner.employeeId === user.employeeId;
 }
 
@@ -33,7 +36,7 @@ function mimeOf(key: string): string {
 }
 
 /** Cukup `prisma` atau `tx` dari `$transaction`. */
-export type FileAccessDb = Pick<PrismaClient, "document" | "certificate" | "approvalRequest" | "attendanceAppeal">;
+export type FileAccessDb = Pick<PrismaClient, "document" | "certificate" | "approvalRequest" | "attendanceAppeal" | "engineerJobStep" | "user">;
 
 export function prismaFileAccessRepository(db: FileAccessDb): FileAccessRepository {
   return {
@@ -75,6 +78,25 @@ export function prismaFileAccessRepository(db: FileAccessDb): FileAccessReposito
           select: { steps: { select: { approverIds: true } } },
         });
         return { employeeId: appeal.employeeId, fileName: appeal.fileName ?? key, mimeType: mimeOf(key), approverIds: request?.steps.flatMap((s) => s.approverIds) ?? [] };
+      }
+
+      // Hasil pekerjaan engineer (2026-12-11): engineer yang ditunjuk, sales pemilik opportunity, serta Kepala Divisi
+      // Engineer & Sales (Approver divisinya) — sama dengan yang boleh melihat pekerjaannya.
+      const step = await db.engineerJobStep.findFirst({
+        where: { fileKey: key, job: { opportunity: { deletedAt: null } } },
+        select: { fileName: true, job: { select: { opportunity: { select: { ownerId: true } }, assignees: { select: { userId: true } } } } },
+      });
+      if (step) {
+        const heads = await db.user.findMany({
+          where: { role: "APPROVER", isActive: true, employee: { status: "ACTIVE", division: { in: [ENGINEER_DIVISION, SALES_DIVISION] } } },
+          select: { id: true },
+        });
+        return {
+          employeeId: null,
+          fileName: step.fileName ?? key,
+          mimeType: mimeOf(key),
+          viewerIds: [step.job.opportunity.ownerId, ...step.job.assignees.map((a) => a.userId), ...heads.map((h) => h.id)],
+        };
       }
 
       return null;

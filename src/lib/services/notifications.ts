@@ -14,26 +14,30 @@
 // "ditolak" untuk pemohon). Tambahan khusus user yang ditunjuk Operational (Admin tidak otomatis, 2026-11-19):
 // peminjaman yang disetujui & menunggu disiapkan ("loanqueue") dan yang dalam pengambilan & menunggu Pengecekan Unit
 // ("loanpickup") — aturannya sama dengan antrian approval. Admin: peringatan "belum ada Operational" ("loannoops").
+// Barang pesanan customer (2026-12-11), juga untuk Operational: menunggu barang ("ordergoods") & siap dikirim ("orderdelivery").
 //
 // Portal Sales (2026-12-01): termin pembayaran Win yang jatuh di periode berjalan
-// (`sales-notifications.ts`).
+// (`sales-notifications.ts`). Portal Engineer (2026-12-11): permintaan, penugasan, & hasil pekerjaan
+// (`engineer-notifications.ts`).
 import { Prisma, type PrismaClient, type Role } from "@/generated/prisma/client";
 import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
 import { addDaysIso, daysUntilDue, DUE_SOON_DAYS, dueLabel, dueNotificationStage, followUpWeek, needsFollowUp } from "@/lib/demo-loan";
 import { inventoryEnabled } from "@/lib/features";
-import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
+import { formatDate, fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import { canApprove } from "@/lib/roles";
 import { pendingApprovalIds } from "./approval-queries";
 import { expiryAlerts } from "./dashboard-queries";
 import { loansAwaitingCheck, loansAwaitingOperational } from "./demo-loan-queries";
+import { engineerNotificationItems } from "./engineer-notifications";
 import { getHolidaySyncStatus, holidayNotifyRecipients, listHolidayRuns } from "./holiday-sync";
 import { getOperationalUserIds, inventoryAccess } from "./inventory-access";
+import { orderQueues } from "./order-goods-queries";
 import { salesNotificationItems } from "./sales-notifications";
 
 export type NotificationItem = {
   /** Kunci + versi notifikasi; dipakai untuk menyembunyikan (lihat atas). */
   key: string;
-  kind: "expiry" | "approval" | "rejected" | "loan" | "holiday" | "payment";
+  kind: "expiry" | "approval" | "rejected" | "loan" | "holiday" | "payment" | "engineer";
   title: string;
   detail: string;
   href: string;
@@ -52,7 +56,7 @@ type NotificationUser = { id: string; role: Role; employeeId: string | null; isS
 async function loanQueues(db: PrismaClient, user: NotificationUser): Promise<NotificationItem[]> {
   if (!inventoryEnabled({ isSuperAdmin: Boolean(user.isSuperAdmin) })) return [];
   if (!(await inventoryAccess(db, user)).isOperational) return [];
-  const [toPrepare, toCheck] = await Promise.all([loansAwaitingOperational(db), loansAwaitingCheck(db)]);
+  const [toPrepare, toCheck, orders] = await Promise.all([loansAwaitingOperational(db), loansAwaitingCheck(db), orderQueues(db)]);
   const items: NotificationItem[] = [];
   if (toPrepare.length) {
     items.push({
@@ -76,6 +80,30 @@ async function loanQueues(db: PrismaClient, user: NotificationUser): Promise<Not
       seen: toCheck,
     });
   }
+  // Barang pesanan customer (2026-12-11).
+  if (orders.scheduled.length) {
+    items.push({
+      key: "orderdelivery",
+      kind: "loan",
+      title: `${orders.scheduled.length} barang pesanan dijadwalkan kirim`,
+      detail: `Terdekat ${formatDate(`${orders.scheduled[0].date}T00:00:00Z`)}`,
+      href: "/inventory/pesanan?tab=pengiriman",
+      tone: "info",
+      // Tanggalnya ikut dicatat: jadwal yang diubah engineer memunculkan notifikasi lagi.
+      seen: orders.scheduled.map(({ jobId, date }) => `${jobId}-${date}`),
+    });
+  }
+  if (orders.waiting.length) {
+    items.push({
+      key: "ordergoods",
+      kind: "loan",
+      title: `${orders.waiting.length} pesanan menunggu barang datang`,
+      detail: "Catat di Barang Pesanan begitu barangnya tiba",
+      href: "/inventory/pesanan",
+      tone: "info",
+      seen: orders.waiting,
+    });
+  }
   return items;
 }
 
@@ -92,15 +120,18 @@ async function noOperationalWarning(db: PrismaClient, user: NotificationUser): P
     orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });
-  if (loans.length === 0) return null;
+  const orders = await orderQueues(db);
+  const orderIds = [...new Set([...orders.waiting, ...orders.scheduled.map((order) => order.jobId)])];
+  if (loans.length + orderIds.length === 0) return null;
+  const waiting = [loans.length && `${loans.length} peminjaman`, orderIds.length && `${orderIds.length} barang pesanan`].filter(Boolean).join(" dan ");
   return {
     key: "loannoops",
     kind: "loan",
-    title: "Belum ada Operational untuk peminjaman unit",
-    detail: `${loans.length} peminjaman menunggu Operational — tunjuk di Setting → Inventaris & Rak`,
+    title: loans.length ? "Belum ada Operational untuk peminjaman unit" : "Belum ada Operational untuk barang pesanan",
+    detail: `${waiting} menunggu Operational — tunjuk di Setting → Inventaris & Rak`,
     href: "/setting/inventaris",
     tone: "danger",
-    seen: loans.map((loan) => loan.id),
+    seen: [...loans.map((loan) => loan.id), ...orderIds],
   };
 }
 
@@ -237,7 +268,7 @@ const retentionStart = (now: Date) => new Date(now.getTime() - DISMISSAL_RETENTI
 async function collectNotifications(db: PrismaClient, user: NotificationUser, todayIso: string, now: Date): Promise<NotificationItem[]> {
   const isAdmin = user.role === "ADMIN";
   const since = new Date(now.getTime() - REJECTED_WINDOW_DAYS * DAY_MS);
-  const [expiring, pendingIds, rejected, loanQueueItems, noOperational, loanFollowUp, loanDue, holiday, sales] = await Promise.all([
+  const [expiring, pendingIds, rejected, loanQueueItems, noOperational, loanFollowUp, loanDue, holiday, sales, engineer] = await Promise.all([
     isAdmin ? expiryAlerts(db, todayIso) : user.employeeId ? expiryAlerts(db, todayIso, user.employeeId) : [],
     canApprove(user.role) ? pendingApprovalIds(db, user.id) : [],
     db.approvalRequest.findMany({
@@ -252,6 +283,7 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
     loanDueItems(db, user, todayIso),
     holidayItems(db, user, now),
     salesNotificationItems(db, user, todayIso),
+    engineerNotificationItems(db, user, now),
   ]);
 
   // Sertifikat yang dihapus / peminjaman yang dibatalkan pemohon / perpanjangan yang dibatalkan (atau barang keburu
@@ -259,12 +291,15 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
   const certIds = rejected.filter((r) => r.module === "CERTIFICATE").map((r) => r.entityId);
   const loanIds = rejected.filter((r) => r.module === "DEMO_LOAN").map((r) => r.entityId);
   const extensionIds = rejected.filter((r) => r.module === "DEMO_LOAN_EXTENSION").map((r) => r.entityId);
-  const [deletedCertRows, cancelledLoanRows, cancelledExtensionRows] = await Promise.all([
+  // Pemeriksaan pekerjaan engineer (2026-12-14) yang ditutup karena pekerjaannya dibatalkan / opportunity Lost: bukan dikembalikan.
+  const engineerJobIds = rejected.filter((r) => r.module === "ENGINEER_JOB").map((r) => r.entityId);
+  const [deletedCertRows, cancelledLoanRows, cancelledExtensionRows, closedJobRows] = await Promise.all([
     certIds.length ? db.certificate.findMany({ where: { id: { in: certIds }, deletedAt: { not: null } }, select: { id: true } }) : [],
     loanIds.length ? db.demoLoan.findMany({ where: { id: { in: loanIds }, status: "CANCELLED" }, select: { id: true } }) : [],
     extensionIds.length ? db.demoLoanExtension.findMany({ where: { id: { in: extensionIds }, status: "CANCELLED" }, select: { id: true } }) : [],
+    engineerJobIds.length ? db.engineerJob.findMany({ where: { id: { in: engineerJobIds }, status: { notIn: ["ASSIGNED", "IN_PROGRESS"] } }, select: { id: true } }) : [],
   ]);
-  const cancelled = new Set([...deletedCertRows, ...cancelledLoanRows, ...cancelledExtensionRows].map((row) => row.id));
+  const cancelled = new Set([...deletedCertRows, ...cancelledLoanRows, ...cancelledExtensionRows, ...closedJobRows].map((row) => row.id));
 
   const items: NotificationItem[] = [];
   if (pendingIds.length > 0) {
@@ -280,16 +315,18 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
   }
   // Antrian Operational / peringatan Admin tepat setelah antrian approval, lalu jatuh tempo peminjaman.
   if (noOperational) items.push(noOperational);
-  items.push(...loanQueueItems, ...loanFollowUp, ...loanDue, ...holiday, ...sales);
+  items.push(...loanQueueItems, ...loanFollowUp, ...loanDue, ...engineer, ...holiday, ...sales);
   for (const r of rejected) {
     if (cancelled.has(r.entityId)) continue;
     const meta = APPROVAL_MODULE_META[r.module];
     items.push({
       key: `rejected:${r.id}:${r.completedAt?.getTime() ?? 0}`,
       kind: "rejected",
-      title: `${meta.label} ${r.entityNumber} ditolak`,
+      title: r.module === "ENGINEER_JOB" ? `Pekerjaan ${r.entityNumber} dikembalikan` : `${meta.label} ${r.entityNumber} ditolak`,
       detail:
-        r.module === "DEMO_LOAN_EXTENSION"
+        r.module === "ENGINEER_JOB"
+          ? "Perbaiki sesuai catatan, lalu Selesaikan lagi"
+          : r.module === "DEMO_LOAN_EXTENSION"
           ? "Jatuh tempo tidak berubah"
           : r.module === "DEMO_LOAN_RETURN"
             ? "Cek ulang unit lalu simpan Pengecekan Unit lagi"

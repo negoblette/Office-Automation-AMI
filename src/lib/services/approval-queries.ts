@@ -8,6 +8,8 @@ import { ownershipText } from "@/lib/inventory";
 import { formatDate, formatRupiah, formatTime, toJakartaIsoDate } from "@/lib/format";
 import { overtimeMinutes } from "@/lib/validators/overtime";
 import { EDUCATION_LEVEL_LABEL, LEAVE_TYPE_LABEL, leaveDeductLabel, projectLabel } from "@/lib/labels";
+import { ENGINEER_JOB_TYPE_LABEL, ENGINEER_STEP_STATUS_LABEL, engineerStepDefinition, isBlankStep, jobOutcome } from "@/lib/engineer";
+import { opportunityTitle } from "@/lib/sales";
 import { planDatesLabel, planPeriodLabel, planTimeLabel } from "@/lib/overtime-plan";
 import { canRevoke } from "./approval";
 import { canActOnStep } from "@/lib/roles";
@@ -186,6 +188,19 @@ async function toRows(db: PrismaClient, requests: RequestWithSteps[], viewerId: 
       })
     : [];
   const releaseOf = new Map(releases.map((release) => [release.id, release]));
+  // Pemeriksaan pekerjaan engineer (2026-12-14): hasil, engineer, langkah, kesimpulan. Tanpa harga / nilai opportunity.
+  const jobIds = requests.filter((r) => r.module === "ENGINEER_JOB").map((r) => r.entityId);
+  const engineerJobs = jobIds.length
+    ? await db.engineerJob.findMany({
+        where: { id: { in: jobIds } },
+        include: {
+          opportunity: { select: { name: true, customer: { select: { name: true } } } },
+          assignees: { orderBy: { assignedAt: "asc" }, select: { user: { select: { email: true, employee: { select: { fullName: true } } } } } },
+          steps: { orderBy: { sortOrder: "asc" }, select: { code: true, status: true, date: true, note: true, fileKey: true } },
+        },
+      })
+    : [];
+  const engineerJobOf = new Map(engineerJobs.map((job) => [job.id, job]));
 
   return requests.map((request) => ({
     id: request.id,
@@ -311,6 +326,26 @@ async function toRows(db: PrismaClient, requests: RequestWithSteps[], viewerId: 
           ]
             .filter(Boolean)
             .join("\n"),
+          file: null,
+        };
+      }
+      const engineerJob = engineerJobOf.get(request.entityId);
+      if (request.module === "ENGINEER_JOB" && engineerJob) {
+        const typeLabel = ENGINEER_JOB_TYPE_LABEL[engineerJob.type];
+        const title = opportunityTitle(engineerJob.opportunity.customer.name, engineerJob.opportunity.name);
+        const failed = engineerJob.steps.find((step) => step.status === "FAILED");
+        const outcome = jobOutcome(engineerJob.type, engineerJob.result, failed?.code) ?? "Selesai";
+        const stepLine = (step: (typeof engineerJob.steps)[number]) =>
+          `${engineerStepDefinition(engineerJob.type, step.code).fullLabel}: ${isBlankStep(step) ? "belum disentuh" : ENGINEER_STEP_STATUS_LABEL[step.status]}`;
+        return {
+          headline: `${typeLabel} · ${title} · ${outcome}`,
+          summary: [
+            `${typeLabel} — ${title}`,
+            `Engineer: ${engineerJob.assignees.map(({ user }) => user.employee?.fullName ?? user.email).join(", ") || "—"}`,
+            `Hasil: ${outcome}`,
+            ...engineerJob.steps.map(stepLine),
+            `${engineerJob.result === "FAILED" ? "Alasan" : "Kesimpulan"}: ${engineerJob.conclusion ?? "—"}`,
+          ].join("\n"),
           file: null,
         };
       }

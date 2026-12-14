@@ -12,12 +12,12 @@ import { listDivisions } from "@/lib/services/division";
 import { inventoryAccess } from "@/lib/services/inventory-access";
 import { getNotifications } from "@/lib/services/notifications";
 import { canUseOvertime } from "@/lib/services/overtime";
-import { isSalesEmployee } from "@/lib/services/portal";
+import { isEngineerEmployee, isSalesEmployee } from "@/lib/services/portal";
 import { cn } from "@/lib/utils";
 
 /**
- * Shell aplikasi (sidebar + topbar) untuk portal Umum `(main)` dan Portal Sales `(sales)`, 2026-12-01 — yang berbeda
- * hanya isi menu (`portal`). Guard tetap dipanggil di layout & setiap page.
+ * Shell aplikasi (sidebar + topbar) untuk portal Umum `(main)`, Portal Sales `(sales)`, dan Portal Engineer `(engineer)` —
+ * yang berbeda hanya isi menu (`portal`). Guard tetap dipanggil di layout & setiap page.
  *
  * Tampilan: sidebar di atas latar bertitik, topbar + konten di satu lembar putih membulat.
  * `overflow-clip` (bukan hidden) supaya topbar tetap sticky terhadap layar.
@@ -36,12 +36,15 @@ export async function AppShell({
 }) {
   const badges = canApprove(user.role) ? { "/approval": await countPendingApprovals(prisma, user.id) } : undefined;
   const divisions = (await listDivisions(prisma, { includeInactive: true })).map((d) => ({ code: d.code, name: d.name, isActive: d.isActive }));
+  const inventory = inventoryEnabled(user) ? await inventoryAccess(prisma, user) : null;
   const viewer: NavViewer = {
     role: user.role,
     isSuperAdmin: user.isSuperAdmin,
     canOvertime: await canUseOvertime(prisma, user.employeeId),
-    canInventory: inventoryEnabled(user) && (await inventoryAccess(prisma, user)).canView,
+    canInventory: Boolean(inventory?.canView),
+    canManageInventory: Boolean(inventory?.canManage),
     canSales: await isSalesEmployee(prisma, user.employeeId), // menu "Portal Sales": akun Sales saja
+    canEngineer: await isEngineerEmployee(prisma, user.employeeId), // menu "Portal Engineer": akun Engineer saja
     portal,
     nightLocked,
   };

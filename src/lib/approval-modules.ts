@@ -22,6 +22,8 @@ export const APPROVAL_MODULE_META: Record<ApprovalModule, { label: string; path:
   // 2026-12-08: unit yang sudah kembali diselesaikan lebih dulu — entityId = id verifikasi; halaman ini meneruskan ke
   // peminjamannya.
   DEMO_LOAN_RELEASE: { label: "Verifikasi Pengembalian Sebagian", path: (id) => `/inventory/peminjaman/pengembalian/${id}` },
+  // 2026-12-14: pekerjaan engineer diperiksa Kepala Divisi Engineer (Ko Yosep) sebelum Selesai / Gagal — entityId = id pekerjaan.
+  ENGINEER_JOB: { label: "Pemeriksaan Pekerjaan Engineer", path: (id) => `/engineer/pekerjaan/${id}` },
 };
 
 /**
@@ -36,6 +38,7 @@ const ENTITY_DETAIL_MODULES: readonly ApprovalModule[] = [
   "DEMO_LOAN_EXTENSION",
   "DEMO_LOAN_RETURN",
   "DEMO_LOAN_RELEASE",
+  "ENGINEER_JOB",
 ];
 
 /** Tujuan klik nomor pengajuan di antrian / monitor approval. */

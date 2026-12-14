@@ -8,7 +8,7 @@ import { type AuthRepository, verifyCredentials } from "@/lib/services/auth";
 import { enqueueSecurityAlert, enqueueSecurityNotice } from "@/lib/mail/security-emails";
 import { isLoginLocked, recordLoginFailure } from "@/lib/services/login-throttle";
 import { verifyLoginMfa } from "@/lib/services/mfa";
-import { canUseSalesPortal } from "@/lib/services/portal";
+import { canUsePortal, isPortal } from "@/lib/services/portal";
 import { checkPrivilegedLoginFailures } from "@/lib/services/security-monitor";
 import { loginSchema } from "@/lib/validators/auth";
 import { authConfig } from "./config";
@@ -79,9 +79,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           throw new MfaInvalidError();
         }
 
-        // Portal (2026-12-01): Login Sales hanya untuk divisi Sales & Admin. Dicek setelah password & MFA benar supaya
+        // Portal (2026-12-01): Login Sales / Engineer hanya untuk divisinya & Admin. Dicek setelah password & MFA benar supaya
         // divisi akun tidak bisa ditebak tanpa kredensial; tidak dihitung sebagai login gagal.
-        if (credentials.portal === "sales" && !(await canUseSalesPortal(prisma, result.user))) throw new PortalDeniedError();
+        if (isPortal(credentials.portal) && !(await canUsePortal(prisma, credentials.portal, result.user))) throw new PortalDeniedError();
 
         await prisma.$transaction(async (tx) => {
           await tx.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });

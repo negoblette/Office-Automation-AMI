@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser, homePathFor } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
-import { canUseSalesPortal, isPortal } from "@/lib/services/portal";
+import { canUsePortal, isPortal, PORTAL_HOME } from "@/lib/services/portal";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Masuk" };
@@ -22,12 +22,13 @@ function toInternalPath(value: string | string[] | undefined): string | undefine
 const PORTAL_TEXT = {
   umum: { title: "Masuk ke akun Anda", description: "Absensi, reimburse, cuti, kesehatan, dan pengajuan lainnya." },
   sales: { title: "Login Sales", description: "Portal Sales — khusus karyawan divisi Sales dan Admin." },
+  engineer: { title: "Login Engineer", description: "Portal Engineer — khusus karyawan divisi Engineer dan Admin." },
 } as const;
 
 /**
  * Halaman login per portal (2026-12-01): Umum (default) → dashboard biasa; Sales (`?portal=sales`) → Portal Sales,
- * hanya divisi Sales & Admin (dicek saat login); Engineer belum tersedia. Satu path `/login` supaya tetap satu-satunya
- * halaman publik (`isPublicPath`) dan terkena batas login nginx.
+ * hanya divisi Sales & Admin (dicek saat login); Engineer (`?portal=engineer`, 2026-12-11) → Portal Engineer, hanya divisi
+ * Engineer & Admin. Satu path `/login` supaya tetap satu-satunya halaman publik (`isPublicPath`) dan terkena batas login nginx.
  */
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { callbackUrl, pesan, portal: portalParam } = await searchParams;
@@ -38,7 +39,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const user = await getCurrentUser();
   if (user) {
     const ready = !user.mustChangePassword && !user.mustSetupMfa;
-    redirect(ready && portal === "sales" && (await canUseSalesPortal(prisma, user)) ? "/sales" : homePathFor(user));
+    redirect(ready && portal && (await canUsePortal(prisma, portal, user)) ? PORTAL_HOME[portal] : homePathFor(user));
   }
 
   const text = PORTAL_TEXT[portal ?? "umum"];
@@ -58,7 +59,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <div className="overflow-hidden rounded-2xl bg-card shadow-card">
           <div className="p-6 sm:p-8">
             <div className="mb-6 space-y-1">
-              {portal && <p className="text-xs font-bold tracking-widest text-primary uppercase">Portal {portal === "sales" ? "Sales" : ""}</p>}
+              {portal && <p className="text-xs font-bold tracking-widest text-primary uppercase">Portal {portal === "sales" ? "Sales" : "Engineer"}</p>}
               <h2 className="text-lg font-semibold text-foreground">{text.title}</h2>
               <p className="text-sm text-muted-foreground">{text.description}</p>
             </div>
@@ -70,14 +71,11 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             <LoginForm key={portal ?? "umum"} callbackUrl={toInternalPath(callbackUrl)} portal={portal} />
           </div>
 
-          {/* Pilihan portal (seperti "Login as Staff / Super Admin"): Umum default, Sales, Engineer menyusul. */}
+          {/* Pilihan portal (seperti "Login as Staff / Super Admin"): Umum default, Sales, Engineer. */}
           <nav aria-label="Pilih portal login" className="flex flex-col border-t border-border bg-muted/40 text-xs font-semibold tracking-wider uppercase">
             {portal && <PortalLink href="/login">Login Umum</PortalLink>}
             {portal !== "sales" && <PortalLink href="/login?portal=sales">Login sebagai Sales</PortalLink>}
-            <span aria-disabled className="flex min-h-11 items-center justify-center gap-2 border-t border-border px-4 text-muted-foreground/60 first:border-t-0">
-              Login sebagai Engineer
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] tracking-normal normal-case">segera hadir</span>
-            </span>
+            {portal !== "engineer" && <PortalLink href="/login?portal=engineer">Login sebagai Engineer</PortalLink>}
           </nav>
         </div>
 

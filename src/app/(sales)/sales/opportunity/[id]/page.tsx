@@ -23,8 +23,10 @@ import {
   SALES_STAGE_LABEL,
   termCogsSplit,
 } from "@/lib/sales";
+import { listOpportunityJobs } from "@/lib/services/engineer-job";
 import { getOpportunity } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
+import { EngineerJobs } from "./engineer-jobs";
 import { DeleteOpportunityButton, StageStepper, StatusActions } from "./opportunity-controls";
 
 export const metadata: Metadata = { title: "Detail Opportunity" };
@@ -47,6 +49,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
   const { id } = await params;
   const opportunity = await getOpportunity(prisma, user, id);
   if (!opportunity) notFound();
+  const engineerJobs = await listOpportunityJobs(prisma, opportunity.id);
   // Tagihan (invoice per termin, 2026-12-04): setiap termin item; item tanpa termin = satu tagihan seluruh nilainya.
   const bills = opportunity.items
     .flatMap((item) =>
@@ -194,6 +197,8 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
           )}
         </dl>
       </section>
+
+      <EngineerJobs opportunityId={opportunity.id} stage={opportunity.stage} status={opportunity.status} jobs={engineerJobs} />
 
       <TableScroll as="section" label="Item opportunity" className="rounded-2xl bg-card shadow-card">
         <table className="w-full min-w-[1080px] text-sm">

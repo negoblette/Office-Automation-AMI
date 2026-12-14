@@ -68,6 +68,7 @@ src/
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
     (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, target/, laporan/, item/ (Admin)
+    (engineer)/engineer/ # Portal Engineer (2026-12-11), divisi Engineer & Admin: dashboard, pekerjaan/, pekerjaan/[id], opportunity/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -159,7 +160,7 @@ dan email login akun pemegang kunci hanya boleh diubah super admin (super admin 
 kunci mengikuti email login. WAJIB dipanggil di setiap jalur baru yang mengubah akun (Setting → User, form karyawan, kandidat).
 Setting → User menampilkan "Pemegang kunci" tanpa tombol bagi Admin biasa. Dev (`seedAll`) tidak punya super admin.
 
-**Approval (dipakai Reimburse, Cuti, Kesehatan, Expense, Sertifikat, Appeal absensi, Overtime):**
+**Approval (dipakai Reimburse, Cuti, Kesehatan, Expense, Sertifikat, Appeal absensi, Overtime, Peminjaman Unit, Pemeriksaan Pekerjaan Engineer):**
 1. Ambil flow REGULAR sesuai `module` + `division` pemohon (division null = semua).
 2. Flow tanpa level → langsung APPROVED (mis. cuti divisi Direktur).
 3. Pemohon dikeluarkan dari level yang memuat dirinya (Darwin → Leonard, Ika → Leonard); level tanpa approver lain → SKIPPED.
@@ -304,7 +305,7 @@ tanggal masuk/keluar — hanya boleh diisi/diubah Admin (tidak ada di `employeeS
 berjalan tidak bisa dinonaktifkan, diturunkan ke Staf, atau di-resign (`assertCanLoseApproverRights`).
 
 **Portal login (2026-12-01):** `/login` = Umum (default → dashboard biasa); `/login?portal=sales` = Login Sales → Portal Sales
-(`src/app/(sales)/sales`, shell sama `AppShell`, menu `SALES_NAV_GROUPS`); Engineer tampil "segera hadir". Portal Sales hanya
+(`src/app/(sales)/sales`, shell sama `AppShell`, menu `SALES_NAV_GROUPS`); `/login?portal=engineer` → Portal Engineer (2026-12-11). Portal Sales hanya
 Admin & karyawan aktif divisi `SALES` (`canUseSalesPortal`, `services/portal.ts`): dicek di `authorize` setelah password & MFA
 benar (`portal_denied`, bukan login gagal) dan di setiap halaman (`requireSalesPortal`). Menu "Portal Sales" di Dashboard Umum hanya untuk akun
 Sales (`isSalesEmployee`; Admin tetap bisa lewat Login Sales); Portal Sales punya "Dashboard Umum". Tetap satu path publik `/login` (portal lewat query).
@@ -359,7 +360,7 @@ di dialog Tambah/Ubah Perusahaan & tampil di Customer & Project.
 **Ringkasan isian belum lengkap (2026-12-04):** `FormErrorSummary` (`components/form/form-error-summary.tsx`) tampil setelah
 Simpan gagal di semua `FormDialog` & form opportunity — daftar field (label dari DOM `label[for]`/legend) + pesan, klik → loncat.
 Nominal kosong → "Nominal wajib diisi", tanggal kosong → "Tanggal wajib diisi" (`validators/common.ts`).
-**Portal di Dashboard Umum (2026-12-04):** tombol Portal Sales (akun Sales & Admin) dan Portal Engineer "segera hadir" (divisi
+**Portal di Dashboard Umum (2026-12-04):** tombol Portal Sales (akun Sales & Admin) dan Portal Engineer (divisi
 Engineer & Admin) di kepala Dashboard (`PortalShortcuts`).
 **Portal Sales — Aktivitas: DIHAPUS (2026-12-11, permintaan user).** Halaman `/sales/aktivitas`, menu, bagian di Dashboard Sales &
 detail contact/opportunity, service, validator, dan notifikasinya dibuang. Tabel `SalesActivity` (+ enum) masih ada di schema/DB
@@ -405,6 +406,75 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
 - **Database Item** (`SalesCatalogItem`, `services/sales-catalog.ts`, `/sales/item`): hanya Admin yang melihat & mengisi (tanpa harga), soft
   delete; menjadi saran nama barang di form opportunity (mengisi SKU, jenis, vendor), mengetik sendiri tetap boleh.
 
+**Portal Engineer — presales & Implementation (2026-12-11):** `EngineerJob` (`services/engineer-job.ts`, aturan langkah di `lib/engineer.ts`,
+nomor `ENG/YYYY/MM/NNNN`) = bantuan yang diminta Sales dari detail opportunity: Introduce / PoC / Tender (presales), lalu Implementation.
+**Paket opsional, bukan alur wajib** (customer yang hanya beli barang = tanpa pekerjaan). Alur: Sales meminta (presales: status Pending &
+stage ≥ Presentasi / Demo; Implementation: setelah Win; `requestableJobTypes`) → **Kepala Divisi Engineer** (Approver divisi Engineer) atau Admin menunjuk engineer (`leadsEngineers`, boleh
+beberapa) → engineer mengisi langkah (`ENGINEER_JOB_STEPS`: tanggal, catatan, satu PDF; boleh tidak berurutan) → Selesaikan dengan
+kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dikunci oleh pekerjaan ini.
+- **Pemeriksaan sebelum Selesai (2026-12-14, `services/engineer-job-review.ts`):** Selesaikan / Tender Gagal / PoC Tidak Berhasil →
+  status `REVIEW` ("Menunggu diperiksa") + approval modul `ENGINEER_JOB` (flow sendiri, awal Ko Yosep — migrasi menyalin flow
+  DEMO_LOAN_RETURN; pekerjaan Ko Yosep sendiri → Fallback; flow tanpa level = langsung Selesai). Selama diperiksa langkah terkunci,
+  target & timer berhenti di `EngineerJob.submittedAt` (`clockDateOf`), tidak dihitung "Tanpa kabar", dan Sales belum melihat hasil /
+  kesimpulan (`forSales`). Setujui → Selesai (`completedAt` = waktu disetujui, langkah kosong baru jadi Dilewati) + lonceng Sales seperti
+  biasa. **Kembalikan** (tombol Tolak dengan kata "Kembalikan", alasan wajib) → Dikerjakan lagi, langkah gagal jadi Belum selesai,
+  kesimpulan lama mengisi dialog; diselesaikan lagi = approval baru dari level 1 (`startJobReview` menghapus approval lama).
+  Batal / opportunity Lost / dihapus selama diperiksa → pemeriksaannya ditutup REJECTED "Dibatalkan: …" (`withdrawJobReview`, bukan
+  "dikembalikan"). Tanpa batalkan persetujuan setelah final — pakai "Buka lagi". Urutan kunci: pengajuan → (opportunity →) pekerjaan;
+  Lost/hapus: opportunity → pengajuan → pekerjaan. Pekerjaan yang sudah Selesai sebelum fitur ini tidak berubah.
+- **Tender memuat langkah PoC** (RFP, proposal, klarifikasi, lalu Sizing s.d. Report; `group: "PoC"`); nego tetap di stage Sales. Jenis
+  yang sama tidak bisa dobel selama berjalan, dan PoC terpisah tidak bisa diminta selama ada Tender berjalan (`blockedJobTypes`).
+- **Implementation:** Barang datang → Staging (update versi & konfigurasi) → Pengiriman → Implementasi (pasang dan uji) → Transfer knowledge /
+  report. Tidak otomatis dibuat saat Win. Tanpa hasil lolos / gagal (`hasJobResult`), hanya kesimpulan. Barang datang & Pengiriman diisi
+  **Operational** (`EngineerStepDefinition.operational`; engineer hanya bisa melewatinya); selama menunggu Operational (`stepProgress`)
+  pekerjaan tidak dihitung "Tanpa kabar".
+- **Barang pesanan** (`services/order-goods.ts` + `order-goods-queries.ts`, Inventaris → Barang Pesanan `/inventory/pesanan`): barang yang
+  dibeli untuk opportunity Win, diterima Operational (`OrderReceipt` + `OrderReceiptItem`, cetak `/cetak/barang-pesanan/[id]`), boleh
+  bertahap. Sengaja terpisah dari `GoodsReceipt`: barang milik customer TIDAK masuk Daftar Unit. Tertaut ke opportunity, jadi customer tanpa
+  Implementation tetap bisa dicatat. Ditandai lengkap → langkah Barang datang selesai (`syncArrivalStep`). Admin hanya melihat & menghapus
+  yang salah catat (alasan wajib, soft delete). Harga tidak tampil di sini. Detail per pesanan `/inventory/pesanan/[id]` (id = opportunity,
+  `getOrderDetail`) dan bagian Barang di pekerjaan engineer memakai komponen yang sama (`components/shared/order-goods-detail.tsx`): dipesan
+  vs datang (`matchOrderItems`, dicocokkan lewat nama), tiap penerimaan + SN, dan riwayat dari AuditLog (`order-goods-history.ts`).
+- **Jadwal & timer Implementation:** barang datang → engineer Atur Jadwal kirim & pasang (`scheduleImplementation`,
+  `EngineerJobStep.plannedDate`) → Operational menandai Sudah Dikirim (`markOrderSent`, butuh jadwal) → `EngineerJob.dueDate` = tanggal kirim +
+  hari di Setting → Engineer (`AppSetting engineer.timers.implementationDays`, default 30). Mengubah Setting tidak menggeser batas yang sudah
+  berjalan; batalkan kirim = timer berhenti; pengiriman dilewati = tanpa timer. Keadaan barang (`goodsStage`: belum datang / sebagian /
+  sudah datang / siap dikirim / sudah dikirim / siap dipasang / terpasang) tampil di pekerjaan, Dashboard Engineer, dan opportunity.
+  **Nanti ada dua timer:** saat fitur centang "PO sudah dibuat" ada, timer pertama (menunggu barang datang) otomatis mulai dari centang itu;
+  timer Implementation ini yang kedua, hanya bila butuh implementasi.
+- **Semua langkah boleh dilewati:** tombol Lewati (satu langkah / "Lewati PoC") hanya untuk langkah yang belum disentuh. Selesaikan butuh
+  minimal satu langkah Selesai dan tidak ada langkah setengah terisi (`completionBlocker`); yang belum disentuh otomatis Dilewati.
+- **Hasil** (`EngineerJob.result`): Selesaikan = Tender Lolos teknis / PoC Berhasil (bila Pelaksanaan PoC selesai); "Tender Gagal" / "PoC
+  Tidak Berhasil" bisa di langkah mana pun, alasan wajib (langkahnya berstatus FAILED), keduanya diperiksa dulu. Opportunity **tidak**
+  otomatis Lost: setelah diperiksa Sales mendapat lonceng + pesan di bagian Pekerjaan Engineer pada opportunity-nya, lalu memutuskan sendiri.
+- Opportunity Lost → tender yang sudah dikerjakan tercatat Gagal di langkah berjalan dengan alasan Lost, langsung tanpa pemeriksaan
+  (`recordJobFailure`); pekerjaan lain, dan semua pekerjaan bila opportunity dihapus, Dibatalkan (`engineer-job-close.ts`).
+- Batal: Sales yang melihat opportunity-nya atau Kepala Divisi Engineer (alasan wajib, tidak bisa dibuka lagi); pekerjaan selesai / gagal
+  bisa dibuka lagi oleh Kepala Divisi.
+- Engineer hanya melihat pekerjaan yang ditugaskan kepadanya dan **tidak pernah melihat harga, COGS, termin, nilai, atau catatan
+  opportunity** (`detailSelect`). File langkah dibuka lewat `FileOwner.viewerIds` (engineer yang ditunjuk, sales pemilik, Kepala Divisi
+  Engineer & Sales). Urutan kunci: opportunity → pekerjaan.
+- Lonceng (`engineer-notifications.ts`): antrian permintaan (Kepala Divisi), penugasan baru (engineer), selesai / gagal / dibatalkan (sales,
+  dan engineer bila ditutup gagal / dibatalkan orang lain); Implementation: barang datang, barang dikirim, timer H-7 / lewat (engineer &
+  Kepala Divisi). Operational mendapat antrian barang pesanan & pengiriman di `notifications.ts`.
+- **Dashboard Engineer** (`/engineer`, `services/engineer-dashboard.ts`; daftar pekerjaan di `/engineer/pekerjaan`): Kepala Divisi & Admin
+  melihat semua — antrian (langsung tunjuk), beban per engineer, posisi per langkah, pelacakan pekerjaan berjalan, rekap per tahun kalender
+  (`?tahun=`), aktivitas terbaru; engineer lain hanya pekerjaannya sendiri. "Tanpa kabar" = tidak ada isian ≥ `STALE_DAYS` (7) hari.
+  Rata-rata lama pengerjaan presales dan Implementation dipisah.
+- **Per Opportunity** (`/engineer/opportunity` & `/[id]`, `services/engineer-opportunity.ts`, 2026-12-14): semua pekerjaan satu opportunity
+  dalam satu jalur (Introduce → PoC → Tender → Implementation), posisi sekarang, terlambat / tanpa kabar / timer, isi langkah, unit demo,
+  barang, dan riwayat gabungan (pekerjaan + barang pesanan + perubahan stage Sales tanpa nominal & alasan Lost). Hak lihat sama dengan daftar
+  pekerjaan (`loadEngineerJobs`): engineer biasa hanya opportunity & pekerjaan yang ditugaskan kepadanya (keputusan user). Dari pekerjaan,
+  Dashboard, dan daftar Pekerjaan ada tautan ke halaman ini.
+- **Pinjam unit demo dari PoC** (`services/engineer-loan.ts`, `/engineer/pekerjaan/[id]/pinjam-unit`): satu data, dua pintu — yang dibuat
+  tetap peminjaman Inventaris biasa (`createDemoLoan`: nomor PTF, stok, approval DEMO_LOAN, langkah Operational), hanya ditautkan lewat
+  `DemoLoan.engineerJobId`, kegunaan selalu POC. Oleh engineer yang ditunjuk, Kepala Divisi Engineer, atau Admin, selama pekerjaan berjalan &
+  PoC-nya tidak dilewati (`canBorrowUnits`); tidak wajib, boleh beberapa. Menutup pekerjaan tidak mengubah peminjamannya (aturan menutup PoC
+  saat unit belum kembali belum diputuskan user). Pengajuan lama dari menu Inventaris tetap ada.
+- Portal ikut kunci jam malam Engineer. Belum dibuat: Support (ditunda), pengiriman bertahap (ditunda), PO ke vendor + timer tunggu
+  barang (ditunda; default 30 hari, ditambahkan ke Setting → Engineer). Keputusan PO (2026-12-14): yang mencentang "PO sudah dibuat" =
+  Sales atau Admin; satu opportunity = satu PO / satu timer walau barangnya dari beberapa distributor (vendor per item); perlu nomor
+  PO atau tidak belum diputuskan.
 **Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
 termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)
 untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).
@@ -481,6 +551,7 @@ kondisi baru). Aturan tahan unit `heldLoanItemWhere` WAJIB menyaring `releasedAt
 "Selesaikan Tindak Lanjut" sekaligus diblok. Detail: Tech Spec §6 Peminjaman (`services/demo-loan-release.ts`).
 **Nomor form inventaris (2026-12-08):** barang **keluar** dari AMI = **PTF** (peminjaman ke customer + pengembalian ke principal /
 distributor, satu counter `PTF`), barang **masuk** = **HAF** (penerimaan barang + pengambilan peminjaman, counter `HAF`).
+Barang pesanan customer (`OrderReceipt`, 2026-12-11) sementara ikut HAF yang sama — **keputusan user masih menggantung**, tanyakan lagi.
 `GoodsReturn.number` (dulu `hafNumber`); pengembalian lama tetap bernomor HAF & dicetak sebagai HAF (`goodsReturnFormKind`). Lembar
 PTF bersama: `components/print/trial-form-sheet.tsx` ("Lend To" / "Return To").
 **Hapus peminjaman & penerimaan (2026-12-08, membersihkan data uji coba di produksi):** hanya **Admin**, alasan wajib, soft delete

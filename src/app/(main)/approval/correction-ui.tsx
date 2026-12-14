@@ -270,23 +270,28 @@ export function CorrectionList({ corrections, className, compact = false }: { co
 }
 
 /** "Tolak" (2026-10-12, OI-05): alasan wajib; pemohon mendapat email untuk merevisi & mengajukan ulang. */
-export function RejectButton({ requestId, label }: { requestId: string; label: string }) {
+/** Tolak pengajuan. `returns` = pemeriksaan pekerjaan engineer (2026-12-14): "Kembalikan" untuk diperbaiki, bukan ditolak. */
+export function RejectButton({ requestId, label, returns = false }: { requestId: string; label: string; returns?: boolean }) {
   return (
     <FormDialog
       trigger={
         <Button size="sm" variant="outline" className="text-danger">
-          <Ban aria-hidden /> Tolak
+          {returns ? <Undo2 aria-hidden /> : <Ban aria-hidden />} {returns ? "Kembalikan" : "Tolak"}
         </Button>
       }
-      title={`Tolak ${label}`}
-      description="Pemohon bisa merevisi lalu mengajukan ulang; approval dimulai lagi dari level 1."
+      title={`${returns ? "Kembalikan" : "Tolak"} ${label}`}
+      description={
+        returns
+          ? "Engineer memperbaiki sesuai catatan lalu menyelesaikan lagi; pemeriksaan dimulai lagi dari level 1."
+          : "Pemohon bisa merevisi lalu mengajukan ulang; approval dimulai lagi dari level 1."
+      }
       schema={revokeFormSchema}
       defaults={{ reason: "" }}
-      submitLabel="Tolak Pengajuan"
-      successMessage="Pengajuan ditolak"
+      submitLabel={returns ? "Kembalikan" : "Tolak Pengajuan"}
+      successMessage={returns ? "Pekerjaan dikembalikan ke engineer" : "Pengajuan ditolak"}
       action={(values) => rejectAction({ requestId, reason: values.reason })}
     >
-      <TextareaField name="reason" label="Alasan penolakan" required />
+      <TextareaField name="reason" label={returns ? "Yang perlu diperbaiki" : "Alasan penolakan"} required />
     </FormDialog>
   );
 }

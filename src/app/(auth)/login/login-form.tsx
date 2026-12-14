@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { type LoginInput, loginSchema } from "@/lib/validators/auth";
 import { loginAction } from "./actions";
 
-/** `portal` (2026-12-01): "sales" = Login Sales; kosong = login Umum. */
+/** `portal` (2026-12-01): "sales" = Login Sales, "engineer" = Login Engineer; kosong = login Umum. */
 export function LoginForm({ callbackUrl, portal }: { callbackUrl?: string; portal?: string }) {
   const [serverError, setServerError] = useState<string | null>(null);
   // Langkah kedua (MFA, hardening Tahap 5): password benar → minta kode authenticator / kode cadangan.

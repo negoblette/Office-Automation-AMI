@@ -16,6 +16,8 @@ export const DOCUMENT_PREFIX = {
   OVERTIME_PLAN: "OVP",
   /** Opportunity Portal Sales (2026-12-01). */
   SALES_OPPORTUNITY: "OPP",
+  /** Pekerjaan engineer (Portal Engineer, 2026-12-11). */
+  ENGINEER_JOB: "ENG",
 } as const;
 
 export type DocumentPrefix = (typeof DOCUMENT_PREFIX)[keyof typeof DOCUMENT_PREFIX];

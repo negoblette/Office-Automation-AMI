@@ -158,22 +158,36 @@ async function partlyApproved(tx: Tx, loanId: string) {
  * Kirim `notifications` (email approval) setelah commit.
  */
 export async function submitDemoLoan(db: PrismaClient, actor: LoanActor, input: DemoLoanInput, today = toJakartaIsoDate()) {
-  return db.$transaction(async (tx) => {
-    await assertCanView(tx, actor);
-    assertStartDate(input.startDate, today);
-    await assertPic(tx, input.picId);
-    const units = await loadAvailableUnits(tx, input.assetIds);
-    const unitOwner = LOAN_OWNER;
-    // Tahun nomor = tanggal pengajuan (Jakarta); segmen ketiga = pemilik unit.
-    const number = await nextTrialFormNumber(tx, unitOwner, fromIsoDate(today));
-    const loan = await tx.demoLoan.create({
-      data: { ...(await loanData(tx, input)), number, unitOwner, requesterId: actor.id, submittedAt: new Date(), items: { create: units.map(itemData) } },
-      include: { items: true },
-    });
-    await logAudit(tx, { actorId: actor.id, action: "CREATE", entity: "DemoLoan", entityId: loan.id, after: loan });
-    const approval = await buildApproval(tx, { module: "DEMO_LOAN", entityId: loan.id, entityNumber: number, requesterId: actor.id });
-    return { loanId: loan.id, number, status: approval.status, notifications: approval.notifications as ApprovalNotification[] };
+  return db.$transaction((tx) => createDemoLoan(tx, actor, input, today));
+}
+
+/**
+ * Isi `submitDemoLoan` di dalam transaksi pemanggil. `engineerJobId` = diajukan dari pekerjaan PoC / Tender di Portal
+ * Engineer (`engineer-loan.ts`, 2026-12-11); nomor, stok, dan approval-nya sama.
+ */
+export async function createDemoLoan(tx: Tx, actor: LoanActor, input: DemoLoanInput, today: string, engineerJobId: string | null = null) {
+  await assertCanView(tx, actor);
+  assertStartDate(input.startDate, today);
+  await assertPic(tx, input.picId);
+  const units = await loadAvailableUnits(tx, input.assetIds);
+  const unitOwner = LOAN_OWNER;
+  // Tahun nomor = tanggal pengajuan (Jakarta); segmen ketiga = pemilik unit.
+  const number = await nextTrialFormNumber(tx, unitOwner, fromIsoDate(today));
+  const loan = await tx.demoLoan.create({
+    data: {
+      ...(await loanData(tx, input)),
+      number,
+      unitOwner,
+      requesterId: actor.id,
+      submittedAt: new Date(),
+      engineerJobId,
+      items: { create: units.map(itemData) },
+    },
+    include: { items: true },
   });
+  await logAudit(tx, { actorId: actor.id, action: "CREATE", entity: "DemoLoan", entityId: loan.id, after: loan });
+  const approval = await buildApproval(tx, { module: "DEMO_LOAN", entityId: loan.id, entityNumber: number, requesterId: actor.id });
+  return { loanId: loan.id, number, status: approval.status, notifications: approval.notifications as ApprovalNotification[] };
 }
 
 /**
@@ -509,7 +523,7 @@ export const getTrialFormCounter = (db: PrismaClient, at: Date = new Date()) => 
 /**
  * Urutan tertinggi yang sudah dipakai form `kind` tahun `year`. PTF = barang keluar dari AMI: peminjaman + pengembalian
  * ke principal / distributor (sejak 2026-12-08). HAF = barang masuk: pengambilan peminjaman + penerimaan barang
- * (2026-11-20), ditambah pengembalian lama yang masih bernomor HAF. Nomor pengembalian dibaca dengan parser jenisnya,
+ * (2026-11-20) + barang pesanan customer (2026-12-11), ditambah pengembalian lama yang masih bernomor HAF. Nomor pengembalian dibaca dengan parser jenisnya,
  * jadi nomor PTF tidak terhitung di HAF dan sebaliknya.
  */
 async function highestUsedSequence(tx: Tx, kind: FormKind, year: number): Promise<number> {
@@ -519,11 +533,12 @@ async function highestUsedSequence(tx: Tx, kind: FormKind, year: number): Promis
     const loans = await tx.demoLoan.findMany({ where: { number: thisYear }, select: { number: true } });
     return Math.max(0, ...[...loans, ...returns].map((row) => parseTrialFormNumber(row.number)?.sequence ?? 0));
   }
-  const [loans, receipts] = await Promise.all([
+  const [loans, receipts, orders] = await Promise.all([
     tx.demoLoan.findMany({ where: { hafNumber: thisYear }, select: { hafNumber: true } }),
     tx.goodsReceipt.findMany({ where: { hafNumber: thisYear }, select: { hafNumber: true } }),
+    tx.orderReceipt.findMany({ where: { hafNumber: thisYear }, select: { hafNumber: true } }),
   ]);
-  const hafNumbers = [...loans.map((loan) => loan.hafNumber), ...receipts.map((receipt) => receipt.hafNumber), ...returns.map((row) => row.number)];
+  const hafNumbers = [...loans.map((loan) => loan.hafNumber), ...[...receipts, ...orders].map((receipt) => receipt.hafNumber), ...returns.map((row) => row.number)];
   return Math.max(0, ...hafNumbers.map((number) => (number ? (parseHafNumber(number)?.sequence ?? 0) : 0)));
 }
 

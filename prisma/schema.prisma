@@ -150,6 +150,9 @@ enum ApprovalModule {
   /// Verifikasi pengembalian sebagian (2026-12-08): unit yang sudah kembali di peminjaman Perlu Tindak Lanjut diselesaikan
   /// lebih dulu. Approval Flow-nya memakai flow DEMO_LOAN_RETURN (tidak diatur terpisah); entityId = DemoLoanRelease.id.
   DEMO_LOAN_RELEASE
+  /// Pemeriksaan pekerjaan engineer sebelum Selesai / Gagal (2026-12-14, default Ko Yosep; Approval Flow sendiri).
+  /// entityId = EngineerJob.id.
+  ENGINEER_JOB
 }
 
 /// Jenis perubahan data karyawan yang menunggu persetujuan (2026-10-12).
@@ -225,6 +228,7 @@ model User {
   demoLoansFollowedUp    DemoLoan[]             @relation("DemoLoanFollowUpResolver")
   goodsReceiptsPrepared  GoodsReceipt[]         @relation("GoodsReceiptPreparer")
   goodsReturnsPrepared   GoodsReturn[]          @relation("GoodsReturnPreparer")
+  orderReceiptsPrepared     OrderReceipt[]            @relation("OrderReceiptPreparer")
   demoLoanExtensions     DemoLoanExtension[]
   demoLoanReleases       DemoLoanRelease[]
   demoLoanPickups        DemoLoanPickup[]
@@ -241,6 +245,12 @@ model User {
   salesActivitiesCreated   SalesActivity[]      @relation("SalesActivityCreator")
   salesTargets             SalesTarget[]        @relation("SalesTargetOwner")
   salesTargetsSet          SalesTarget[]        @relation("SalesTargetSetter")
+  engineerJobsRequested     EngineerJob[]             @relation("EngineerJobRequester")
+  engineerJobsAssigned      EngineerJob[]             @relation("EngineerJobAssigner")
+  engineerJobsCompleted     EngineerJob[]             @relation("EngineerJobCompleter")
+  engineerJobsCancelled     EngineerJob[]             @relation("EngineerJobCanceller")
+  engineerJobAssignments    EngineerJobAssignee[]
+  engineerJobStepsFilled    EngineerJobStep[]         @relation("EngineerJobStepFiller")
 }
 
 /// File yang di-upload lewat aplikasi (hardening Tahap 7): pengunggahnya — hanya dia yang boleh menautkan file ke data —
@@ -342,6 +352,8 @@ model Employee {
   goodsReceiptsAsPic GoodsReceipt[]    @relation("GoodsReceiptPic")
   goodsReceived      GoodsReceipt[]    @relation("GoodsReceiptReceiver")
   goodsReturned      GoodsReturn[]     @relation("GoodsReturnReturnedBy")
+  orderReceiptsAsPic OrderReceipt[]     @relation("OrderReceiptPic")
+  ordersReceived     OrderReceipt[]     @relation("OrderReceiptReceiver")
 
   @@index([status, division])
 }
@@ -637,6 +649,9 @@ model DemoLoan {
   dueDate       DateTime         @db.Date
   remarks       String?
   submittedAt   DateTime
+  /// Pekerjaan engineer (PoC / Tender) yang memakai unit ini, bila diajukan dari Portal Engineer (2026-12-11).
+  engineerJobId        String?
+  engineerJob          EngineerJob?   @relation(fields: [engineerJobId], references: [id])
   /// Disetujui final (approval engine) → masuk antrian Operational.
   approvedAt    DateTime?
   /// Pengantar barang ("Item Sender" di form), dipilih Operational saat menyiapkan barang.
@@ -688,6 +703,7 @@ model DemoLoan {
 
   @@index([status, dueDate])
   @@index([requesterId, status])
+  @@index([engineerJobId])
 }
 
 /// Status pengajuan perpanjangan jatuh tempo (Tahap 16.4).
@@ -1652,6 +1668,8 @@ model SalesOpportunity {
   terms   SalesPaymentTerm[]
   history    SalesOpportunityHistory[]
   activities SalesActivity[]
+  engineerJobs  EngineerJob[]
+  orderReceipts OrderReceipt[]
 
   @@index([ownerId, deletedAt])
   @@index([status, closedDate])
@@ -1853,4 +1871,163 @@ model SalesCatalogItem {
   deletedAt       DateTime?
 
   @@index([deletedAt, name])
+}
+
+// ---------------------------------------------------------------------
+// PORTAL ENGINEER (2026-12-11)
+// ---------------------------------------------------------------------
+
+/// Jenis pekerjaan engineer: presales (Introduce, PoC, Tender) dan Implementation setelah Win. Support menyusul.
+enum EngineerJobType {
+  INTRODUCE // presentasi / update produk
+  POC
+  TENDER
+  IMPLEMENTATION // setelah opportunity Win
+}
+
+enum EngineerJobStatus {
+  REQUESTED // diminta Sales, menunggu Kepala Divisi Engineer menunjuk engineer
+  ASSIGNED // engineer sudah ditunjuk, belum ada langkah yang diisi
+  IN_PROGRESS // langkah pertama sudah diisi
+  REVIEW // diselesaikan / dinyatakan gagal engineer, menunggu diperiksa (approval ENGINEER_JOB, 2026-12-14)
+  DONE
+  CANCELLED // dibatalkan Sales / Kepala Divisi Engineer, atau opportunity Lost / dihapus
+}
+
+enum EngineerJobStepStatus {
+  PENDING
+  DONE
+  SKIPPED // "Dilewati"
+  FAILED // tender / PoC gagal di langkah ini
+}
+
+/// Hasil Tender (lolos teknis / gagal) & PoC (berhasil / tidak berhasil).
+enum EngineerJobResult {
+  PASSED
+  FAILED
+}
+
+/// Pekerjaan engineer (Portal Engineer): bantuan yang diminta Sales dari satu opportunity. Paket opsional, bukan
+/// alur wajib: opportunity boleh tanpa pekerjaan. Stage opportunity tidak dikunci oleh pekerjaan ini. Langkahnya dibuat
+/// saat diminta dari `ENGINEER_JOB_STEPS` (src/lib/engineer.ts).
+model EngineerJob {
+  id            String             @id @default(cuid())
+  /// ENG/YYYY/MM/NNNN
+  number        String             @unique
+  type          EngineerJobType
+  status        EngineerJobStatus  @default(REQUESTED)
+  opportunityId String
+  opportunity   SalesOpportunity   @relation(fields: [opportunityId], references: [id])
+  /// Yang dibutuhkan customer, diisi Sales.
+  need          String
+  targetDate    DateTime?          @db.Date
+  /// Batas menyelesaikan Implementation: tanggal kirim + jumlah hari di Setting → Engineer saat itu. Kosong = belum dikirim.
+  dueDate       DateTime?          @db.Date
+  requestedById String
+  requestedBy   User               @relation("EngineerJobRequester", fields: [requestedById], references: [id])
+  assignedById  String?
+  assignedBy    User?              @relation("EngineerJobAssigner", fields: [assignedById], references: [id])
+  /// Kesimpulan akhir (wajib saat selesai), atau alasan gagal. `result` null = jenis tanpa hasil (Introduce).
+  conclusion    String?
+  result        EngineerJobResult?
+  /// Selesai setelah diperiksa (approval ENGINEER_JOB disetujui). `completedBy` = engineer yang menyelesaikan.
+  completedAt   DateTime?
+  completedById String?
+  completedBy   User?              @relation("EngineerJobCompleter", fields: [completedById], references: [id])
+  /// Diajukan untuk diperiksa (status REVIEW). Target & timer berhenti di tanggal ini. Kosong lagi bila dikembalikan.
+  submittedAt   DateTime?
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelledBy   User?              @relation("EngineerJobCanceller", fields: [cancelledById], references: [id])
+  cancelReason  String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  assignees EngineerJobAssignee[]
+  steps     EngineerJobStep[]
+  loans     DemoLoan[] // unit demo yang dipinjam untuk pekerjaan ini
+
+  @@index([opportunityId])
+  @@index([status, createdAt])
+}
+
+/// Engineer yang ditunjuk (boleh lebih dari satu).
+model EngineerJobAssignee {
+  jobId      String
+  job        EngineerJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id])
+  assignedAt DateTime    @default(now())
+
+  @@id([jobId, userId])
+  @@index([userId])
+}
+
+/// Langkah pekerjaan. `code` = kode di `ENGINEER_JOB_STEPS`. File (satu PDF per langkah) lewat `/api/files/[key]`.
+model EngineerJobStep {
+  id          String                @id @default(cuid())
+  jobId       String
+  job         EngineerJob           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sortOrder   Int
+  code        String
+  status      EngineerJobStepStatus @default(PENDING)
+  date        DateTime?             @db.Date
+  /// Rencana tanggal kirim / pasang (Implementation), diatur engineer.
+  plannedDate DateTime?             @db.Date
+  note        String?
+  fileKey     String?               @unique
+  fileName    String?
+  filledById  String?
+  filledBy    User?                 @relation("EngineerJobStepFiller", fields: [filledById], references: [id])
+  filledAt    DateTime?
+
+  @@unique([jobId, code])
+}
+
+/// Penerimaan barang pesanan customer (2026-12-11): barang yang dibeli untuk satu opportunity Win, dicatat Operational.
+/// Terpisah dari `GoodsReceipt` (barang pinjaman) supaya barang milik customer tidak masuk Daftar Unit & tidak bisa
+/// dipinjamkan. Boleh beberapa kali datang. Nomor HAF dari counter yang sama (TODO: belum final, user belum memutuskan).
+model OrderReceipt {
+  id            String           @id @default(cuid())
+  hafNumber     String           @unique
+  opportunityId String
+  opportunity   SalesOpportunity @relation(fields: [opportunityId], references: [id])
+  /// PRINCIPAL / DISTRIBUTOR + namanya ("From" di HAF) & kontaknya ("up:").
+  ownership     AssetOwnership
+  ownerName     String
+  contactName   String
+  receivedDate  DateTime         @db.Date
+  /// PIC dari AMI (karyawan aktif Engineer / Sales).
+  picId         String
+  pic           Employee         @relation("OrderReceiptPic", fields: [picId], references: [id])
+  senderName    String?
+  receiverId    String
+  receiver      Employee         @relation("OrderReceiptReceiver", fields: [receiverId], references: [id])
+  note          String?
+  /// Semua barang pesanan sudah datang. Pesanan lengkap = salah satu penerimaannya bertanda ini.
+  complete      Boolean          @default(false)
+  /// Operational yang mencatat ("Prepared By").
+  preparedById  String
+  preparedBy    User             @relation("OrderReceiptPreparer", fields: [preparedById], references: [id])
+  createdAt     DateTime         @default(now())
+  /// Dihapus Admin (soft delete); nomor HAF dibebaskan. Query WAJIB memfilter `deletedAt: null`.
+  deletedAt     DateTime?
+
+  items OrderReceiptItem[]
+
+  @@index([opportunityId])
+}
+
+model OrderReceiptItem {
+  id         String          @id @default(cuid())
+  receiptId  String
+  receipt    OrderReceipt    @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  sortOrder  Int
+  deviceName String
+  quantity   Int
+  serials    String[]
+  condition  ReturnCondition @default(GOOD)
+  note       String?
+
+  @@index([receiptId])
 }

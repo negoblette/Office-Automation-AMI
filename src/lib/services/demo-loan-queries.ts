@@ -14,6 +14,7 @@ import type { ApprovalStepView } from "@/components/shared/approval-stepper";
 import { approverRoleLabel } from "@/components/shared/approval-status";
 import type { SelectOption } from "@/components/form/select-field";
 import { DEMO_LOAN_STATUS_LABEL, daysUntilDue, finalCondition, formatLoanDuration, groupLoanItems, snSuffix } from "@/lib/demo-loan";
+import { ENGINEER_JOB_TYPE_LABEL } from "@/lib/engineer";
 import { toJakartaIsoDate } from "@/lib/format";
 import { INVENTORY_DIVISIONS, ownershipText, rackLocationLabel } from "@/lib/inventory";
 import { heldLoanItemWhere } from "./demo-loan-hold";
@@ -169,6 +170,8 @@ export type LoanDetail = LoanRow & {
   contactEmail: string;
   picId: string;
   remarks: string | null;
+  /** Pekerjaan engineer yang memakai unit ini (diajukan dari Portal Engineer, 2026-12-11). */
+  engineerJob: { id: string; number: string; typeLabel: string } | null;
   approvedAt: string | null;
   itemSenderId: string | null;
   itemSenderName: string | null;
@@ -277,6 +280,7 @@ export async function getDemoLoanDetail(db: PrismaClient, loanId: string, today 
       ...rowInclude,
       itemSender: { select: { fullName: true } },
       courier: { select: { fullName: true } },
+      engineerJob: { select: { id: true, number: true, type: true } },
       operational: { select: { email: true, employee: { select: { fullName: true } } } },
       hafPreparedBy: { select: { email: true, employee: { select: { fullName: true } } } },
       receivedBy: { select: { email: true, employee: { select: { fullName: true } } } },
@@ -317,6 +321,7 @@ export async function getDemoLoanDetail(db: PrismaClient, loanId: string, today 
     contactEmail: loan.contactEmail,
     picId: loan.picId,
     remarks: loan.remarks,
+    engineerJob: loan.engineerJob && { id: loan.engineerJob.id, number: loan.engineerJob.number, typeLabel: ENGINEER_JOB_TYPE_LABEL[loan.engineerJob.type] },
     approvedAt: loan.approvedAt?.toISOString() ?? null,
     itemSenderId: loan.itemSenderId,
     itemSenderName: loan.itemSender?.fullName ?? null,

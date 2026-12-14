@@ -25,7 +25,7 @@ export function RowActions({ row }: { row: ApprovalRow }) {
     <div className="flex flex-wrap items-center justify-end gap-1">
       {row.canRevoke && <RevokeButton requestId={row.id} label={label} final={row.status === "APPROVED"} />}
       {row.canApprove && row.correctable && <CorrectionButton requestId={row.id} label={label} />}
-      {row.canApprove && <RejectButton requestId={row.id} label={label} />}
+      {row.canApprove && <RejectButton requestId={row.id} label={label} returns={row.module === "ENGINEER_JOB"} />}
       {row.canApprove && <ApproveButton requestId={row.id} label={label} requestedAmount={row.requestedAmount} leaveDeduct={row.leaveDeduct} overtimeLines={row.overtimeLines} />}
     </div>
   );

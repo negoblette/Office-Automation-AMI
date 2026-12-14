@@ -10,6 +10,8 @@ import {
   FileClock,
   Goal,
   Handshake,
+  HardHat,
+  Route,
   HeartPulse,
   Lock,
   LayoutGrid,
@@ -37,10 +39,14 @@ export type NavViewer = {
   isSuperAdmin: boolean;
   canOvertime: boolean;
   canInventory: boolean;
+  /** Mengelola Inventaris: Admin & Operational (menu Barang Pesanan, 2026-12-11). */
+  canManageInventory?: boolean;
   /** Tampilkan menu "Portal Sales": karyawan aktif divisi Sales saja, Admin tidak (`isSalesEmployee`, 2026-12-01). */
   canSales: boolean;
-  /** Portal yang sedang dibuka: menu Umum atau menu Portal Sales. */
-  portal: "main" | "sales";
+  /** Tampilkan menu "Portal Engineer": karyawan aktif divisi Engineer saja (`isEngineerEmployee`, 2026-12-11). */
+  canEngineer: boolean;
+  /** Portal yang sedang dibuka: menu Umum, Portal Sales, atau Portal Engineer. */
+  portal: "main" | "sales" | "engineer";
   /** Kunci jam malam Engineer (2026-12-07, `services/night-lock.ts`): menu hanya Overtime, Reimburse Overtime, Approval. */
   nightLocked?: boolean;
 };
@@ -51,6 +57,8 @@ export type NavChild = {
   adminOnly?: boolean;
   /** Hanya karyawan yang boleh overtime (divisi Engineer). */
   overtime?: boolean;
+  /** Hanya Admin & Operational (`NavViewer.canManageInventory`). */
+  manageInventory?: boolean;
 };
 
 export type NavItem = {
@@ -66,6 +74,8 @@ export type NavItem = {
   inventory?: boolean;
   /** Pindah ke Portal Sales: hanya akun Sales (2026-12-01). */
   sales?: boolean;
+  /** Pindah ke Portal Engineer: hanya akun Engineer (2026-12-11). */
+  engineer?: boolean;
   /** Overtime: karyawan divisi Engineer + Admin (rekap), 2026-10-30. */
   overtime?: boolean;
   /** Menyala hanya di halaman itu sendiri, bukan di bawahnya (mis. `/sales` vs `/sales/laporan`). */
@@ -88,6 +98,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutGrid },
       { label: "Portal Sales", href: "/sales", icon: TrendingUp, sales: true },
+      { label: "Portal Engineer", href: "/engineer", icon: HardHat, engineer: true },
       { label: "Absensi", href: "/absensi", icon: Clock },
       { label: "Overtime", href: "/overtime", icon: Timer, overtime: true },
       {
@@ -131,6 +142,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { label: "Daftar Unit", href: "/inventory" },
           { label: "Peminjaman", href: "/inventory/peminjaman" },
           { label: "Penerimaan Barang", href: "/inventory/penerimaan" },
+          { label: "Barang Pesanan", href: "/inventory/pesanan", manageInventory: true },
         ],
       },
       {
@@ -205,6 +217,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { label: "Approval Flow", href: "/setting/approval" },
           { label: "Divisi", href: "/setting/divisi" },
           { label: "Inventaris & Rak", href: "/setting/inventaris" },
+          { label: "Engineer", href: "/setting/engineer" },
           { label: "Jatah Cuti & Carry Over", href: "/setting/cuti" },
           { label: "Plafon Kesehatan", href: "/setting/kesehatan" },
           { label: "Ruang Meeting", href: "/setting/ruang-meeting" },
@@ -236,6 +249,19 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
   { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },
 ];
 
+/** Menu Portal Engineer (2026-12-11): presales & Implementation. Support menyusul. */
+export const ENGINEER_NAV_GROUPS: NavGroup[] = [
+  {
+    label: "Portal Engineer",
+    items: [
+      { label: "Dashboard Engineer", href: "/engineer", icon: BarChart3, exact: true },
+      { label: "Pekerjaan", href: "/engineer/pekerjaan", icon: HardHat },
+      { label: "Per Opportunity", href: "/engineer/opportunity", icon: Route },
+    ],
+  },
+  { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },
+];
+
 /** Menu yang boleh dilihat user tertentu; grup kosong dibuang. */
 /** Menu selama kunci jam malam Engineer (20.00–06.00 WIB malam hari kerja): halaman lain diarahkan ke /terkunci. */
 function nightLockedNav(role: AppRole, canOvertime: boolean): NavGroup[] {
@@ -250,9 +276,10 @@ function nightLockedNav(role: AppRole, canOvertime: boolean): NavGroup[] {
   return [{ label: "Jam Kunci Malam", items }];
 }
 
-export function getNavFor({ role, canOvertime, canInventory, canSales, portal, nightLocked }: NavViewer): NavGroup[] {
+export function getNavFor({ role, canOvertime, canInventory, canManageInventory, canSales, canEngineer, portal, nightLocked }: NavViewer): NavGroup[] {
   if (nightLocked) return nightLockedNav(role, canOvertime);
   const isAdmin = role === "ADMIN";
+  if (portal === "engineer") return ENGINEER_NAV_GROUPS;
   if (portal === "sales") return SALES_NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => isAdmin || !item.adminOnly) }));
   return NAV_GROUPS.map((group) => ({
     ...group,
@@ -263,11 +290,12 @@ export function getNavFor({ role, canOvertime, canInventory, canSales, portal, n
           (!item.approverOnly || canApprove(role)) &&
           (!item.inventory || canInventory) &&
           (!item.sales || canSales) &&
+          (!item.engineer || canEngineer) &&
           (!item.overtime || canOvertime || isAdmin),
       )
       .map((item) => {
         const children = item.children?.filter(
-          (child) => (isAdmin || !child.adminOnly) && (!child.overtime || canOvertime),
+          (child) => (isAdmin || !child.adminOnly) && (!child.overtime || canOvertime) && (!child.manageInventory || canManageInventory),
         );
         // Sub-menu dengan satu isi saja tidak perlu ditampilkan.
         return {

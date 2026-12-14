@@ -137,8 +137,11 @@ export function ReceiptForm({ defaultValues, options, racks, today, draftKey }: 
   );
 }
 
-/** Principal / Distributor (radio asli) + nama (saran dari nama yang pernah dipakai supaya ejaannya seragam). */
-function OwnerFields({ owners }: { owners: string[] }) {
+/**
+ * Principal / Distributor (radio asli) + nama (saran dari nama yang pernah dipakai supaya ejaannya seragam). Dipakai juga form
+ * Terima Barang Pesanan (2026-12-11), yang nama isiannya sama (`ownership`, `ownerName`).
+ */
+export function OwnerFields({ owners }: { owners: string[] }) {
   const { control, formState } = useFormContext<FormInput, unknown, FormOutput>();
   const ownership = useWatch({ control, name: "ownership" });
   const ownershipError = formState.errors.ownership?.message;
@@ -212,7 +215,7 @@ function OwnerFields({ owners }: { owners: string[] }) {
               suggestions={owners}
               icon={Building2}
               placeholder={placeholder}
-              emptyText="Nama baru — akan dipakai untuk unit-unit ini."
+              emptyText="Nama baru — akan dipakai untuk penerimaan ini."
               aria-required
               aria-invalid={nameError ? true : undefined}
               aria-describedby={fieldDescriptionId("ownerName")}

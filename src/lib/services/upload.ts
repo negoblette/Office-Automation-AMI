@@ -42,7 +42,7 @@ export async function assertUploadedBy(db: UploadDb, fileKey: string, userId: st
   if (!upload || upload.uploaderId !== userId) throw new ServiceError("File tidak valid atau bukan upload Anda, silakan upload ulang", "fileKey");
 }
 
-type OrphanDb = Pick<PrismaClient, "document" | "certificate" | "attendanceAppeal" | "auditLog">;
+type OrphanDb = Pick<PrismaClient, "document" | "certificate" | "attendanceAppeal" | "engineerJobStep" | "auditLog">;
 
 /**
  * Key yang dipakai data apa pun — TERMASUK data yang sudah di-soft-delete (file-nya sengaja disimpan, NFR v1.14).
@@ -50,16 +50,18 @@ type OrphanDb = Pick<PrismaClient, "document" | "certificate" | "attendanceAppea
  */
 async function referencedKeys(db: OrphanDb, keys: string[]): Promise<Set<string>> {
   const inKeys = { in: keys };
-  const [documents, certificates, appeals] = await Promise.all([
+  const [documents, certificates, appeals, engineerSteps] = await Promise.all([
     db.document.findMany({ where: { fileKey: inKeys }, select: { fileKey: true } }),
     db.certificate.findMany({ where: { fileKey: inKeys }, select: { fileKey: true } }),
     db.attendanceAppeal.findMany({ where: { fileKey: inKeys }, select: { fileKey: true } }),
+    db.engineerJobStep.findMany({ where: { fileKey: inKeys }, select: { fileKey: true } }),
   ]);
   return new Set(
     [
       ...documents.map((d) => d.fileKey),
       ...certificates.map((c) => c.fileKey),
       ...appeals.map((a) => a.fileKey),
+      ...engineerSteps.map((s) => s.fileKey),
     ].filter((key): key is string => Boolean(key)),
   );
 }

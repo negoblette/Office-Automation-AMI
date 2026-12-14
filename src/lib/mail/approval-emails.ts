@@ -4,6 +4,8 @@ import { formatDuration } from "@/lib/attendance";
 import { formatDate, formatRupiah, formatTime, toJakartaIsoDate } from "@/lib/format";
 import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
 import { formatLoanDuration, groupLoanItems, LOAN_PURPOSE_HINT, LOAN_PURPOSE_LABEL, loanItemGroupText, returnCheckLine } from "@/lib/demo-loan";
+import { ENGINEER_JOB_TYPE_LABEL, jobOutcome } from "@/lib/engineer";
+import { opportunityTitle } from "@/lib/sales";
 import { enqueueDemoLoanEmails, enqueueLoanExtendedEmails, enqueueLoanFollowUpEmails } from "./demo-loan-emails";
 import { LEAVE_TYPE_LABEL, leaveDeductLabel, projectLabel } from "@/lib/labels";
 import { planDatesLabel, planPeriodLabel, planTimeLabel } from "@/lib/overtime-plan";
@@ -118,6 +120,24 @@ async function detailLines(db: PrismaClient, module: ApprovalModule, entityId: s
         ...(release.note ? [`Catatan: ${release.note}`] : []),
       ];
     }
+    case "ENGINEER_JOB": {
+      // Pemeriksaan pekerjaan engineer (2026-12-14): hasil, langkah, dan kesimpulan yang diajukan. Tanpa harga.
+      const job = await db.engineerJob.findUnique({
+        where: { id: entityId },
+        include: {
+          opportunity: { select: { name: true, customer: { select: { name: true } } } },
+          steps: { select: { code: true, status: true } },
+        },
+      });
+      if (!job) return [];
+      const failed = job.steps.find((step) => step.status === "FAILED");
+      return [
+        `Pekerjaan: ${ENGINEER_JOB_TYPE_LABEL[job.type]} · ${opportunityTitle(job.opportunity.customer.name, job.opportunity.name)}`,
+        `Hasil: ${jobOutcome(job.type, job.result, failed?.code) ?? "Selesai"}`,
+        `Langkah selesai: ${job.steps.filter((step) => step.status === "DONE").length} dari ${job.steps.length}`,
+        `${job.result === "FAILED" ? "Alasan" : "Kesimpulan"}: ${job.conclusion ?? "—"}`,
+      ];
+    }
     default:
       return [];
   }
@@ -162,15 +182,19 @@ export async function buildApprovalEmails(db: PrismaClient, notification: Approv
         include: { actedBy: { select: { email: true, employee: { select: { fullName: true } } } } },
       });
       const by = rejected?.actedBy?.employee?.fullName ?? rejected?.actedBy?.email ?? "approver";
-      subject = `[Ditolak] ${meta.label} ${request.entityNumber}`;
-      statusLine = `Ditolak oleh ${by}${rejected?.note ? `: ${rejected.note}` : ""}. ${
+      // Pekerjaan engineer (2026-12-14) "dikembalikan", bukan ditolak: engineer memperbaikinya lalu menyelesaikan lagi.
+      const returned = request.module === "ENGINEER_JOB";
+      subject = `[${returned ? "Dikembalikan" : "Ditolak"}] ${meta.label} ${request.entityNumber}`;
+      statusLine = `${returned ? "Dikembalikan" : "Ditolak"} oleh ${by}${rejected?.note ? `: ${rejected.note}` : ""}. ${
         request.module === "DEMO_LOAN_EXTENSION"
           ? "Jatuh tempo tidak berubah; ajukan perpanjangan baru bila unit masih dipakai."
           : request.module === "DEMO_LOAN_RETURN"
             ? "Cek ulang unit sesuai catatan, lalu simpan Pengecekan Unit lagi."
             : request.module === "DEMO_LOAN_RELEASE"
               ? "Unit tetap tertahan di peminjaman. Perbaiki sesuai catatan, lalu ajukan Selesaikan unit yang sudah kembali lagi."
-              : "Silakan revisi lalu ajukan ulang."
+              : returned
+                ? "Perbaiki pekerjaannya sesuai catatan, lalu Selesaikan lagi."
+                : "Silakan revisi lalu ajukan ulang."
       }`;
       path = meta.path(request.entityId);
       break;
