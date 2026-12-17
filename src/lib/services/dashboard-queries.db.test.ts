@@ -35,6 +35,8 @@ describe("getAdminDashboard", () => {
     const asset = await testDb.asset.create({ data: { deviceName: "Router", serialNo: "SN1", category: "DEMO_UNIT", warrantyEnd: d("2026-10-01") } });
     await testDb.assetAssignment.create({ data: { assetId: asset.id, employeeId: andiEmployeeId, assignedAt: d("2026-09-01") } });
     await testDb.certificate.create({ data: { employeeId: andiEmployeeId, type: "PROFESSIONAL", name: "CCNA", startDate: d("2024-01-01"), endDate: d("2026-09-30") } });
+    // Sudah kadaluarsa: dulu hanya di banner atas, sejak 2026-12-17 ikut kartu Masa Berlaku.
+    await testDb.certificate.create({ data: { employeeId: andiEmployeeId, type: "PROFESSIONAL", name: "CCNP", startDate: d("2024-01-01"), endDate: d("2026-09-01") } });
     await testDb.leaveRequest.create({
       data: { number: "LV/2026/09/0001", employeeId: andiEmployeeId, startDate: d("2026-09-18"), endDate: d("2026-09-22"), workingDays: 3, deductDays: 3, reason: "x", status: "APPROVED" },
     });
@@ -46,13 +48,17 @@ describe("getAdminDashboard", () => {
     if (FEATURES.inventory) {
       expect(yosep.assets).toEqual({ total: 1, inRack: 0 }); // unit uji tidak disimpan di rak
       expect(yosep.expiring.map((i) => [i.name, i.daysLeft])).toEqual([
+        ["CCNP", -23],
         ["CCNA", 6],
         ["Router", 7],
       ]);
     } else {
       // Inventory ditunda: kartu unit & item unit tidak ikut.
       expect(yosep.assets).toBeNull();
-      expect(yosep.expiring.map((i) => [i.name, i.daysLeft])).toEqual([["CCNA", 6]]);
+      expect(yosep.expiring.map((i) => [i.name, i.daysLeft])).toEqual([
+        ["CCNP", -23],
+        ["CCNA", 6],
+      ]);
     }
     expect(yosep.week.events.map((e) => (e.kind === "leave" ? e.employeeName : e.name))).toEqual(["Andi Pratama", "Libur Uji"]);
 
@@ -71,6 +77,7 @@ describe("getStaffDashboard", () => {
     expect(andi.requests.map((r) => r.entityNumber)).toEqual(["RMB/2026/09/0001"]);
     expect(andi.certificates.map((c) => c.status)).toEqual(["EXPIRED"]);
     expect(andi.documentMissing.length).toBeGreaterThan(0);
+    expect(andi.expiringDocuments).toEqual([]);
     expect(andi.balance?.employeeId).toBe(andiEmployeeId);
 
     const sinta = await getStaffDashboard(testDb, { id: u.sinta, employeeId: null }, TODAY);

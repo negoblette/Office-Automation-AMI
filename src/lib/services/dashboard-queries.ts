@@ -79,28 +79,13 @@ export function weekRange(todayIso: string) {
   return { start, end: addDays(start, 6) };
 }
 
-async function expiringItems(db: PrismaClient, todayIso: string): Promise<ExpiringItem[]> {
+/** Support / garansi unit Inventory yang berakhir ≤ 30 hari (kosong selama modul Inventory ditunda). */
+async function expiringAssetItems(db: PrismaClient, todayIso: string): Promise<ExpiringItem[]> {
+  if (!FEATURES.inventory) return [];
   const range = { gte: fromIsoDate(todayIso), lte: fromIsoDate(addDays(todayIso, EXPIRY_WARNING_DAYS)) };
-  const [certificates, assets] = await Promise.all([
-    db.certificate.findMany({
-      where: { endDate: range, deletedAt: null, employee: { status: "ACTIVE" } },
-      include: { employee: { select: { id: true, fullName: true } } },
-    }),
-    FEATURES.inventory ? db.asset.findMany({ where: { deletedAt: null, OR: [{ supportEnd: range }, { warrantyEnd: range }] } }) : [],
-  ]);
+  const assets = await db.asset.findMany({ where: { deletedAt: null, OR: [{ supportEnd: range }, { warrantyEnd: range }] } });
   const inRange = (d: Date | null): d is Date => d !== null && d >= range.gte && d <= range.lte;
-  const items: ExpiringItem[] = certificates.map((c) => {
-    const due = toJakartaIsoDate(c.endDate as Date);
-    return {
-      key: `cert-${c.id}`,
-      label: CERTIFICATE_TYPE_LABEL[c.type],
-      name: c.name,
-      detail: c.employee.fullName,
-      dueDate: due,
-      daysLeft: daysUntil(due, todayIso),
-      href: `/karyawan/${c.employee.id}?tab=sertifikat`,
-    };
-  });
+  const items: ExpiringItem[] = [];
   for (const a of assets) {
     for (const [label, date, key] of [
       ["Support unit", a.supportEnd, "support"],
@@ -149,7 +134,7 @@ async function weekEvents(db: PrismaClient, todayIso: string, staffEmployeeId?: 
 
 export async function getAdminDashboard(db: PrismaClient, userId: string, todayIso = toJakartaIsoDate()) {
   const month = todayIso.slice(0, 7);
-  const [employees, joinedThisMonth, queue, pendingAll, activeProjects, assetTotal, assetInRack, expiring, week] = await Promise.all([
+  const [employees, joinedThisMonth, queue, pendingAll, activeProjects, assetTotal, assetInRack, alerts, assetItems, week] = await Promise.all([
     listEmployees(db, "ACTIVE"),
     db.employee.count({
       where: {
@@ -163,10 +148,10 @@ export async function getAdminDashboard(db: PrismaClient, userId: string, todayI
     FEATURES.inventory ? db.asset.count({ where: { deletedAt: null } }) : 0,
     // Unit yang tercatat di rak (2026-11-17; serah terima ke karyawan tidak dipakai lagi). Ringkasan peminjaman → Fase 16.
     FEATURES.inventory ? db.asset.count({ where: { deletedAt: null, rackId: { not: null } } }) : 0,
-    expiringItems(db, todayIso),
+    expiryAlerts(db, todayIso),
+    expiringAssetItems(db, todayIso),
     weekEvents(db, todayIso),
   ]);
-  const alerts = await expiryAlerts(db, todayIso);
   return {
     employees: {
       active: employees.length,
@@ -179,9 +164,11 @@ export async function getAdminDashboard(db: PrismaClient, userId: string, todayI
     activeProjects,
     /** null = modul Inventory ditunda. */
     assets: FEATURES.inventory ? { total: assetTotal, inRack: assetInRack } : null,
-    expiring,
-    /** Dokumen & sertifikat semua karyawan yang akan / sudah habis masa berlakunya (2026-10-12). */
-    alerts,
+    /**
+     * Kartu "Masa Berlaku" di bawah dashboard: dokumen & sertifikat semua karyawan yang akan (≤ 30 hari) / sudah habis masa
+     * berlakunya + unit Inventory. Banner merah di atas dashboard dihapus 2026-12-17 (isinya sama dengan kartu ini).
+     */
+    expiring: [...alerts, ...assetItems].sort((x, y) => x.dueDate.localeCompare(y.dueDate)),
     week,
   };
 }
@@ -190,7 +177,7 @@ export type AdminDashboard = Awaited<ReturnType<typeof getAdminDashboard>>;
 export async function getStaffDashboard(db: PrismaClient, user: { id: string; employeeId: string | null }, todayIso = toJakartaIsoDate()) {
   const requests = await listMyRequests(db, user.id);
   if (!user.employeeId)
-    return { requests, balance: null, health: null, certificates: [], documentMissing: [], alerts: [], week: await weekEvents(db, todayIso, null) };
+    return { requests, balance: null, health: null, certificates: [], documentMissing: [], expiringDocuments: [], week: await weekEvents(db, todayIso, null) };
   const [balances, health, certificates, documents, week, alerts] = await Promise.all([
     getCurrentBalances(db, [user.employeeId]),
     getHealthSummary(db, user.employeeId),
@@ -206,8 +193,8 @@ export async function getStaffDashboard(db: PrismaClient, user: { id: string; em
     /** Reminder: sertifikat yang akan / sudah kadaluarsa. */
     certificates: certificates.filter((c) => c.status === "EXPIRING" || c.status === "EXPIRED"),
     documentMissing: documents?.completeness.missing ?? [],
-    /** Dokumen & sertifikat miliknya yang akan / sudah habis masa berlakunya (2026-10-12). */
-    alerts,
+    /** Dokumen miliknya yang akan / sudah habis masa berlakunya (kartu Reminder; sertifikat sudah lewat `certificates`). */
+    expiringDocuments: alerts.filter((item) => item.key.startsWith("doc-")),
     week,
   };
 }
