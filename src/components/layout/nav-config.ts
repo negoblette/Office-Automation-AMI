@@ -249,7 +249,7 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
   { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },
 ];
 
-/** Menu Portal Engineer (2026-12-11): presales & Implementation. Support menyusul. */
+/** Menu Portal Engineer (2026-12-11): presales & Implementation, Workload (2026-12-17). Support menyusul. */
 export const ENGINEER_NAV_GROUPS: NavGroup[] = [
   {
     label: "Portal Engineer",
@@ -257,6 +257,8 @@ export const ENGINEER_NAV_GROUPS: NavGroup[] = [
       { label: "Dashboard Engineer", href: "/engineer", icon: BarChart3, exact: true },
       { label: "Pekerjaan", href: "/engineer/pekerjaan", icon: HardHat },
       { label: "Per Opportunity", href: "/engineer/opportunity", icon: Route },
+      // Agenda Google Calendar & beban per engineer (2026-12-17).
+      { label: "Workload", href: "/engineer/workload", icon: CalendarDays },
     ],
   },
   { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },

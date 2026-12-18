@@ -4,7 +4,8 @@
 // 07:00 WIB, jatuh tempo peminjaman unit — Tahap 16.4 — & tindak lanjut unit rusak / tidak lengkap — 2026-11-20),
 // `attendance.deduct` (harian 01:00 WIB),
 // `storage.orphan-purge` (harian 03:00 WIB, hardening Tahap 7), `attendance.auto-clock-out` (tiap 5 menit, 2026-10-30),
-// `holiday.sync` (harian 06:00 WIB + tombol Admin, libur nasional dari kalender publik Google — 2026-11-18).
+// `holiday.sync` (harian 06:00 WIB + tombol Admin, libur nasional dari kalender publik Google — 2026-11-18),
+// `calendar.connect` / `calendar.sync` / `calendar.revoke` (Workload dari Google Calendar — 2026-12-17).
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PgBoss } from "pg-boss";
@@ -23,6 +24,15 @@ import { LocalStorage } from "@/lib/storage/local";
 import { assetReminders, certificateReminders, documentReminders } from "@/lib/services/reminder";
 import { HOLIDAY_SYNC_QUEUE, syncHolidays } from "@/lib/services/holiday-sync";
 import { buildHolidayChangeEmails } from "@/lib/mail/holiday-emails";
+import {
+  CALENDAR_CONNECT_QUEUE,
+  CALENDAR_REVOKE_QUEUE,
+  CALENDAR_SYNC_QUEUE,
+  type CalendarConnectJob,
+  type CalendarRevokeJob,
+  type CalendarSyncJob,
+} from "@/lib/services/workload-calendar";
+import { connectCalendarAccount, revokeSealedToken, syncWorkloadCalendars } from "@/lib/services/workload-sync";
 
 const LEAVE_ROLLOVER_QUEUE = "leave.rollover";
 const REMINDER_JOBS: Record<string, (db: PrismaClient) => Promise<OutgoingEmail[]>> = {
@@ -137,8 +147,34 @@ async function main() {
     );
   });
 
+  // Workload dari Google Calendar (2026-12-17): menukar kode saat Admin menghubungkan akun, sinkron agenda (tiap 15 menit,
+  // penuh tiap malam, + tombol Admin), dan mencabut akses saat diputuskan. Tanpa GOOGLE_* di worker: belum ada akun yang
+  // terhubung → sinkron tidak melakukan apa pun; menghubungkan gagal dengan pesan yang terlihat Admin.
+  await boss.createQueue(CALENDAR_CONNECT_QUEUE);
+  await boss.work<CalendarConnectJob>(CALENDAR_CONNECT_QUEUE, async (jobs) => {
+    for (const job of jobs) {
+      const result = await connectCalendarAccount(db, job.data);
+      console.log(`[worker] ${CALENDAR_CONNECT_QUEUE}: ${result.error ?? "akun Google terhubung"}`);
+    }
+  });
+  // Satu sinkron berjalan pada satu waktu.
+  await boss.createQueue(CALENDAR_SYNC_QUEUE, { policy: "singleton" });
+  await boss.schedule(CALENDAR_SYNC_QUEUE, "*/15 * * * *", { full: false }, { tz: "Asia/Jakarta", key: "rutin" });
+  await boss.schedule(CALENDAR_SYNC_QUEUE, "7 2 * * *", { full: true }, { tz: "Asia/Jakarta", key: "malam" });
+  await boss.work<CalendarSyncJob | null>(CALENDAR_SYNC_QUEUE, async ([job]) => {
+    const result = await syncWorkloadCalendars(db, { full: job?.data?.full === true });
+    if (result.calendars || result.error) console.log(`[worker] ${CALENDAR_SYNC_QUEUE}: ${result.error ?? `${result.calendars} kalender disinkronkan`}`);
+  });
+  await boss.createQueue(CALENDAR_REVOKE_QUEUE);
+  await boss.work<CalendarRevokeJob>(CALENDAR_REVOKE_QUEUE, async (jobs) => {
+    for (const job of jobs) {
+      const revoked = typeof job.data?.sealedToken === "string" && (await revokeSealedToken(job.data.sealedToken));
+      console.log(`[worker] ${CALENDAR_REVOKE_QUEUE}: ${revoked ? "akses Google dicabut" : "gagal mencabut akses Google (cabut manual di myaccount.google.com/permissions)"}`);
+    }
+  });
+
   console.log(
-    `[worker] siap. Queue: ${EMAIL_QUEUE}, ${LEAVE_ROLLOVER_QUEUE} (00:30 WIB), ${Object.keys(REMINDER_JOBS).join(", ")} (07:00 WIB), ${ATTENDANCE_DEDUCT_QUEUE} (01:00 WIB), ${ORPHAN_PURGE_QUEUE} (03:00 WIB), ${AUTO_CLOCK_OUT_QUEUE} (tiap 5 menit), ${HOLIDAY_SYNC_QUEUE} (06:00 WIB + tombol Admin)`,
+    `[worker] siap. Queue: ${EMAIL_QUEUE}, ${LEAVE_ROLLOVER_QUEUE} (00:30 WIB), ${Object.keys(REMINDER_JOBS).join(", ")} (07:00 WIB), ${ATTENDANCE_DEDUCT_QUEUE} (01:00 WIB), ${ORPHAN_PURGE_QUEUE} (03:00 WIB), ${AUTO_CLOCK_OUT_QUEUE} (tiap 5 menit), ${HOLIDAY_SYNC_QUEUE} (06:00 WIB + tombol Admin), ${CALENDAR_SYNC_QUEUE} (tiap 15 menit + 02:07 WIB penuh + tombol Admin), ${CALENDAR_CONNECT_QUEUE}, ${CALENDAR_REVOKE_QUEUE}`,
   );
 
   const shutdown = async () => {

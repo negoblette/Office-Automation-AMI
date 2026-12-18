@@ -18,7 +18,7 @@
 //
 // Portal Sales (2026-12-01): termin pembayaran Win yang jatuh di periode berjalan
 // (`sales-notifications.ts`). Portal Engineer (2026-12-11): permintaan, penugasan, & hasil pekerjaan
-// (`engineer-notifications.ts`).
+// (`engineer-notifications.ts`). Workload (2026-12-17): Admin diberi tahu bila sinkron Google Calendar gagal ("calendarsync").
 import { Prisma, type PrismaClient, type Role } from "@/generated/prisma/client";
 import { APPROVAL_MODULE_META } from "@/lib/approval-modules";
 import { addDaysIso, daysUntilDue, DUE_SOON_DAYS, dueLabel, dueNotificationStage, followUpWeek, needsFollowUp } from "@/lib/demo-loan";
@@ -252,6 +252,23 @@ async function holidayItems(db: PrismaClient, user: NotificationUser, now: Date)
   return items;
 }
 
+/** Admin: sinkron Google Calendar (Workload) gagal — kunci memuat waktu gagal, jadi kegagalan baru muncul lagi. */
+async function calendarSyncItems(db: PrismaClient, user: NotificationUser): Promise<NotificationItem[]> {
+  if (user.role !== "ADMIN") return [];
+  const connection = await db.calendarConnection.findUnique({ where: { id: "google" }, select: { lastError: true, lastErrorAt: true, connectingAt: true } });
+  if (!connection?.lastError || !connection.lastErrorAt || connection.connectingAt) return [];
+  return [
+    {
+      key: `calendarsync:${connection.lastErrorAt.getTime()}`,
+      kind: "holiday",
+      title: "Google Calendar gagal disinkronkan",
+      detail: connection.lastError,
+      href: "/setting/engineer#google-calendar",
+      tone: "danger",
+    },
+  ];
+}
+
 const DAY_MS = 86_400_000;
 const REJECTED_WINDOW_DAYS = 30;
 /** Catatan "sudah dihapus" berlaku 60 hari; setelah itu notifikasi yang masih relevan muncul lagi. */
@@ -268,7 +285,7 @@ const retentionStart = (now: Date) => new Date(now.getTime() - DISMISSAL_RETENTI
 async function collectNotifications(db: PrismaClient, user: NotificationUser, todayIso: string, now: Date): Promise<NotificationItem[]> {
   const isAdmin = user.role === "ADMIN";
   const since = new Date(now.getTime() - REJECTED_WINDOW_DAYS * DAY_MS);
-  const [expiring, pendingIds, rejected, loanQueueItems, noOperational, loanFollowUp, loanDue, holiday, sales, engineer] = await Promise.all([
+  const [expiring, pendingIds, rejected, loanQueueItems, noOperational, loanFollowUp, loanDue, holiday, sales, engineer, calendarSync] = await Promise.all([
     isAdmin ? expiryAlerts(db, todayIso) : user.employeeId ? expiryAlerts(db, todayIso, user.employeeId) : [],
     canApprove(user.role) ? pendingApprovalIds(db, user.id) : [],
     db.approvalRequest.findMany({
@@ -284,6 +301,7 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
     holidayItems(db, user, now),
     salesNotificationItems(db, user, todayIso),
     engineerNotificationItems(db, user, now),
+    calendarSyncItems(db, user),
   ]);
 
   // Sertifikat yang dihapus / peminjaman yang dibatalkan pemohon / perpanjangan yang dibatalkan (atau barang keburu
@@ -315,7 +333,7 @@ async function collectNotifications(db: PrismaClient, user: NotificationUser, to
   }
   // Antrian Operational / peringatan Admin tepat setelah antrian approval, lalu jatuh tempo peminjaman.
   if (noOperational) items.push(noOperational);
-  items.push(...loanQueueItems, ...loanFollowUp, ...loanDue, ...engineer, ...holiday, ...sales);
+  items.push(...loanQueueItems, ...loanFollowUp, ...loanDue, ...engineer, ...holiday, ...calendarSync, ...sales);
   for (const r of rejected) {
     if (cancelled.has(r.entityId)) continue;
     const meta = APPROVAL_MODULE_META[r.module];

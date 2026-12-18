@@ -257,6 +257,7 @@ nano .env.production
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Akun email `ami.zoom@arthamitra.co.id` | Wajib TLS; tanpa TLS email ditolak dan tercatat gagal. Langkah lengkap di §4.4 |
 | `STORAGE_DRIVER`, `MAX_UPLOAD_MB` | Biarkan `local` dan `5` | |
 | `SEED_ADMIN_EMAIL`, `SEED_PASSWORD`, `SEED_MUST_CHANGE_PASSWORD` | Email akun Admin sistem, hasil §4.1, `true` | Dipakai sekali saat seed (§6.2) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` | Hasil §4.6 | Opsional (Workload dari Google Calendar). Kosong = fitur tidak aktif |
 
 ### 4.3 Menyimpan salinan konfigurasi
 `.env.production` sengaja **tidak** ikut backup otomatis, karena isinya rahasia. Bila server rusak total, file ini bisa
@@ -351,6 +352,64 @@ aplikasi mulai dipakai.
 | "Ditahan: terlalu banyak perubahan sekaligus" | Rem aktif | Periksa daftarnya; bila benar, ubah libur manual |
 | "Libur nasional isian manual yang tidak ada di kalender Google" | Libur yang diisi Admin tidak ada di sumber | Periksa; hapus manual bila memang dipindah / dibatalkan |
 | "Gagal menjalankan sinkronisasi — pastikan worker berjalan" | Worker mati | `dc up -d worker` |
+
+### 4.6 Workload dari Google Calendar (opsional)
+> **Singkatnya:** Portal Engineer bisa membaca kalender Google divisi Engineer untuk menghitung beban kerja per orang.
+> Aplikasi hanya **membaca** kalender (tidak pernah mengubahnya). Tim IT membuat satu "OAuth client" di Google Cloud dan
+> mengisi tiga nilai di `.env.production`; Admin lalu menghubungkan akunnya di **Setting → Engineer**. Bila tidak diisi,
+> fitur ini tidak aktif dan bagian lain aplikasi tidak terpengaruh.
+
+**Cara kerja (untuk Tim IT):**
+- Semua komunikasi dengan Google dilakukan **worker**. Aplikasi web hanya menerima `GOOGLE_CLIENT_ID` (untuk membuat
+  alamat masuk Google); `GOOGLE_CLIENT_SECRET` dan `GOOGLE_TOKEN_KEY` hanya ada di worker.
+- Akses jangka panjang dari Google (refresh token) disimpan di database dalam keadaan **terkunci** dengan
+  `GOOGLE_TOKEN_KEY`. Mengganti kunci ini, atau memulihkan backup ke server tanpa kunci yang sama, berarti Admin harus
+  menghubungkan ulang akun Google (tidak ada data lain yang hilang).
+- Worker menyalin agenda kalender yang dipilih Admin **setiap 15 menit**, dan menyalin ulang penuh setiap malam pukul 02.07
+  WIB. Yang disimpan hanya jam, judul (bila diizinkan), warna, dan tamu yang punya akun aplikasi; deskripsi, lokasi, dan
+  email tamu dari luar kantor tidak disimpan.
+
+**Langkah Tim IT (sekali):**
+1. Buka <https://console.cloud.google.com> dengan akun kantor → buat project baru, misalnya `Office Automation AMI`.
+2. **APIs & Services → Library** → cari **Google Calendar API** → **Enable**.
+3. **Google Auth Platform** (dulu "OAuth consent screen"):
+   - Isi nama aplikasi `Office Automation AMI` dan email dukungan.
+   - **Audience:** pilih **Internal** bila email kantor memakai Google Workspace (tidak perlu pemeriksaan Google).
+     Bila bukan Workspace, pilih **External** lalu ubah status menjadi **In production** — **jangan dibiarkan "Testing"**,
+     karena di status itu akses kedaluwarsa setiap 7 hari. Admin akan melihat layar "aplikasi belum diverifikasi" sekali
+     saat menghubungkan; itu wajar untuk aplikasi internal.
+   - **Data access:** tambahkan izin `.../auth/calendar.readonly` (lihat kalender), `openid`, dan `email`.
+4. **Clients → Create client** → jenis **Web application**:
+   - **Authorized redirect URIs:** `https://<APP_DOMAIN>/api/google/calendar/callback` — harus **sama persis** dengan
+     `APP_URL` ditambah `/api/google/calendar/callback`.
+   - Simpan, lalu salin **Client ID** dan **Client secret**.
+5. Buat kunci token: `openssl rand -base64 32`.
+6. Isi di `.env.production`: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` (hasil langkah 4 & 5). Simpan
+   salinannya bersama salinan `.env.production` (§4.3). Jangan kirim lewat chat, email, atau git.
+7. `dc up -d app worker`, lalu `dc logs --tail 20 worker` — baris "siap" harus menyebut `calendar.sync`.
+8. Pastikan server boleh keluar ke `oauth2.googleapis.com`, `openidconnect.googleapis.com`, dan `www.googleapis.com`
+   (port 443).
+
+**Langkah Admin aplikasi:**
+1. Siapkan **satu akun Google kantor khusus** untuk aplikasi (bukan akun pribadi siapa pun, supaya tidak putus saat orang
+   itu pindah / resign). Bagikan kalender tim Engineer ke akun itu dengan izin **"Lihat semua detail acara"**. Kalender
+   pribadi engineer juga boleh dibagikan bila ingin ikut dihitung.
+2. Login aplikasi lewat alamat `APP_URL` → **Setting → Engineer → Hubungkan Google** → masuk dengan akun khusus tadi →
+   centang izin melihat kalender → **Allow**. Setelah beberapa detik muncul email akun dan daftar kalendernya.
+3. Pada setiap kalender yang mau dibaca, klik **Atur** → centang **Dibaca untuk Workload** → pilih pemilik agenda dan
+   yang ditampilkan → **Simpan**.
+4. Untuk berhenti: **Putuskan** (semua salinan agenda dihapus dari aplikasi, aksesnya dicabut di Google).
+
+| Pesan di Setting → Engineer | Arti | Tindakan |
+|---|---|---|
+| "Belum diatur di server (GOOGLE_CLIENT_ID kosong)" | Langkah Tim IT belum dikerjakan | Kerjakan langkah 1–7 di atas |
+| "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET di worker belum diisi / tidak cocok" | Isian worker kosong atau salah salin | Periksa `.env.production`, lalu `dc up -d worker` |
+| "GOOGLE_TOKEN_KEY di worker belum diisi …" | Kunci token kosong / bukan 32 byte | Isi hasil `openssl rand -base64 32`, `dc up -d worker`, lalu Admin menghubungkan lagi |
+| "APP_URL tidak sama dengan Authorized redirect URI" | Alamat di Google Cloud berbeda | Samakan langkah 4 dengan `APP_URL` |
+| "Worker tidak menyelesaikan penghubungan" / "Gagal mengirim ke worker" | Worker mati | `dc up -d worker`, lalu Admin menghubungkan lagi |
+| "Akses Google sudah dicabut atau kedaluwarsa" | Akses dicabut di akun Google, password akun diganti, atau aplikasi masih berstatus "Testing" | Admin klik **Hubungkan Google** lagi; periksa status langkah 3 |
+| "Tidak bisa membaca agenda kalender ini: tidak dibagikan lagi …" | Kalender berhenti dibagikan ke akun khusus | Bagikan lagi, atau matikan kalender itu di **Atur** |
+| "Google tidak bisa dihubungi" | Server tidak bisa keluar ke internet | Periksa langkah 8; dicoba lagi otomatis 15 menit kemudian |
 
 ---
 

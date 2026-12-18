@@ -413,8 +413,10 @@ stage ≥ Presentasi / Demo; Implementation: setelah Win; `requestableJobTypes`)
 beberapa) → engineer mengisi langkah (`ENGINEER_JOB_STEPS`: tanggal, catatan, satu PDF; boleh tidak berurutan) → Selesaikan dengan
 kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dikunci oleh pekerjaan ini.
 - **Pemeriksaan sebelum Selesai (2026-12-14, `services/engineer-job-review.ts`):** Selesaikan / Tender Gagal / PoC Tidak Berhasil →
-  status `REVIEW` ("Menunggu diperiksa") + approval modul `ENGINEER_JOB` (flow sendiri, awal Ko Yosep — migrasi menyalin flow
-  DEMO_LOAN_RETURN; pekerjaan Ko Yosep sendiri → Fallback; flow tanpa level = langsung Selesai). Selama diperiksa langkah terkunci,
+  status `REVIEW` ("Menunggu diperiksa") + approval modul `ENGINEER_JOB` (flow sendiri, **hanya Ko Yosep** — keputusan user
+  2026-12-17: migrasi menyalin flow DEMO_LOAN_RETURN, lalu `20261217090000` menyisakan level pertamanya & menyalakan
+  `autoApproveWhenSkipped`, jadi pekerjaan yang diselesaikan Ko Yosep sendiri langsung Selesai, tanpa Fallback; flow tanpa level =
+  langsung Selesai). Yang menekan Selesaikan = pemohon, walau engineer-nya orang lain. Selama diperiksa langkah terkunci,
   target & timer berhenti di `EngineerJob.submittedAt` (`clockDateOf`), tidak dihitung "Tanpa kabar", dan Sales belum melihat hasil /
   kesimpulan (`forSales`). Setujui → Selesai (`completedAt` = waktu disetujui, langkah kosong baru jadi Dilewati) + lonceng Sales seperti
   biasa. **Kembalikan** (tombol Tolak dengan kata "Kembalikan", alasan wajib) → Dikerjakan lagi, langkah gagal jadi Belum selesai,
@@ -475,6 +477,20 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   barang (ditunda; default 30 hari, ditambahkan ke Setting → Engineer). Keputusan PO (2026-12-14): yang mencentang "PO sudah dibuat" =
   Sales atau Admin; satu opportunity = satu PO / satu timer walau barangnya dari beberapa distributor (vendor per item); perlu nomor
   PO atau tidak belum diputuskan.
+- **Dashboard Engineer — Posisi pekerjaan berjalan (2026-12-17):** hanya langkah yang ada pekerjaannya; semua langkah (termasuk 0) di
+  tabel "Lihat semua langkah".
+- **Workload dari Google Calendar — Tahap 1: koneksi & Setting (2026-12-17, disetujui user; halaman Workload = Tahap 2, belum dibuat):**
+  Admin menghubungkan SATU akun Google (izin `calendar.readonly`, OAuth kode + PKCE, tanpa library) di Setting → Engineer
+  (`/api/google/calendar/connect` & `/callback`, cookie `oa_gcal` pengikat `state` + Admin yang sama), lalu per kalender memilih
+  Dibaca / pemilik agenda (`CalendarOwnerRule`: tamu / pembuat / nama di judul / seluruhnya milik satu engineer) / "Judul & jam" atau
+  "Hanya jam sibuk" (`WorkloadCalendar`). **Semua panggilan Google di WORKER** (aplikasi web tanpa internet di produksi):
+  callback hanya mengirim kode ke antrian `calendar.connect`; `calendar.sync` (tiap 15 menit, penuh 02:07 WIB, tombol Admin) menyalin
+  agenda ke `WorkloadEvent` (bandingkan etag, hapus yang hilang; jangkauan rutin awal bulan lalu s.d. +1 tahun, penuh sejak 1 Jan tahun
+  lalu); `calendar.revoke` saat Putuskan. Refresh token dikunci `GOOGLE_TOKEN_KEY` yang HANYA ada di worker (`lib/google/token-crypto.ts`);
+  `GOOGLE_CLIENT_SECRET` juga hanya worker, aplikasi web hanya `GOOGLE_CLIENT_ID`. Disimpan minimal: tanpa deskripsi / lokasi, judul
+  hanya bila "Judul & jam" & agenda tidak pribadi, tamu / pembuat hanya email akun aplikasi. Kalender dimatikan → salinannya dihapus;
+  Putuskan → koneksi, kalender, & salinan dihapus. Gagal sinkron → lonceng Admin `calendarsync:<waktu>`. Setup Tim IT:
+  docs/07-DEPLOYMENT.md §4.6. Libur nasional sudah dari Google sejak 2026-11-18 (`holiday.sync`), tidak lewat fitur ini.
 **Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
 termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)
 untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).
@@ -567,7 +583,8 @@ pakai record lama + `EmploymentPeriod` baru. NIK dipakai orang lain → ditolak.
 
 ## 8. Di Luar Scope (JANGAN dibuat)
 
-Tools testing skill karyawan, fitur mutasi/tracking mutasi, modul laporan.
+Tools testing skill karyawan, fitur mutasi/tracking mutasi, modul laporan. Pengecualian atas permintaan user: Laporan Portal
+Sales (2026-12-01) dan Workload Engineer dari Google Calendar (2026-12-17).
 
 ## 9. Open Issue & Asumsi
 

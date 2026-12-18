@@ -87,25 +87,28 @@ export async function scheduleImplementationAction(jobId: string, values: unknow
 
 /**
  * Selesaikan / Gagal (2026-12-14): pekerjaannya diperiksa dulu (approval ENGINEER_JOB). Email ke pemeriksa dikirim setelah
- * transaksi commit; halaman Approval & lonceng ikut diperbarui.
+ * transaksi commit; halaman Approval & lonceng ikut diperbarui. `done` = langsung Selesai tanpa pemeriksaan (pekerjaan yang
+ * diselesaikan Ko Yosep sendiri, 2026-12-17).
  */
-async function submitForReview(submit: () => Promise<{ notifications: ApprovalNotification[] }>): Promise<ActionResult<undefined>> {
+async function submitForReview(
+  submit: () => Promise<{ status: "PENDING" | "APPROVED"; notifications: ApprovalNotification[] }>,
+): Promise<ActionResult<{ done: boolean }>> {
   try {
     const result = await submit();
     await enqueueApprovalNotifications(prisma, result.notifications);
     revalidatePath("/", "layout");
-    return { ok: true, data: undefined };
+    return { ok: true, data: { done: result.status === "APPROVED" } };
   } catch (error) {
     return toActionError(error);
   }
 }
 
-export async function failEngineerJobAction(jobId: string, values: unknown): Promise<ActionResult<undefined>> {
+export async function failEngineerJobAction(jobId: string, values: unknown): Promise<ActionResult<{ done: boolean }>> {
   const user = await requireEngineerPortal();
   return submitForReview(async () => failEngineerJob(prisma, user, id.parse(jobId), failEngineerJobSchema.parse(values)));
 }
 
-export async function completeEngineerJobAction(jobId: string, values: unknown): Promise<ActionResult<undefined>> {
+export async function completeEngineerJobAction(jobId: string, values: unknown): Promise<ActionResult<{ done: boolean }>> {
   const user = await requireEngineerPortal();
   return submitForReview(async () => completeEngineerJob(prisma, user, id.parse(jobId), completeEngineerJobSchema.parse(values)));
 }

@@ -199,9 +199,11 @@ function stepNames(chosen: EngineerJobStepView[], all: EngineerJobStepView[]): s
 
 /**
  * Selesaikan pekerjaan; hasil dan langkah yang ikut dilewati disebut dulu (aturannya dicek ulang di server). Diperiksa Kepala
- * Divisi Engineer dulu (2026-12-14); `conclusion` = isian sebelumnya bila pekerjaannya dikembalikan.
+ * Divisi Engineer dulu (2026-12-14) — yang diselesaikan Ko Yosep sendiri langsung Selesai (2026-12-17); `conclusion` = isian
+ * sebelumnya bila pekerjaannya dikembalikan.
  */
 export function CompleteDialog({ jobId, type, steps, conclusion }: { jobId: string; type: EngineerJobType; steps: EngineerJobStepView[]; conclusion: string | null }) {
+  const { notify } = useFeedback();
   const label = ENGINEER_JOB_TYPE_LABEL[type];
   const result = jobResultLabel(type, completionResult(type, steps));
   const skipped = steps.filter(isBlankStep);
@@ -224,8 +226,9 @@ export function CompleteDialog({ jobId, type, steps, conclusion }: { jobId: stri
       schema={completeEngineerJobSchema}
       defaults={{ conclusion: conclusion ?? "" }}
       submitLabel="Selesaikan"
-      successMessage={`${label} diajukan untuk diperiksa`}
+      successMessage={null}
       action={(values) => completeEngineerJobAction(jobId, values)}
+      onSuccess={({ done }) => notify(done ? `${label} selesai` : `${label} diajukan untuk diperiksa`)}
     >
       <TextareaField name="conclusion" label="Kesimpulan" hint="Dibaca oleh Sales." required rows={4} maxLength={2000} />
     </FormDialog>
@@ -234,6 +237,7 @@ export function CompleteDialog({ jobId, type, steps, conclusion }: { jobId: stri
 
 /** Tender gagal / PoC tidak berhasil, di langkah mana pun. Diperiksa dulu seperti Selesaikan. */
 export function FailDialog({ jobId, type, steps, reason }: { jobId: string; type: EngineerJobType; steps: EngineerJobStepView[]; reason: string | null }) {
+  const { notify } = useFeedback();
   const title = `${ENGINEER_JOB_TYPE_LABEL[type]} ${type === "TENDER" ? "Gagal" : "Tidak Berhasil"}`;
   return (
     <FormDialog
@@ -247,8 +251,9 @@ export function FailDialog({ jobId, type, steps, reason }: { jobId: string; type
       schema={failEngineerJobSchema}
       defaults={{ stepId: likelyFailedStep(steps).id, reason: reason ?? "" }}
       submitLabel="Simpan"
-      successMessage={`${title} diajukan untuk diperiksa`}
+      successMessage={null}
       action={(values) => failEngineerJobAction(jobId, values)}
+      onSuccess={({ done }) => notify(done ? `${title} dicatat` : `${title} diajukan untuk diperiksa`)}
     >
       <SelectInputField name="stepId" label="Di langkah" required options={steps.map((step) => ({ value: step.id, label: step.fullLabel }))} />
       <TextareaField name="reason" label="Alasan" hint="Dibaca oleh Sales." required rows={4} maxLength={2000} />

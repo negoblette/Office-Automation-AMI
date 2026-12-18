@@ -47,7 +47,7 @@ const SETTING_SECTIONS: { title: string; description?: string; href: string; ico
   },
   {
     title: "Engineer",
-    description: "Timer Implementation",
+    description: "Timer Implementation, Google Calendar",
     href: "/setting/engineer",
     icon: HardHat,
   },

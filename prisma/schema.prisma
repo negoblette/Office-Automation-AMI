@@ -2031,3 +2031,105 @@ model OrderReceiptItem {
 
   @@index([receiptId])
 }
+
+// ---------------------------------------------------------------------
+// Workload Engineer dari Google Calendar (2026-12-17). Admin menghubungkan satu akun Google (hanya baca) di Setting →
+// Engineer, memilih kalender yang dibaca & aturannya; worker menyalin agendanya ke sini. Semua panggilan ke Google & kunci
+// token hanya di worker (aplikasi web tanpa akses internet, hardening Tahap 4).
+// ---------------------------------------------------------------------
+
+/// Cara menentukan pemilik agenda di satu kalender.
+enum CalendarOwnerRule {
+  ATTENDEES // tamu yang diundang (email = akun aplikasi)
+  CREATOR // pembuat agenda
+  TITLE // nama engineer tertulis di judul
+  FIXED // seluruh agenda milik satu engineer (kalender pribadinya)
+}
+
+/// Akun Google yang dihubungkan Admin. Hanya satu baris (id "google").
+model CalendarConnection {
+  id            String    @id @default("google")
+  /// Email akun Google; null selama worker belum selesai menukar kode dari Google.
+  email         String?
+  /// Refresh token, dikunci dengan GOOGLE_TOKEN_KEY — kunci itu hanya ada di worker. Jangan masuk audit / tampilan.
+  refreshToken  String?
+  /// Admin yang menghubungkan (bukan relasi supaya model User tidak berubah).
+  connectedById String
+  connectedAt   DateTime  @default(now())
+  /// Diisi saat Admin kembali dari Google; dikosongkan worker setelah kode ditukar (berhasil / gagal).
+  connectingAt  DateTime?
+  lastSyncAt    DateTime?
+  /// Pesan gagal terakhir (aman ditampilkan ke Admin); null = sinkron terakhir berhasil.
+  lastError     String?
+  lastErrorAt   DateTime?
+}
+
+/// Kalender yang terlihat oleh akun Google tadi. Admin memilih mana yang dibaca dan aturannya.
+model WorkloadCalendar {
+  id          String            @id @default(cuid())
+  /// Id kalender di Google (mis. xxx@group.calendar.google.com).
+  googleId    String            @unique
+  name        String
+  /// Warna kalender di Google (#rrggbb).
+  color       String?
+  /// Masih terlihat oleh akun yang dihubungkan (false = dilewati saat sinkron).
+  available   Boolean           @default(true)
+  /// Dibaca untuk Workload. Dimatikan → salinan agendanya dihapus.
+  enabled     Boolean           @default(false)
+  ownerRule   CalendarOwnerRule @default(ATTENDEES)
+  /// FIXED: user engineer pemilik seluruh agenda (bukan relasi, dicek di service).
+  ownerUserId String?
+  /// false = hanya jam sibuk: judul agenda tidak disimpan.
+  showTitle   Boolean           @default(true)
+  lastSyncAt  DateTime?
+  lastError   String?
+  createdAt   DateTime          @default(now())
+
+  events WorkloadEvent[]
+}
+
+/// Salinan agenda, hanya isian yang dibutuhkan Workload (tanpa deskripsi, lokasi, atau email tamu dari luar).
+model WorkloadEvent {
+  id           String           @id @default(cuid())
+  calendarId   String
+  calendar     WorkloadCalendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
+  /// Id agenda di Google (agenda berulang: per kejadian).
+  googleId     String
+  /// Berubah setiap agenda diubah di Google — baris yang tidak berubah tidak ditulis ulang.
+  etag         String
+  /// null bila kalender diatur "hanya jam sibuk" atau agendanya bertanda pribadi.
+  title        String?
+  startAt      DateTime
+  /// Eksklusif. Agenda seharian: 00:00 WIB hari setelah hari terakhir.
+  endAt        DateTime
+  allDay       Boolean
+  /// false = ditandai "Bebas" di Google.
+  busy         Boolean
+  isPrivate    Boolean
+  /// Warna agenda di Google (colorId 1–11); null = warna kalender.
+  colorId      String?
+  /// default / outOfOffice / focusTime / workingLocation …
+  eventType    String
+  /// Email pembuat, hanya bila punya akun aplikasi.
+  creatorEmail String?
+  /// Tamu yang punya akun aplikasi: [{ "email", "response" }].
+  attendees    Json
+  syncedAt     DateTime         @updatedAt
+
+  @@unique([calendarId, googleId])
+  @@index([startAt])
+}
+
+/// Kategori Workload (Tahap 2, 2026-12-17), diatur Admin di Setting → Engineer. Dihitung saat dibaca (tidak disimpan per
+/// agenda): agenda masuk kategori pertama (urutan terkecil) yang cocok — kata di judul atau warna agenda di Google.
+model WorkloadCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  /// Kata yang dicari di judul agenda, tanpa beda huruf besar/kecil.
+  keywords  String[]
+  /// Warna agenda Google Calendar (colorId "1"–"11").
+  colorIds  String[]
+  sortOrder Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
