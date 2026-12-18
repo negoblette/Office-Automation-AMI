@@ -220,10 +220,10 @@ function EmptyQueueSeal() {
 
 /* ---------- kartu lain (isi tetap, gaya disesuaikan) ---------- */
 
-/** Sertifikat & unit yang berakhir ≤ 30 hari (Admin). */
+/** Dokumen & sertifikat karyawan (+ unit) yang berakhir ≤ 30 hari atau sudah kadaluarsa (Admin; pengganti banner atas, 2026-12-17). */
 export function ExpiringCard({ items }: { items: ExpiringItem[] }) {
   return (
-    <DashboardCard title="Akan Berakhir (30 hari)" icon={Hourglass}>
+    <DashboardCard title="Masa Berlaku Dokumen & Sertifikat" icon={Hourglass}>
       {items.length === 0 ? (
         <p className="text-sm text-ink-3">Tidak ada.</p>
       ) : (
@@ -240,9 +240,7 @@ export function ExpiringCard({ items }: { items: ExpiringItem[] }) {
                     {item.label} · {item.detail}
                   </p>
                 </div>
-                <StatusBadge look="pill" variant={item.daysLeft <= 7 ? "danger" : "warning"}>
-                  {item.daysLeft === 0 ? "Hari ini" : `${item.daysLeft} hari lagi`}
-                </StatusBadge>
+                <ExpiryBadge daysLeft={item.daysLeft} />
               </Link>
             </li>
           ))}
@@ -288,11 +286,27 @@ export function MyRequestsList({ rows }: { rows: ApprovalRow[] }) {
   );
 }
 
+function ExpiryBadge({ daysLeft }: { daysLeft: number }) {
+  return (
+    <StatusBadge look="pill" variant={daysLeft <= 7 ? "danger" : "warning"}>
+      {daysLeft < 0 ? "Kadaluarsa" : daysLeft === 0 ? "Hari ini" : `${daysLeft} hari lagi`}
+    </StatusBadge>
+  );
+}
+
 type ReminderCertificate = { id: string; name: string; daysLeft: number | null; status: string };
 
-/** Reminder Staf: dokumen belum lengkap & sertifikat akan/sudah kadaluarsa. */
-export function StaffReminderCard({ documentMissing, certificates }: { documentMissing: string[]; certificates: ReminderCertificate[] }) {
-  const empty = documentMissing.length === 0 && certificates.length === 0;
+/** Reminder Staf: dokumen belum lengkap, dokumen & sertifikat akan/sudah kadaluarsa. */
+export function StaffReminderCard({
+  documentMissing,
+  certificates,
+  documents,
+}: {
+  documentMissing: string[];
+  certificates: ReminderCertificate[];
+  documents: ExpiringItem[];
+}) {
+  const empty = documentMissing.length === 0 && certificates.length === 0 && documents.length === 0;
   return (
     <DashboardCard title="Reminder" icon={FileWarning}>
       {empty ? (
@@ -306,6 +320,14 @@ export function StaffReminderCard({ documentMissing, certificates }: { documentM
                 <StatusBadge look="pill" variant={c.status === "EXPIRED" ? "danger" : "warning"}>
                   {c.status === "EXPIRED" ? "Kadaluarsa" : c.daysLeft === 0 ? "Berakhir hari ini" : `${c.daysLeft} hari lagi`}
                 </StatusBadge>
+              </Link>
+            </li>
+          ))}
+          {documents.map((item) => (
+            <li key={item.key}>
+              <Link href={item.href} className="flex items-center justify-between gap-3 rounded-[14px] bg-warning-soft px-3 py-2.5 hover:underline">
+                <span className="min-w-0 truncate font-medium">Dokumen {item.name}</span>
+                <ExpiryBadge daysLeft={item.daysLeft} />
               </Link>
             </li>
           ))}
@@ -323,48 +345,5 @@ export function StaffReminderCard({ documentMissing, certificates }: { documentM
         </ul>
       )}
     </DashboardCard>
-  );
-}
-
-/**
- * Peringatan masa berlaku (2026-10-12): banner mencolok di atas dashboard — karyawan melihat miliknya,
- * Ci Ika / Admin melihat semua karyawan. Tiap baris langsung menuju halaman untuk memperbarui.
- */
-export function ExpiryAlert({ items, forAdmin }: { items: ExpiringItem[]; forAdmin: boolean }) {
-  if (items.length === 0) return null;
-  const expired = items.filter((i) => i.daysLeft < 0).length;
-  return (
-    <section role="alert" className="rounded-[22px] border-2 border-danger/40 bg-danger-soft p-4 sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <FileWarning className="size-5 text-danger" aria-hidden />
-        <h2 className="text-base font-bold text-ink">
-          {items.length} {forAdmin ? "dokumen / sertifikat karyawan" : "dokumen / sertifikat Anda"} perlu diperbarui
-        </h2>
-        {expired > 0 && (
-          <StatusBadge look="pill" variant="danger">
-            {expired} sudah kadaluarsa
-          </StatusBadge>
-        )}
-      </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {items.slice(0, 6).map((item) => (
-          <li key={item.key}>
-            <Link href={item.href} className="flex items-center justify-between gap-3 rounded-2xl bg-white px-3 py-2.5 shadow-sm hover:underline">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-ink">{item.name}</p>
-                <p className="truncate text-xs text-ink-3">
-                  {item.label}
-                  {item.detail ? ` · ${item.detail}` : ""}
-                </p>
-              </div>
-              <StatusBadge look="pill" variant={item.daysLeft < 0 || item.daysLeft <= 7 ? "danger" : "warning"}>
-                {item.daysLeft < 0 ? "Kadaluarsa" : item.daysLeft === 0 ? "Hari ini" : `${item.daysLeft} hari lagi`}
-              </StatusBadge>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {items.length > 6 && <p className="mt-2 text-xs text-ink-3">+{items.length - 6} lainnya</p>}
-    </section>
   );
 }

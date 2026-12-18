@@ -26,7 +26,6 @@ import { RecoveryKeyReminder } from "./recovery-key-reminder";
 import {
   DashboardCard,
   ExpiringCard,
-  ExpiryAlert,
   FolderPictogram,
   MyRequestsList,
   PeoplePictogram,
@@ -91,7 +90,6 @@ async function AdminDashboard({ user, calendar }: { user: CurrentUser; calendar:
         actions={<PortalShortcuts user={user} />}
       />
 
-      <ExpiryAlert items={data.alerts} forAdmin />
       <RecoveryKeyReminder email={user.email} />
 
       <AttendanceHero today={today} className={styles.rise} style={riseStyle(3)} />
@@ -197,8 +195,6 @@ async function StaffDashboard({ user, calendar }: { user: CurrentUser; calendar:
         }
       />
 
-      <ExpiryAlert items={data.alerts} forAdmin={false} />
-
       <AttendanceHero today={today} className={styles.rise} style={riseStyle(3)} />
 
       {data.queue && <QueueSection title="Antrian Persetujuan Anda" rows={data.queue} />}
@@ -216,7 +212,7 @@ async function StaffDashboard({ user, calendar }: { user: CurrentUser; calendar:
         {calendar}
       </div>
       <div className={styles.rise} style={riseStyle(12)}>
-        <StaffReminderCard documentMissing={data.documentMissing} certificates={data.certificates} />
+        <StaffReminderCard documentMissing={data.documentMissing} certificates={data.certificates} documents={data.expiringDocuments} />
       </div>
     </IntroScope>
   );

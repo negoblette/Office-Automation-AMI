@@ -298,7 +298,9 @@ tanggal masuk/keluar — hanya boleh diisi/diubah Admin (tidak ada di `employeeS
 `nik` & `employeeNo` nullable. Seed tidak mengisi data diri.
 
 **Reminder H-30:** job worker `reminder.certificate`, `reminder.document` (dokumen dengan `validUntil`, 2026-10-12) &
-`reminder.asset` (07:00 WIB). Dashboard menampilkan banner `ExpiryAlert` (karyawan: miliknya; Admin: semua). Dicatat di
+`reminder.asset` (07:00 WIB). Dashboard: banner merah `ExpiryAlert` di atas DIHAPUS (2026-12-17, permintaan user); isinya (`expiryAlerts`: dokumen &
+sertifikat ≤ 30 hari / sudah lewat ≤ 90 hari) tampil di kartu bawah — Admin: "Masa Berlaku Dokumen & Sertifikat" (`expiring`, + unit),
+karyawan: kartu Reminder (`expiringDocuments` + sertifikat). Lonceng notifikasi tetap memakai `expiryAlerts`. Dicatat di
 `ReminderLog` (sekali per item per tanggal berakhir). Sertifikat → karyawan + Admin; unit → Admin.
 
 **Pengaman approver:** Admin yang menjadi satu-satunya approver aktif di level flow aktif / pengajuan
