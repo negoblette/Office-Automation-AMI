@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { DateInput } from "./date-input";
 import { fieldDescriptionId, FormField } from "./form-field";
 import { PasswordInput } from "./password-input";
+import { SearchSelectField } from "./search-select-field";
 import { type SelectOption, SelectField } from "./select-field";
 
 type BaseFieldProps = {
@@ -98,16 +99,24 @@ export function SelectInputField({
   options,
   placeholder,
   disabled,
-}: BaseFieldProps & { options: SelectOption[]; placeholder?: string; disabled?: boolean }) {
+  searchable = false,
+}: BaseFieldProps & {
+  options: SelectOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  /** Bisa dicari dengan mengetik (daftar panjang, mis. customer). */
+  searchable?: boolean;
+}) {
   const { control } = useFormContext<FieldValues>();
   const { error, aria } = useFieldState(name, required);
+  const Field = searchable ? SearchSelectField : SelectField;
   return (
     <FormField label={label} htmlFor={name} required={required} hint={hint} error={error} className={className}>
       <Controller
         control={control}
         name={name}
         render={({ field }) => (
-          <SelectField
+          <Field
             id={name}
             options={options}
             value={field.value || null}

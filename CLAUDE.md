@@ -67,7 +67,7 @@ src/
     (main)/            # layout dengan sidebar, butuh login
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
-    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, target/, laporan/, item/ (Admin)
+    (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, target/, laporan/, item/
     (engineer)/engineer/ # Portal Engineer (2026-12-11), divisi Engineer & Admin: dashboard, pekerjaan/, pekerjaan/[id], opportunity/, workload/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
@@ -405,8 +405,26 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
 - **Laporan Sales** dibagi tab Ringkasan / Revenue & COGS / Win & Lost (`ReportTabs`); kolom Aktivitas dihapus, "Opp baru" = "Oppy", "Revenue ÷ target" = "Pencapaian Revenue".
 - **Dashboard Sales** selalu hanya data pemilik akun, juga untuk Kepala Divisi & Admin (`ownTargetProgress`, `ownPipelineByStage`); data sales
   lain dilihat di Laporan (Approver divisi Sales & Admin).
-- **Database Item** (`SalesCatalogItem`, `services/sales-catalog.ts`, `/sales/item`): hanya Admin yang melihat & mengisi (tanpa harga), soft
-  delete; menjadi saran nama barang di form opportunity (mengisi SKU, jenis, vendor), mengetik sendiri tetap boleh.
+- **Database Item** (`SalesCatalogItem`, `services/sales-catalog.ts`, `/sales/item`): master barang / jasa tanpa harga, soft delete; menjadi
+  saran nama barang di form opportunity (mengisi brand, SKU, jenis, vendor), mengetik sendiri tetap boleh.
+**Revisi Sales #5 (2026-12-21) — menggantikan aturan lama di atas bila berbeda:**
+- **Database Item untuk semua sales:** semua akun Portal Sales melihat & menambah, kolom "Dibuat oleh" (`createdById`); ubah / hapus hanya
+  pembuatnya, Kepala Divisi Sales, & Admin (`canManage`). Barang di opportunity otomatis masuk & ditautkan (`SalesOpportunityItem.catalogItemId`)
+  saat disimpan (`linkCatalogItems`; barang sama = nama + SKU sama tanpa beda huruf besar/kecil). Barang yang sudah dihapus dari Database Item tidak
+  dibuat lagi hanya karena opportunity lamanya disimpan ulang. Migrasi `20261221090000` memasukkan barang dari opportunity lama & mengisi
+  pembuat lama dari AuditLog. Opportunity tetap menyimpan salinannya sendiri.
+- **Brand** (opsional) di item opportunity & Database Item (`BrandField`, saran = brand yang pernah dipakai). Brand kosong di opportunity dibaca dari
+  Database Item-nya (detail, form ubah, laporan).
+- **Services Internal:** vendor selalu PT Artha Mitra Interdata & terkunci di form (`ItemVendorField`); server memaksakannya apa pun yang
+  dikirim (`services/sales-company.ts`), juga di Database Item.
+- **Customer & vendor bisa dicari** dengan mengetik (`SearchSelectField`, `SelectInputField searchable`).
+- **Laporan:** kolom Target di Ringkasan dipindah ke bawah nama sales. Revenue & COGS: Per Customer (revenue saja), Per Vendor (COGS saja),
+  Per Brand (revenue, COGS, GP), masing-masing dengan **% Distribution** (`sharePercent`). Tabel "Belum di-invoice" pindah ke tab ke-4 **Pending
+  Invoice**: per tahun lalu per bulan jatuh tempo (`pendingInvoice.years`, `amountByDueMonth`).
+- **Target GP** terpisah dari target revenue (`SalesTarget.kind` REVENUE / GROSS_PROFIT, diisi di dialog Atur yang sama). Grafik **GP vs Target** di
+  sebelah Revenue vs Target, satu tombol sales untuk keduanya (`TargetCharts`). Pencapaian di kartu & tabel tetap revenue ÷ target revenue.
+- **Menu kiri bisa disembunyikan, Portal Sales saja dulu** (keputusan user; layar lebar) lewat tombol hamburger di topbar (`SidebarFrame` /
+  `SidebarToggle`, cookie `oa_sidebar`); isi halaman ikut melebar. Portal Umum & Engineer: menu selalu tampil.
 
 **Portal Engineer — presales & Implementation (2026-12-11):** `EngineerJob` (`services/engineer-job.ts`, aturan langkah di `lib/engineer.ts`,
 nomor `ENG/YYYY/MM/NNNN`) = bantuan yang diminta Sales dari detail opportunity: Introduce / PoC / Tender (presales), lalu Implementation.

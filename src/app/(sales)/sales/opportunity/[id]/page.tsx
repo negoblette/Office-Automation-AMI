@@ -201,7 +201,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
       <EngineerJobs opportunityId={opportunity.id} stage={opportunity.stage} status={opportunity.status} jobs={engineerJobs} />
 
       <TableScroll as="section" label="Item opportunity" className="rounded-2xl bg-card shadow-card">
-        <table className="w-full min-w-[1080px] text-sm">
+        <table className="w-full min-w-[1160px] text-sm">
           <caption className="px-4 pt-4 pb-2 text-left text-[19px] font-semibold">Item</caption>
           {opportunity.items.length === 0 ? (
             <tbody>
@@ -214,6 +214,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
               <thead className="bg-muted/60">
                 <tr>
                   <th className={TH}>Item</th>
+                  <th className={TH}>Brand</th>
                   <th className={TH}>Jenis</th>
                   <th className={TH}>Vendor</th>
                   <th className={cn(TH, "text-right")}>Qty</th>
@@ -232,6 +233,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
                       {item.description}
                       {item.sku && <span className="block font-mono text-xs font-normal text-muted-foreground">SKU {item.sku}</span>}
                     </td>
+                    <td className="px-4 py-3">{item.brand ?? "—"}</td>
                     <td className="px-4 py-3 whitespace-nowrap">{itemCategoryLabel(item)}</td>
                     <td className="px-4 py-3">{item.vendor?.name ?? "—"}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{item.quantity.toLocaleString("id-ID")}</td>
@@ -251,7 +253,7 @@ export default async function OpportunityDetailPage({ params }: { params: Promis
               </tbody>
               <tfoot>
                 <tr className="border-t border-border font-semibold">
-                  <th scope="row" colSpan={5} className="px-4 py-3 text-right">
+                  <th scope="row" colSpan={6} className="px-4 py-3 text-right">
                     Total
                   </th>
                   <td className="px-4 py-3 text-right text-base font-bold whitespace-nowrap tabular-nums">{formatRupiah(opportunity.amount)}</td>

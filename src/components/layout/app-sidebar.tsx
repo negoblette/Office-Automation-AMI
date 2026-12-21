@@ -4,10 +4,16 @@ import shell from "./app-shell.module.css";
 import type { NavViewer } from "./nav-config";
 import { type NavBadges, SidebarNav } from "./sidebar-nav";
 
-/** Sidebar kiri untuk layar lebar (≥ lg), di atas latar bertitik. Di HP diganti drawer `MobileNav`. */
+/** Sidebar kiri untuk layar lebar (≥ lg), di atas latar bertitik; bisa disembunyikan di Portal Sales (`SidebarToggle`). Di HP diganti drawer `MobileNav`. */
 export function AppSidebar({ viewer, badges }: { viewer: NavViewer; badges?: NavBadges }) {
   return (
-    <aside className={cn("fixed inset-y-0 left-0 z-30 hidden w-[252px] flex-col overflow-hidden lg:flex", shell.sidebar)}>
+    <aside
+      id="menu-samping"
+      className={cn(
+        "fixed inset-y-0 left-0 z-30 hidden w-[252px] flex-col overflow-hidden transition-[translate,visibility] duration-300 ease-smooth group-data-[sidebar=hidden]/shell:invisible group-data-[sidebar=hidden]/shell:-translate-x-full motion-reduce:transition-none lg:flex",
+        shell.sidebar,
+      )}
+    >
       <div className="shrink-0 pt-[22px] pr-1 pl-4">
         <AppBrand />
       </div>

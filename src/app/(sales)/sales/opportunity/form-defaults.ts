@@ -12,6 +12,7 @@ export const emptyInstallment = () => ({ dueDate: "", amount: null as unknown as
 /** Item baru: cara bayar belum diatur (2026-12-04: pembayaran tidak wajib). */
 export const emptyItem = (): ItemInput => ({
   description: "",
+  brand: "",
   sku: "",
   category: "HARDWARE",
   licenseTerm: "",
@@ -57,12 +58,14 @@ export function opportunityDefaults(opportunity: OpportunityDetail): Input {
     notes: opportunity.notes ?? "",
     items: opportunity.items.map((item) => ({
       description: item.description,
+      brand: item.brand ?? "",
       sku: item.sku ?? "",
       category: item.category,
       licenseTerm: item.licenseTerm ?? "",
       serviceProvider: item.serviceProvider ?? "",
       hardwareType: item.hardwareType ?? "",
-      vendorId: item.vendor?.id ?? "",
+      // Services Internal: vendornya dikunci ke AMI oleh server.
+      vendorId: item.serviceProvider === "LOCAL_AMI" ? "" : (item.vendor?.id ?? ""),
       quantity: String(item.quantity),
       unitPrice: item.unitPrice,
       unitCost: item.unitCost,

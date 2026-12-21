@@ -3,42 +3,19 @@
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useTransition } from "react";
-import { Controller, useFormContext } from "react-hook-form";
 import { TextInputField } from "@/components/form/fields";
 import { FormDialog } from "@/components/form/form-dialog";
-import { FormField } from "@/components/form/form-field";
-import { SelectField, type SelectOption } from "@/components/form/select-field";
+import type { SelectOption } from "@/components/form/select-field";
 import { useFeedback } from "@/components/shared/feedback";
 import { DataTable, dataTableColumnHelper } from "@/components/table/data-table";
 import { Button } from "@/components/ui/button";
 import { itemCategoryLabel } from "@/lib/sales";
 import type { CatalogItemRow } from "@/lib/services/sales-catalog";
 import { salesCatalogItemSchema } from "@/lib/validators/sales";
-import { ItemTypeFields } from "../item-type-fields";
+import { BrandField, ItemTypeFields, ItemVendorField } from "../item-type-fields";
 import { deleteCatalogItemAction, saveCatalogItemAction } from "./actions";
 
-type Options = { vendors: SelectOption[]; hardwareTypes: string[] };
-const NO_VENDOR = "__none__";
-
-function VendorField({ vendors }: { vendors: SelectOption[] }) {
-  const { control, formState } = useFormContext();
-  return (
-    <FormField label="Distributor / vendor" htmlFor="vendorId" error={formState.errors.vendorId?.message as string | undefined}>
-      <Controller
-        control={control}
-        name="vendorId"
-        render={({ field }) => (
-          <SelectField
-            id="vendorId"
-            options={[{ value: NO_VENDOR, label: "Tanpa vendor" }, ...vendors]}
-            value={(field.value as string) || NO_VENDOR}
-            onChange={(value) => field.onChange(value === NO_VENDOR || !value ? "" : value)}
-          />
-        )}
-      />
-    </FormField>
-  );
-}
+type Options = { vendors: SelectOption[]; hardwareTypes: string[]; brands: string[] };
 
 export function CatalogItemDialog({ item, options }: { item?: CatalogItemRow; options: Options }) {
   // Vendor yang sudah dihapus dari master tetap tampil supaya item bisa disimpan tanpa menggantinya.
@@ -65,23 +42,26 @@ export function CatalogItemDialog({ item, options }: { item?: CatalogItemRow; op
       schema={salesCatalogItemSchema}
       defaults={{
         name: item?.name ?? "",
+        brand: item?.brand ?? "",
         sku: item?.sku ?? "",
         category: item?.category ?? "HARDWARE",
         licenseTerm: item?.licenseTerm ?? "",
         serviceProvider: item?.serviceProvider ?? "",
         hardwareType: item?.hardwareType ?? "",
-        vendorId: item?.vendor?.id ?? "",
+        // Services Internal: vendornya dikunci ke AMI oleh server.
+        vendorId: item?.serviceProvider === "LOCAL_AMI" ? "" : (item?.vendor?.id ?? ""),
       }}
       submitLabel="Simpan"
       successMessage={item ? "Item diperbarui" : "Item ditambahkan"}
       action={(values) => saveCatalogItemAction(item?.id ?? null, values)}
     >
       <TextInputField name="name" label="Nama barang / jasa" required autoComplete="off" placeholder="mis. Lisensi Microsoft 365 E3" />
-      <TextInputField name="sku" label="SKU" autoComplete="off" placeholder="Opsional" />
       <div className="grid gap-4 sm:grid-cols-2">
+        <BrandField name="brand" brands={options.brands} />
+        <TextInputField name="sku" label="SKU" autoComplete="off" placeholder="Opsional" />
         <ItemTypeFields prefix="" hardwareTypes={options.hardwareTypes} />
       </div>
-      <VendorField vendors={vendors} />
+      <ItemVendorField prefix="" vendors={vendors} />
     </FormDialog>
   );
 }
@@ -121,21 +101,24 @@ export function CatalogTable({ rows, options }: { rows: CatalogItemRow[]; option
     () =>
       col.columns([
         col.accessor("name", { header: "Nama barang / jasa", cell: ({ getValue }) => <span className="font-semibold">{getValue()}</span> }),
+        col.accessor((row) => row.brand ?? "", { id: "brand", header: "Brand", cell: ({ getValue }) => getValue() || "—" }),
         col.accessor((row) => row.sku ?? "", { id: "sku", header: "SKU", cell: ({ getValue }) => <span className="font-mono text-sm">{getValue() || "—"}</span> }),
         col.accessor((row) => itemCategoryLabel(row), { id: "type", header: "Jenis" }),
         col.accessor((row) => row.vendor?.name ?? "", { id: "vendor", header: "Distributor / vendor", cell: ({ getValue }) => getValue() || "—" }),
+        col.accessor((row) => row.createdByName ?? "", { id: "createdBy", header: "Dibuat oleh", cell: ({ getValue }) => <span className="whitespace-nowrap">{getValue() || "—"}</span> }),
         col.display({
           id: "actions",
           header: () => <span className="sr-only">Aksi</span>,
-          cell: ({ row }) => (
-            <div className="flex justify-end gap-1">
-              <CatalogItemDialog item={row.original} options={options} />
-              <DeleteButton item={row.original} />
-            </div>
-          ),
+          cell: ({ row }) =>
+            row.original.canManage && (
+              <div className="flex justify-end gap-1">
+                <CatalogItemDialog item={row.original} options={options} />
+                <DeleteButton item={row.original} />
+              </div>
+            ),
         }),
       ]),
     [options],
   );
-  return <DataTable columns={columns} data={rows} getRowId={(row) => row.id} searchPlaceholder="Cari nama, SKU, jenis, vendor…" rowNoun="item" emptyMessage="Belum ada item." />;
+  return <DataTable columns={columns} data={rows} getRowId={(row) => row.id} searchPlaceholder="Cari item…" rowNoun="item" emptyMessage="Belum ada item." />;
 }

@@ -9,6 +9,8 @@ import { resetAndSeed } from "@/test/seed";
 let u: Record<string, string>;
 let customerId: string;
 const actor = async (key: string) => testDb.user.findUniqueOrThrow({ where: { id: u[key] }, select: { id: true, role: true, employeeId: true } });
+/** Isian target; target GP kosong bila tidak disebut. */
+const targetInput = (values: Record<string, unknown>) => salesTargetSchema.parse({ gpYearly: "", gpQuarters: [null, null, null, null], ...values });
 const quarters = (values: Record<number, number> = {}) => [1, 2, 3, 4].map((quarter) => values[quarter] ?? null);
 
 /** Tandai tagihan opportunity (semua, atau yang jatuh tempo `dueDate`) sudah di-invoice. */
@@ -72,23 +74,23 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
   it("target diatur Kepala Divisi Sales / Admin saja; isian kosong menghapus; staf hanya melihat targetnya", async () => {
     const darwin = await actor("darwin");
     const sinta = await actor("sinta");
-    await saveTargets(testDb, darwin, u.sinta, 2026, salesTargetSchema.parse({ yearly: 1_200_000_000, quarters: quarters({ 1: 100_000_000, 4: 150_000_000 }) }));
+    await saveTargets(testDb, darwin, u.sinta, 2026, targetInput({ yearly: 1_200_000_000, quarters: quarters({ 1: 100_000_000, 4: 150_000_000 }) }));
     expect(await testDb.salesTarget.count({ where: { userId: u.sinta, year: 2026 } })).toBe(3);
 
-    await saveTargets(testDb, darwin, u.sinta, 2026, salesTargetSchema.parse({ yearly: "", quarters: quarters({ 1: 100_000_000 }) }));
+    await saveTargets(testDb, darwin, u.sinta, 2026, targetInput({ yearly: "", quarters: quarters({ 1: 100_000_000 }) }));
     const [own] = await listTargets(testDb, sinta, 2026);
     expect(own).toMatchObject({ id: u.sinta, name: "Sinta Lestari", targets: { yearly: null } });
     expect(own.targets.quarters[0]).toBe(100_000_000);
     expect((await listTargets(testDb, darwin, 2026)).map((p) => p.name)).toEqual(["Darwin", "Sinta Lestari"]);
 
-    await expect(saveTargets(testDb, sinta, u.sinta, 2026, salesTargetSchema.parse({ yearly: 1, quarters: quarters() }))).rejects.toThrow("Hanya Kepala Divisi Sales dan Admin");
-    await expect(saveTargets(testDb, darwin, u.andi, 2026, salesTargetSchema.parse({ yearly: 1, quarters: quarters() }))).rejects.toThrow("akun Sales yang aktif");
+    await expect(saveTargets(testDb, sinta, u.sinta, 2026, targetInput({ yearly: 1, quarters: quarters() }))).rejects.toThrow("Hanya Kepala Divisi Sales dan Admin");
+    await expect(saveTargets(testDb, darwin, u.andi, 2026, targetInput({ yearly: 1, quarters: quarters() }))).rejects.toThrow("akun Sales yang aktif");
     expect(await testDb.auditLog.count({ where: { entity: "SalesTarget" } })).toBe(2);
   });
 
   it("laporan per sales: Nilai PO Win menurut tanggal closing, pencapaian = revenue ÷ target, % Win, total tim", async () => {
     const darwin = await actor("darwin");
-    await saveTargets(testDb, darwin, u.sinta, 2026, salesTargetSchema.parse({ yearly: 400, quarters: quarters({ 1: 200 }) }));
+    await saveTargets(testDb, darwin, u.sinta, 2026, targetInput({ yearly: 400, quarters: quarters({ 1: 200 }) }));
     const march150 = await opportunity("sinta", 150, { status: "WON", date: "2026-03-10" });
     await invoice(march150.id, "2026-03-15");
     await opportunity("sinta", 50, { status: "WON", date: "2026-07-01" });
@@ -123,8 +125,8 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     expect(focused.rows.map((r) => r.name)).toEqual(["Sinta Lestari"]);
     expect(focused.selectedIds).toEqual([u.sinta]);
     expect(focused.quarterly.map((s) => s.name)).toEqual(["Sinta Lestari"]);
-    expect(focused.quarterly[0].points[0]).toEqual({ quarter: 1, revenue: 150, wonAmount: 150, wonCount: 1, target: 200 });
-    expect(focused.quarterly[0].points[2]).toEqual({ quarter: 3, revenue: 0, wonAmount: 50, wonCount: 1, target: 100 });
+    expect(focused.quarterly[0].points[0]).toEqual({ quarter: 1, revenue: 150, grossProfit: 150, wonAmount: 150, wonCount: 1, target: 200, gpTarget: null });
+    expect(focused.quarterly[0].points[2]).toEqual({ quarter: 3, revenue: 0, grossProfit: 0, wonAmount: 50, wonCount: 1, target: 100, gpTarget: null });
     // Grafik per sales: target & revenue tiap sales terpisah (tidak dijumlahkan).
     const perSales = Object.fromEntries(year.quarterly.map((s) => [s.name, s.points[0]]));
     expect(perSales["Sinta Lestari"]).toMatchObject({ revenue: 150, target: 200 });
@@ -153,8 +155,8 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     expect(await filled(darwin)).toEqual([["NEGOTIATION", 500]]);
     expect(await filled(ika)).toEqual([]);
 
-    await saveTargets(testDb, darwin, u.darwin, 2026, salesTargetSchema.parse({ yearly: 1_000, quarters: [null, null, null, null] }));
-    await saveTargets(testDb, darwin, u.sinta, 2026, salesTargetSchema.parse({ yearly: 400, quarters: [null, null, null, null] }));
+    await saveTargets(testDb, darwin, u.darwin, 2026, targetInput({ yearly: 1_000, quarters: [null, null, null, null] }));
+    await saveTargets(testDb, darwin, u.sinta, 2026, targetInput({ yearly: 400, quarters: [null, null, null, null] }));
     expect(await ownTargetProgress(testDb, darwin, 2026, { kind: "year" })).toEqual({ revenue: 0, target: 1_000, achievement: 0 });
     expect(await ownTargetProgress(testDb, sinta, 2026, { kind: "quarter", quarter: 1 })).toEqual({ revenue: 0, target: 100, achievement: 0 });
     expect(await ownTargetProgress(testDb, ika, 2026, { kind: "year" })).toEqual({ revenue: 0, target: null, achievement: null });
@@ -189,15 +191,15 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     const pendingInvoice = {
       count: 2,
       amount: 1_700,
-      byDueYear: [
-        { year: 2026, amount: 500 },
-        { year: 2027, amount: 1_200 },
+      years: [
+        { year: 2026, count: 1, amount: 500, months: [{ month: 6, count: 1, amount: 500 }] },
+        { year: 2027, count: 1, amount: 1_200, months: [{ month: 3, count: 1, amount: 1_200 }] },
       ],
     };
     expect(q2.pendingInvoice).toEqual(pendingInvoice);
     // Keadaan saat ini: tidak mengikuti periode, tetapi mengikuti sales yang dipilih.
     expect((await salesReport(testDb, darwin, 2026, { kind: "quarter", quarter: 1 })).pendingInvoice).toEqual(pendingInvoice);
-    expect((await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.sinta])).pendingInvoice).toEqual({ count: 1, amount: 500, byDueYear: [{ year: 2026, amount: 500 }] });
+    expect((await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.sinta])).pendingInvoice).toEqual({ count: 1, amount: 500, years: [pendingInvoice.years[0]] });
     expect(q2.closedDeals.find((d) => d.id === c.id)).toMatchObject({
       amount: 2_000,
       byDueYear: [
@@ -216,14 +218,53 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     expect(q2.closedDeals.find((d) => d.id === a.id)).toMatchObject({ ownerId: u.sinta, items: [{ name: "Paket", typeLabel: "Lainnya", vendor: "PT Vendor", quantity: 1, total: 1_000, cogs: 600 }] });
     expect(q2.byProcess).toEqual([{ process: "NEW_CUSTOMER", wonCount: 3, wonAmount: 3_500, lostCount: 1 }]);
     expect(q2.vendorCogs).toEqual([
-      { vendor: "PT Vendor", revenue: 1_000, cogs: 600 },
-      { vendor: "Tanpa vendor", revenue: 800, cogs: 600 },
+      { name: "PT Vendor", cogs: 600 },
+      { name: null, cogs: 600 },
     ]);
+    expect(q2.customerRevenue).toEqual([{ name: "PT Contoh Pelanggan", revenue: 1_800 }]);
+    expect(q2.brands).toEqual([{ name: null, revenue: 1_800, cogs: 1_200, grossProfit: 600 }]);
     expect(q2.revenueByYear).toEqual([{ year: 2026, revenue: 1_800, cogs: 1_200, grossProfit: 600 }]);
 
     // Termin Maret 2027 belum di-invoice → belum ada revenue 2027.
     const y2027 = await salesReport(testDb, darwin, 2027, { kind: "year" }, [u.darwin]);
     expect(y2027.total).toMatchObject({ revenue: 0, cogs: 0 });
+  });
+
+  it("target GP terpisah dari target revenue; grafik GP per kuartal (2026-12-21)", async () => {
+    const darwin = await actor("darwin");
+    await saveTargets(testDb, darwin, u.sinta, 2026, targetInput({ yearly: 400, quarters: quarters(), gpYearly: 100, gpQuarters: quarters({ 1: 40 }) }));
+    const sold = await opportunity("sinta", 150, { status: "WON", date: "2026-03-10" }, "PROPOSAL", 90);
+    await invoice(sold.id, "2026-03-15");
+
+    const [own] = await listTargets(testDb, await actor("sinta"), 2026);
+    expect(own).toMatchObject({ targets: { yearly: 400 }, gpTargets: { yearly: 100, quarters: [40, null, null, null] } });
+    const report = await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.sinta]);
+    expect(report.rows[0]).toMatchObject({ target: 400, achievement: 38 }); // pencapaian tetap dari target revenue
+    expect(report.quarterly[0].points.map((p) => [p.revenue, p.target, p.grossProfit, p.gpTarget])).toEqual([
+      [150, 100, 60, 40],
+      [0, 100, 0, 25],
+      [0, 100, 0, 25],
+      [0, 100, 0, 25],
+    ]);
+    expect(report.quarterly[0]).toMatchObject({ yearTarget: 400, yearGpTarget: 100 });
+    // Target GP dikosongkan → terhapus, target revenue tetap.
+    await saveTargets(testDb, darwin, u.sinta, 2026, targetInput({ yearly: 400, quarters: quarters() }));
+    expect(await testDb.salesTarget.findMany({ where: { userId: u.sinta }, select: { kind: true, quarter: true } })).toEqual([{ kind: "REVENUE", quarter: 0 }]);
+  });
+
+  it("rekap per brand: beda huruf besar/kecil digabung; brand kosong di opportunity dibaca dari Database Item (2026-12-21)", async () => {
+    const darwin = await actor("darwin");
+    const sell = async (amount: number, cost: number, item: Record<string, unknown>) => invoice((await opportunity("sinta", amount, { status: "WON", date: "2026-05-10" }, "PROPOSAL", cost, item)).id, "2026-05-15");
+    await sell(600, 400, { description: "Switch", brand: "Cisco" });
+    await sell(300, 100, { description: "Router", brand: "cisco" });
+    await sell(100, 50, { description: "Kabel" });
+    await testDb.salesCatalogItem.updateMany({ where: { name: "Kabel" }, data: { brand: "Belden" } });
+
+    const report = await salesReport(testDb, darwin, 2026, { kind: "year" });
+    expect(report.brands.map((b) => [b.name?.toLowerCase(), b.revenue, b.cogs, b.grossProfit])).toEqual([
+      ["cisco", 900, 500, 400],
+      ["belden", 100, 50, 50],
+    ]);
   });
 
   it("COGS termin diatur (vendor minta bayar penuh di muka) → seluruh COGS diakui di termin pertama yang di-invoice (2026-12-04)", async () => {

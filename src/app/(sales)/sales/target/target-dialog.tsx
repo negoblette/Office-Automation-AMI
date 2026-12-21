@@ -35,10 +35,10 @@ function MoneyField({ name, label }: { name: string; label: string }) {
   );
 }
 
-function QuarterlySum() {
+function QuarterlySum({ yearlyName, quartersName }: { yearlyName: string; quartersName: string }) {
   const { control } = useFormContext();
-  const quarters = (useWatch({ control, name: "quarters" }) as (number | null)[] | undefined) ?? [];
-  const yearly = useWatch({ control, name: "yearly" }) as number | null;
+  const quarters = (useWatch({ control, name: quartersName }) as (number | null)[] | undefined) ?? [];
+  const yearly = useWatch({ control, name: yearlyName }) as number | null;
   const sum = quarters.reduce<number>((total, value) => total + (Number(value) || 0), 0);
   if (!sum) return <p className="text-sm text-muted-foreground">Kuartal kosong = target tahunan ÷ 4.</p>;
   return (
@@ -49,8 +49,24 @@ function QuarterlySum() {
   );
 }
 
-/** Atur target setahun satu sales: tahunan dan/atau per kuartal; kosong = tidak ada target periode itu. */
-export function TargetDialog({ userId, name, year, targets }: { userId: string; name: string; year: number; targets: YearTargets }) {
+/** Isian target satu jenis (Revenue / Gross Profit): tahunan + 4 kuartal. */
+function TargetFields({ title, yearlyName, quartersName, year }: { title: string; yearlyName: string; quartersName: string; year: number }) {
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-3 text-base font-semibold">{title}</legend>
+      <MoneyField name={yearlyName} label={`${title} tahunan`} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[1, 2, 3, 4].map((quarter) => (
+          <MoneyField key={quarter} name={`${quartersName}.${quarter - 1}`} label={`${quarterLabel(quarter)} ${year}`} />
+        ))}
+      </div>
+      <QuarterlySum yearlyName={yearlyName} quartersName={quartersName} />
+    </fieldset>
+  );
+}
+
+/** Atur target revenue & GP (2026-12-21) setahun satu sales: tahunan dan/atau per kuartal; kosong = tidak ada target periode itu. */
+export function TargetDialog({ userId, name, year, targets, gpTargets }: { userId: string; name: string; year: number; targets: YearTargets; gpTargets: YearTargets }) {
   return (
     <FormDialog
       wide
@@ -62,18 +78,13 @@ export function TargetDialog({ userId, name, year, targets }: { userId: string; 
       title={`Target ${name} · ${year}`}
       description="Isi tahunan, per kuartal, atau keduanya."
       schema={salesTargetSchema}
-      defaults={{ yearly: targets.yearly as unknown as number, quarters: targets.quarters as unknown as number[] }}
+      defaults={{ yearly: targets.yearly, quarters: targets.quarters, gpYearly: gpTargets.yearly, gpQuarters: gpTargets.quarters }}
       submitLabel="Simpan Target"
       successMessage="Target tersimpan"
       action={(values) => saveTargetsAction(userId, year, values)}
     >
-      <MoneyField name="yearly" label="Target tahunan" />
-      <div className="grid gap-3 sm:grid-cols-2">
-        {[1, 2, 3, 4].map((quarter) => (
-          <MoneyField key={quarter} name={`quarters.${quarter - 1}`} label={`${quarterLabel(quarter)} ${year}`} />
-        ))}
-      </div>
-      <QuarterlySum />
+      <TargetFields title="Target Revenue" yearlyName="yearly" quartersName="quarters" year={year} />
+      <TargetFields title="Target GP" yearlyName="gpYearly" quartersName="gpQuarters" year={year} />
     </FormDialog>
   );
 }

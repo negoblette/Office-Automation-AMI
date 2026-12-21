@@ -86,10 +86,11 @@ export function DealItems({ deal }: { deal: ClosedDeal }) {
   if (!deal.items.length) return <p className="text-sm text-muted-foreground">Opportunity ini tidak punya item.</p>;
   return (
     <TableScroll label={`Rincian barang ${deal.number}`} shade={false}>
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[720px] text-sm">
         <thead className="text-left">
           <tr>
             <th className={TH}>Barang / jasa</th>
+            <th className={TH}>Brand</th>
             <th className={TH}>Jenis</th>
             <th className={TH}>Vendor</th>
             <th className={cn(TH, "text-right")}>Qty</th>
@@ -102,6 +103,7 @@ export function DealItems({ deal }: { deal: ClosedDeal }) {
           {deal.items.map((item) => (
             <tr key={item.id}>
               <td className="px-3 py-2">{item.name}</td>
+              <td className="px-3 py-2">{item.brand ?? "—"}</td>
               <td className="px-3 py-2">{item.typeLabel}</td>
               <td className="px-3 py-2">{item.vendor ?? "—"}</td>
               <td className="px-3 py-2 text-right tabular-nums">{item.quantity.toLocaleString("id-ID")}</td>

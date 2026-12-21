@@ -415,10 +415,9 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     await expect(saveOpportunity(testDb, sinta, empty.id, input({ name: "Tanpa item", items: [], salesOrderNo: "SO-1" }))).resolves.toBeTruthy();
   });
 
-  it("Services Internal tanpa vendor → otomatis PT Artha Mitra Interdata (dibuat sekali, lalu dipakai ulang) (2026-12-04)", async () => {
+  it("Services Internal → vendor selalu PT Artha Mitra Interdata, terkunci (dibuat sekali, lalu dipakai ulang) (2026-12-21)", async () => {
     const sinta = await actor("sinta");
     const amiItem = (values: Record<string, unknown> = {}) => salesItem({ description: "Instalasi", category: "SERVICE", serviceProvider: "LOCAL_AMI", ...values });
-    expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBeNull();
 
     const first = await saveOpportunity(testDb, sinta, null, input({ items: [amiItem(), amiItem({ serviceProvider: "EXTERNAL_AMI" })] }));
     const ami = await testDb.customer.findFirstOrThrow({ where: { name: "PT Artha Mitra Interdata" } });
@@ -426,19 +425,42 @@ describe("Opportunity Portal Sales (Tahap 3, 2026-12-01)", () => {
     let detail = (await getOpportunity(testDb, sinta, first.id))!;
     // Hanya Internal yang diisi otomatis; External tetap tanpa vendor.
     expect(detail.items.map((item) => item.vendor?.name ?? null)).toEqual(["PT Artha Mitra Interdata", null]);
-    expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBe(ami.id);
 
-    // Simpan kedua memakai perusahaan yang sama (tidak membuat duplikat); vendor yang dipilih sendiri tetap dipakai.
+    // Simpan kedua memakai perusahaan yang sama (tidak membuat duplikat); vendor lain yang dikirim browser diabaikan.
     const second = await saveOpportunity(testDb, sinta, null, input({ items: [amiItem(), amiItem({ vendorId })] }));
     detail = (await getOpportunity(testDb, sinta, second.id))!;
-    expect(detail.items.map((item) => item.vendor?.id)).toEqual([ami.id, vendorId]);
+    expect(detail.items.map((item) => item.vendor?.id)).toEqual([ami.id, ami.id]);
     expect(await testDb.customer.count({ where: { name: { contains: "Artha Mitra Interdata", mode: "insensitive" } } })).toBe(1);
 
     // Dihapus dari master → dipulihkan saat dipakai lagi.
     await testDb.customer.update({ where: { id: ami.id }, data: { deletedAt: new Date() } });
-    expect((await opportunityFormOptions(testDb, sinta)).amiVendorId).toBeNull();
     await saveOpportunity(testDb, sinta, null, input({ items: [amiItem()] }));
     expect((await testDb.customer.findUniqueOrThrow({ where: { id: ami.id } })).deletedAt).toBeNull();
+  });
+
+  it("barang yang disimpan otomatis masuk & tertaut ke Database Item; yang dihapus dari sana tidak muncul lagi (2026-12-21)", async () => {
+    const sinta = await actor("sinta");
+    const { id } = await saveOpportunity(testDb, sinta, null, input({ items: [salesItem({ description: "Switch 24 port", brand: "Cisco", sku: "C9200" }), salesItem({ description: "switch 24 PORT", sku: "c9200" }), salesItem({ description: "Switch 24 port", sku: "" })] }));
+    const catalog = await testDb.salesCatalogItem.findMany({ orderBy: { sku: { sort: "asc", nulls: "last" } } });
+    // Nama + SKU sama tanpa beda huruf besar/kecil = satu barang.
+    expect(catalog.map((item) => [item.name, item.brand, item.sku, item.createdById])).toEqual([
+      ["Switch 24 port", "Cisco", "C9200", u.sinta],
+      ["Switch 24 port", null, null, u.sinta],
+    ]);
+    const links = async (opportunityId: string) => (await testDb.salesOpportunityItem.findMany({ where: { opportunityId }, orderBy: { sortOrder: "asc" } })).map((item) => item.catalogItemId);
+    expect(await links(id)).toEqual([catalog[0].id, catalog[0].id, catalog[1].id]);
+    // Brand kosong di opportunity dibaca dari Database Item.
+    expect((await getOpportunity(testDb, sinta, id))!.items.map((item) => item.brand)).toEqual(["Cisco", "Cisco", null]);
+
+    // Opportunity lain (sales lain) memakai barang yang sama → tidak dibuat ulang.
+    const other = await saveOpportunity(testDb, await actor("darwin"), null, input({ items: [salesItem({ description: "Switch 24 port", sku: "C9200" })] }));
+    expect(await links(other.id)).toEqual([catalog[0].id]);
+
+    // Dihapus dari Database Item, lalu opportunity lama disimpan ulang → tautan lama tetap, barang tidak dibuat lagi.
+    await testDb.salesCatalogItem.update({ where: { id: catalog[0].id }, data: { deletedAt: new Date() } });
+    await saveOpportunity(testDb, sinta, id, input({ items: [salesItem({ description: "Switch 24 port", sku: "C9200" })] }));
+    expect(await links(id)).toEqual([catalog[0].id]);
+    expect(await testDb.salesCatalogItem.count()).toBe(2);
   });
 
   it("vendor yang dihapus dari master: opportunity lama tetap bisa disimpan, opportunity baru ditolak (2026-12-04)", async () => {

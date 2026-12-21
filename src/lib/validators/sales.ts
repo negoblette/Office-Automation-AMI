@@ -127,6 +127,8 @@ const itemTypeFields = {
   serviceProvider: optionalField(z.enum(SalesServiceProvider, { error: "Pilih Internal atau External" })),
   hardwareType: optionalField(textSchema("Jenis hardware", { max: 80 })),
 };
+/** Brand / merek barang (2026-12-21), mis. Cisco, Microsoft. */
+const brandField = optionalField(textSchema("Brand", { max: 80 }));
 type ItemType = { category: SalesItemCategory; licenseTerm: SalesLicenseTerm | null; serviceProvider: SalesServiceProvider | null; hardwareType: string | null };
 
 function typeIssues(item: ItemType): { path: string[]; message: string }[] {
@@ -146,7 +148,7 @@ function normalizeType<T extends ItemType>(item: T): T {
 }
 
 /**
- * Item opportunity (2026-12-02, revisi 2026-12-10): SKU (opsional), jenis + rinciannya (`itemTypeFields`; rincian Non Hardware &
+ * Item opportunity (2026-12-02, revisi 2026-12-10): brand & SKU (opsional), jenis + rinciannya (`itemTypeFields`; rincian Non Hardware &
  * Services wajib, jenis hardware opsional), vendor dari master Customer (opsional), harga jual & harga
  * beli (COGS) per unit, dan cara bayar opsional — belum diatur, bayar penuh (tanggal opsional), atau cicil (termin dengan
  * tanggal opsional; bila ada termin, totalnya = nilai item). Rincian yang tidak sesuai jenis/cara bayar dikosongkan.
@@ -154,6 +156,7 @@ function normalizeType<T extends ItemType>(item: T): T {
 const opportunityItemSchema = z
   .object({
     description: textSchema("Nama barang / jasa", { min: 2, max: 200 }),
+    brand: brandField,
     sku: optionalField(textSchema("SKU", { max: 80 })),
     ...itemTypeFields,
     vendorId: optionalField(z.string().min(1)),
@@ -233,10 +236,17 @@ export type OpportunityStatusInput = z.infer<typeof opportunityStatusSchema>;
 // Target (Tahap 5)
 // ---------------------------------------------------------------------
 
-/** Target satu sales satu tahun: tahunan dan/atau 4 target kuartal (2026-12-10); kosong = tidak ada target untuk periode itu. */
+const quarterTargets = z.array(optionalField(amountSchema)).length(4, { error: "Target kuartal harus 4 kuartal" });
+
+/**
+ * Target satu sales satu tahun: revenue & gross profit (`gp…`, 2026-12-21), masing-masing tahunan dan/atau 4 kuartal (2026-12-10);
+ * kosong = tidak ada target untuk periode itu.
+ */
 export const salesTargetSchema = z.object({
   yearly: optionalField(amountSchema),
-  quarters: z.array(optionalField(amountSchema)).length(4, { error: "Target kuartal harus 4 kuartal" }),
+  quarters: quarterTargets,
+  gpYearly: optionalField(amountSchema),
+  gpQuarters: quarterTargets,
 });
 export type SalesTargetInput = z.infer<typeof salesTargetSchema>;
 
@@ -244,10 +254,11 @@ export type SalesTargetInput = z.infer<typeof salesTargetSchema>;
 // Database Item (2026-12-10)
 // ---------------------------------------------------------------------
 
-/** Barang / jasa di Database Item (diisi Admin): nama, SKU, jenis + rinciannya, dan vendor dari master Customer (opsional). */
+/** Barang / jasa di Database Item: nama, brand, SKU, jenis + rinciannya, dan vendor dari master Customer (opsional). */
 export const salesCatalogItemSchema = z
   .object({
     name: textSchema("Nama barang / jasa", { min: 2, max: 200 }),
+    brand: brandField,
     sku: optionalField(textSchema("SKU", { max: 80 })),
     ...itemTypeFields,
     vendorId: optionalField(z.string().min(1)),
