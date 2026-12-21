@@ -8,7 +8,7 @@ import { JobLoans } from "@/components/engineer/job-loans";
 import { JobSteps, StepTrack } from "@/components/engineer/job-steps";
 import { FilterPills } from "@/components/shared/filter-pills";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { daysAgoLabel, ENGINEER_JOB_TYPE_LABEL } from "@/lib/engineer";
+import { daysAgoLabel, ENGINEER_JOB_TYPE_LABEL, teamText } from "@/lib/engineer";
 import { formatDate } from "@/lib/format";
 import type { TrackedJob } from "@/lib/services/engineer-dashboard";
 import { cn } from "@/lib/utils";
@@ -67,7 +67,7 @@ export function JobTracker({ jobs, showEngineers }: { jobs: TrackedJob[]; showEn
                       {ENGINEER_JOB_TYPE_LABEL[job.type]} · {job.title}
                     </span>
                     <span className="block text-sm text-muted-foreground">
-                      {[showEngineers && job.engineers.map((item) => item.name).join(", "), `Sales ${job.salesName}`].filter(Boolean).join(" · ")}
+                      {[showEngineers && teamText(job.engineers), `Sales ${job.salesName}`].filter(Boolean).join(" · ")}
                     </span>
                     {job.goods && (
                       <StatusBadge variant={job.goods.variant} className="mt-1.5">

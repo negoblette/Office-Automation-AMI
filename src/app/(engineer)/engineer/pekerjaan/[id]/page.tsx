@@ -15,14 +15,25 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { requireEngineerPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
-import { canBorrowUnits, completionBlocker, ENGINEER_JOB_TYPE_LABEL, engineerJobBadge, hasJobResult, isBlankStep, isOpenJob, isWorkableJob } from "@/lib/engineer";
+import {
+  canBorrowUnits,
+  closesJob,
+  completionBlocker,
+  ENGINEER_JOB_TYPE_LABEL,
+  engineerJobBadge,
+  hasJobResult,
+  isBlankStep,
+  isOpenJob,
+  isWorkableJob,
+  POC_HANDOVER_CODE,
+} from "@/lib/engineer";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { OPPORTUNITY_STATUS_LABEL, opportunityTitle, SALES_STAGE_LABEL } from "@/lib/sales";
 import { getApprovalForEntity, getApprovalTimeline } from "@/lib/services/approval-queries";
 import { jobEvents } from "@/lib/services/engineer-dashboard";
 import { getEngineerJob } from "@/lib/services/engineer-job";
 import { leadsEngineers, listEngineers } from "@/lib/services/portal";
-import { inventoryEnabled } from "@/lib/features";
+import { FEATURES, inventoryEnabled } from "@/lib/features";
 import { cn } from "@/lib/utils";
 import { cancelJobFromEngineerAction } from "../../actions";
 import { AssignDialog, CompleteDialog, FailDialog, ReopenButton, RestoreButton, ScheduleDialog, SkipButton, StepDialog } from "./job-controls";
@@ -52,7 +63,10 @@ export default async function EngineerJobPage({ params }: { params: Promise<{ id
   const typeLabel = ENGINEER_JOB_TYPE_LABEL[job.type];
   const badge = engineerJobBadge(job.type, job.status, job.result);
   const blocker = completionBlocker(job.steps);
-  const canBorrow = inventoryEnabled(user) && canBorrowUnits(job.status, job.steps);
+  // Selesaikan / Gagal hanya PIC, Kepala Divisi Engineer, atau Admin (2026-12-21); anggota tim lain tetap mengisi langkah.
+  const canClose = workable && closesJob(user.id, { picId: job.picId, engineerIds: job.engineers.map((engineer) => engineer.id) }, isLead);
+  // Pinjam unit demo dari sini ditahan (2026-12-18, `FEATURES.engineerDemoLoan`): urusan Sales lewat menu Inventaris.
+  const canBorrow = FEATURES.engineerDemoLoan && inventoryEnabled(user) && canBorrowUnits(job.status, job.steps);
   const { goods } = job;
   // Implementation: barang fisiknya sudah tampil di bagian Barang, sisanya lisensi & jasa.
   const otherItems = goods ? opportunity.items.filter((item) => !item.physical) : opportunity.items;
@@ -67,6 +81,11 @@ export default async function EngineerJobPage({ params }: { params: Promise<{ id
     job.status === "REVIEW" ? getApprovalForEntity(prisma, "ENGINEER_JOB", job.id, user) : null,
     ["REVIEW", "IN_PROGRESS", "DONE"].includes(job.status) ? getApprovalTimeline(prisma, "ENGINEER_JOB", job.id) : null,
   ]);
+  // Rincian PoC asal Handover: hanya langkah yang dikerjakan (selesai / gagal), file tampil bila ada.
+  const handoverSource = job.handoverSource && {
+    ...job.handoverSource,
+    steps: job.handoverSource.steps.filter((step) => step.status === "DONE" || step.status === "FAILED"),
+  };
   const returned = job.status === "IN_PROGRESS" ? review?.steps.find((step) => step.status === "REJECTED") : undefined;
   const reviewedBy = job.status === "DONE" ? review?.steps.findLast((step) => step.status === "APPROVED") : undefined;
 
@@ -84,9 +103,11 @@ export default async function EngineerJobPage({ params }: { params: Promise<{ id
         actions={
           <>
             {reviewRow && <RowActions row={reviewRow} />}
-            {workable && !blocker && <CompleteDialog jobId={job.id} type={job.type} steps={job.steps} conclusion={job.conclusion} />}
-            {workable && hasJobResult(job.type) && <FailDialog jobId={job.id} type={job.type} steps={job.steps} reason={job.conclusion} />}
-            {isLead && open && <AssignDialog jobId={job.id} engineers={engineerOptions} assignedIds={job.engineers.map((engineer) => engineer.id)} />}
+            {canClose && !blocker && <CompleteDialog jobId={job.id} type={job.type} steps={job.steps} conclusion={job.conclusion} />}
+            {canClose && hasJobResult(job.type) && <FailDialog jobId={job.id} type={job.type} steps={job.steps} reason={job.conclusion} />}
+            {isLead && open && (
+              <AssignDialog jobId={job.id} engineers={engineerOptions} assignedIds={job.engineers.map((engineer) => engineer.id)} picId={job.picId} />
+            )}
             {isLead && open && <CancelJobDialog jobId={job.id} label={typeLabel} action={cancelJobFromEngineerAction} />}
             {isLead && job.status === "DONE" && opportunity.status !== "LOST" && <ReopenButton jobId={job.id} />}
           </>
@@ -139,7 +160,8 @@ export default async function EngineerJobPage({ params }: { params: Promise<{ id
           <Info label="Kebutuhan" className="sm:col-span-2 lg:col-span-3">
             <span className="whitespace-pre-line">{job.need}</span>
           </Info>
-          <Info label="Engineer">{job.engineers.map((engineer) => engineer.name).join(", ") || "Belum ditunjuk"}</Info>
+          <Info label="PIC">{job.picName ?? "Belum ditunjuk"}</Info>
+          <Info label="Tim">{job.engineers.map((engineer) => engineer.name).join(", ") || "Belum ditunjuk"}</Info>
           <Info label="Target">
             <span className={cn(job.late && "text-danger")}>
               {job.targetDate ? formatDate(`${job.targetDate}T00:00:00Z`) : "—"}
@@ -212,7 +234,11 @@ export default async function EngineerJobPage({ params }: { params: Promise<{ id
                 ? (step) => (
                     <div className="flex items-center gap-1">
                       {isBlankStep(step) && <SkipButton jobId={job.id} steps={[step]} name={step.fullLabel} />}
-                      {step.operational ? step.status === "SKIPPED" && <RestoreButton jobId={job.id} step={step} /> : <StepDialog jobId={job.id} step={step} />}
+                      {step.operational ? (
+                        step.status === "SKIPPED" && <RestoreButton jobId={job.id} step={step} />
+                      ) : step.automatic ? null : (
+                        <StepDialog jobId={job.id} step={step} />
+                      )}
                     </div>
                   )
                 : undefined
@@ -224,6 +250,17 @@ export default async function EngineerJobPage({ params }: { params: Promise<{ id
                     return blank.length > 1 && <SkipButton jobId={job.id} steps={blank} label={`Lewati ${group}`} name={group} />;
                   }
                 : undefined
+            }
+            detail={(step) =>
+              step.code === POC_HANDOVER_CODE &&
+              handoverSource && (
+                <div className="mt-2 rounded-xl border border-border px-4 py-3.5">
+                  <p className="mb-3 text-sm font-semibold">
+                    Rincian {ENGINEER_JOB_TYPE_LABEL[handoverSource.type]} <span className="font-mono">{handoverSource.number}</span>
+                  </p>
+                  <JobSteps steps={handoverSource.steps} currentStepId={null} />
+                </div>
+              )
             }
           />
         </div>

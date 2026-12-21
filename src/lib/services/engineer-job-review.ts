@@ -9,6 +9,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { stepsToSkip } from "@/lib/engineer";
 import { logAudit } from "./audit";
+import { sendPocHandover } from "./engineer-handover";
 import { ServiceError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
@@ -21,12 +22,16 @@ async function lockReviewedJob(tx: Tx, jobId: string) {
   return job;
 }
 
-/** Disetujui pemeriksa: Selesai dengan hasil yang diajukan. Langkah yang belum disentuh jadi Dilewati. */
+/**
+ * Disetujui pemeriksa: Selesai dengan hasil yang diajukan. Langkah yang belum disentuh jadi Dilewati. PoC / Tender: kesimpulannya
+ * dikirim ke langkah Handover dari PoC di Implementation opportunity yang sama (2026-12-18, `engineer-handover.ts`).
+ */
 export async function applyReviewedJob(tx: Tx, jobId: string, approvedAt: Date, actorId: string | null) {
   const job = await lockReviewedJob(tx, jobId);
   const skipped = stepsToSkip(job.steps);
   await tx.engineerJobStep.updateMany({ where: { id: { in: skipped.map((step) => step.id) } }, data: { status: "SKIPPED" } });
   const after = await tx.engineerJob.update({ where: { id: jobId }, data: { status: "DONE", completedAt: approvedAt } });
+  const handedOver = job.type === "POC" || job.type === "TENDER" ? await sendPocHandover(tx, job.opportunityId) : 0;
   if (actorId) {
     await logAudit(tx, {
       actorId,
@@ -34,7 +39,13 @@ export async function applyReviewedJob(tx: Tx, jobId: string, approvedAt: Date, 
       entity: "EngineerJob",
       entityId: jobId,
       before: { status: job.status },
-      after: { status: after.status, completedAt: approvedAt, reviewed: true, skippedSteps: skipped.map((step) => step.code) },
+      after: {
+        status: after.status,
+        completedAt: approvedAt,
+        reviewed: true,
+        skippedSteps: skipped.map((step) => step.code),
+        ...(handedOver ? { pocHandoverTo: handedOver } : {}),
+      },
     });
   }
 }

@@ -50,7 +50,7 @@ export const orderReceiptSchema = z.object({
 });
 export type OrderReceiptInput = z.infer<typeof orderReceiptSchema>;
 
-/** Operational: barang sudah dikirim ke customer. Timer Implementation mulai dari tanggal ini. */
+/** Operational: barang sudah dikirim ke customer (langkah Pengiriman selesai). */
 export const orderSentSchema = z.object({
   sentDate: isoDateSchema,
   note: optionalField(textSchema("Catatan", { max: 500 })),

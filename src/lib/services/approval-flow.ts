@@ -85,6 +85,16 @@ const summary = (input: { module?: unknown; division?: unknown; autoApproveWhenS
 });
 
 /**
+ * Pemeriksaan Pekerjaan Engineer (keputusan user 2026-12-18): satu level saja (Ko Yosep, tanpa L2), dan pekerjaan yang
+ * diselesaikan pemeriksanya sendiri langsung disetujui — jadi "otomatis disetujui bila semua level terlewati" selalu nyala.
+ */
+function engineerJobFlowRule(module: ApprovalFlowInput["module"] | null | undefined, steps: ApprovalFlowInput["steps"]): { autoApprove: true } | null {
+  if (module !== "ENGINEER_JOB") return null;
+  if (steps.length > 1) throw new ServiceError("Pemeriksaan Pekerjaan Engineer hanya boleh satu level", "steps");
+  return { autoApprove: true };
+}
+
+/**
  * Buat flow REGULAR baru, atau ubah flow (REGULAR/FALLBACK) — step diganti seluruhnya. `fallback` + `flowId` null =
  * buat flow FALLBACK (2026-11-03: produksi tidak di-seed, Admin menambahkannya sendiri); hanya boleh satu.
  */
@@ -110,13 +120,14 @@ export async function saveFlow(
     if (!flowId) {
       if (!input.module) throw new ServiceError("Modul wajib dipilih", "module");
       const division = input.division ?? null;
+      const rule = engineerJobFlowRule(input.module, input.steps);
       await assertNoDuplicateFlow(tx, input.module, division);
       const flow = await tx.approvalFlow.create({
         data: {
           module: input.module,
           division,
           scope: "REGULAR",
-          autoApproveWhenSkipped: input.autoApproveWhenSkipped ?? false,
+          autoApproveWhenSkipped: rule?.autoApprove ?? input.autoApproveWhenSkipped ?? false,
           steps: { create: stepsCreate(input.steps) },
         },
       });
@@ -128,8 +139,9 @@ export async function saveFlow(
     if (!before || before.deletedAt) throw new ServiceError("Approval flow tidak ditemukan");
     const isFallback = before.scope === "FALLBACK";
     if (isFallback && input.steps.length === 0) throw new ServiceError("Flow Fallback harus punya minimal satu level", "steps");
-    const autoApproveWhenSkipped = isFallback ? false : (input.autoApproveWhenSkipped ?? before.autoApproveWhenSkipped);
     const flowModule = isFallback ? null : (input.module ?? before.module);
+    const rule = engineerJobFlowRule(flowModule, input.steps);
+    const autoApproveWhenSkipped = isFallback ? false : (rule?.autoApprove ?? input.autoApproveWhenSkipped ?? before.autoApproveWhenSkipped);
     const division = isFallback ? null : input.division === undefined ? before.division : input.division;
     if (!isFallback && before.isActive) await assertNoDuplicateFlow(tx, flowModule!, division, flowId);
 

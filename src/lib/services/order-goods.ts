@@ -3,14 +3,14 @@
 // - Terpisah dari Penerimaan Barang (`goods-receipt.ts`, barang pinjaman): barang milik customer TIDAK masuk Daftar Unit,
 //   jadi tidak bisa dipinjamkan sebagai unit demo.
 // - Boleh datang bertahap. Ditandai lengkap → langkah "Barang datang" selesai & engineer diberi tahu.
-// - Engineer mengatur jadwal (`scheduleImplementation`) → Operational menandai Sudah Dikirim → timer Implementation mulai
-//   (`EngineerJob.dueDate`, lamanya dari Setting → Engineer).
+// - Engineer mengatur jadwal (`scheduleImplementation`) → Operational menandai Sudah Dikirim → langkah Pengiriman selesai.
+// - Dua timer (keputusan user 2026-12-18): timer Operational dari PO dibuat sampai barang dikirim ke customer (BELUM dibuat,
+//   menunggu fitur PO), dan timer pengerjaan engineer dari langkah Penjadwalan (`saveEngineerJobStep`, `EngineerJob.dueDate`).
 // - Tertaut ke opportunity, bukan ke pekerjaannya: customer yang hanya beli barang tetap bisa dicatat, dan PO nanti tinggal
 //   disambungkan ke sini.
 // - Nomor HAF mengikuti aturan lama (semua barang masuk = HAF, satu counter). TODO: user belum memutuskan final.
 // Urutan kunci: opportunity → pekerjaan engineer.
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
-import { addDaysIso } from "@/lib/demo-loan";
 import { isWorkableJob, OPEN_JOB_STATUSES } from "@/lib/engineer";
 import { formatDate, fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import type { RequestMeta } from "@/lib/request-meta";
@@ -19,7 +19,6 @@ import type { OrderReceiptInput, OrderSentInput } from "@/lib/validators/order-g
 import type { Actor } from "./access";
 import { logAudit } from "./audit";
 import { lockJob, stepOf } from "./engineer-job";
-import { getEngineerTimers } from "./engineer-setting";
 import { ServiceError } from "./errors";
 import { assertInventoryPic, assertOperational } from "./inventory-access";
 import { freedFormNumber, nextHafNumber } from "./numbering";
@@ -143,7 +142,10 @@ async function lockSendable(tx: Tx, jobId: string) {
   return job;
 }
 
-/** Barang sudah dikirim ke customer → langkah Pengiriman selesai dan timer Implementation mulai. */
+/**
+ * Barang sudah dikirim ke customer → langkah Pengiriman selesai. Sejak 2026-12-18 tidak lagi memulai timer Implementation
+ * (timer pengerjaan dari langkah Penjadwalan); di sinilah nanti timer Operational (PO dibuat → barang dikirim) berhenti.
+ */
 export async function markOrderSent(db: PrismaClient, actor: Actor, jobId: string, input: OrderSentInput, today = toJakartaIsoDate()) {
   return db.$transaction(async (tx) => {
     await assertOperational(tx, actor, OPERATIONAL_ONLY);
@@ -156,19 +158,15 @@ export async function markOrderSent(db: PrismaClient, actor: Actor, jobId: strin
     if (arrival.date && input.sentDate < toJakartaIsoDate(arrival.date)) {
       throw new ServiceError(`Tanggal kirim tidak boleh sebelum barang datang (${formatDate(arrival.date, "short")})`, "sentDate");
     }
-    const { implementationDays } = await getEngineerTimers(tx);
-    const dueDate = fromIsoDate(addDaysIso(input.sentDate, implementationDays));
     const after = await tx.engineerJobStep.update({
       where: { id: before.id },
       data: { status: "DONE", date: fromIsoDate(input.sentDate), note: input.note, filledById: actor.id, filledAt: new Date() },
     });
-    await tx.engineerJob.update({ where: { id: jobId }, data: { dueDate } });
-    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "EngineerJobStep", entityId: before.id, before, after: { ...after, dueDate, implementationDays } });
-    return { dueDate: toJakartaIsoDate(dueDate) };
+    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "EngineerJobStep", entityId: before.id, before, after });
   });
 }
 
-/** Salah tandai: pengiriman dibatalkan selama barang belum dipasang. Jadwalnya tetap, timernya berhenti. */
+/** Salah tandai: pengiriman dibatalkan selama barang belum dipasang. Jadwalnya tetap. */
 export async function cancelOrderSent(db: PrismaClient, actor: Actor, jobId: string) {
   return db.$transaction(async (tx) => {
     await assertOperational(tx, actor, OPERATIONAL_ONLY);
@@ -177,7 +175,6 @@ export async function cancelOrderSent(db: PrismaClient, actor: Actor, jobId: str
     if (before.status !== "DONE") throw new ServiceError("Barang ini belum ditandai dikirim");
     if (stepOf(job, "INSTALLATION").status === "DONE") throw new ServiceError("Barangnya sudah dipasang engineer");
     const after = await tx.engineerJobStep.update({ where: { id: before.id }, data: { status: "PENDING", date: null, note: null, filledById: null, filledAt: null } });
-    await tx.engineerJob.update({ where: { id: jobId }, data: { dueDate: null } });
-    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "EngineerJobStep", entityId: before.id, before: { ...before, dueDate: job.dueDate }, after });
+    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "EngineerJobStep", entityId: before.id, before, after });
   });
 }

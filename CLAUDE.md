@@ -68,7 +68,7 @@ src/
       dashboard/ absensi/ overtime/ profil/ karyawan/ kandidat/ inventory/ (ditunda)
       reimburse/ cuti/ kesehatan/ project/ ruang-meeting/ approval/ setting/
     (sales)/sales/     # Portal Sales (2026-12-01), divisi Sales & Admin: dashboard, contact/, opportunity/, invoice/, target/, laporan/, item/ (Admin)
-    (engineer)/engineer/ # Portal Engineer (2026-12-11), divisi Engineer & Admin: dashboard, pekerjaan/, pekerjaan/[id], opportunity/
+    (engineer)/engineer/ # Portal Engineer (2026-12-11), divisi Engineer & Admin: dashboard, pekerjaan/, pekerjaan/[id], opportunity/, workload/
     api/files/[key]/   # download file dengan cek hak akses (key = fileKey UUID)
   components/          # ui/ (shadcn), form/, table/, layout/
   lib/
@@ -411,14 +411,17 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
 **Portal Engineer — presales & Implementation (2026-12-11):** `EngineerJob` (`services/engineer-job.ts`, aturan langkah di `lib/engineer.ts`,
 nomor `ENG/YYYY/MM/NNNN`) = bantuan yang diminta Sales dari detail opportunity: Introduce / PoC / Tender (presales), lalu Implementation.
 **Paket opsional, bukan alur wajib** (customer yang hanya beli barang = tanpa pekerjaan). Alur: Sales meminta (presales: status Pending &
-stage ≥ Presentasi / Demo; Implementation: setelah Win; `requestableJobTypes`) → **Kepala Divisi Engineer** (Approver divisi Engineer) atau Admin menunjuk engineer (`leadsEngineers`, boleh
+stage ≥ Presentasi / Demo; Implementation: setelah Win & tidak ada PoC / Tender berjalan; `requestableJobTypes` + `blockedJobTypes`) → **Kepala Divisi Engineer** (Approver divisi Engineer) atau Admin menunjuk engineer (`leadsEngineers`, boleh
 beberapa) → engineer mengisi langkah (`ENGINEER_JOB_STEPS`: tanggal, catatan, satu PDF; boleh tidak berurutan) → Selesaikan dengan
 kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dikunci oleh pekerjaan ini.
 - **Pemeriksaan sebelum Selesai (2026-12-14, `services/engineer-job-review.ts`):** Selesaikan / Tender Gagal / PoC Tidak Berhasil →
   status `REVIEW` ("Menunggu diperiksa") + approval modul `ENGINEER_JOB` (flow sendiri, **hanya Ko Yosep** — keputusan user
   2026-12-17: migrasi menyalin flow DEMO_LOAN_RETURN, lalu `20261217090000` menyisakan level pertamanya & menyalakan
   `autoApproveWhenSkipped`, jadi pekerjaan yang diselesaikan Ko Yosep sendiri langsung Selesai, tanpa Fallback; flow tanpa level =
-  langsung Selesai). Yang menekan Selesaikan = pemohon, walau engineer-nya orang lain. Selama diperiksa langkah terkunci,
+  langsung Selesai). **Tanpa L2 (2026-12-18):** migrasi `20261218090000` menutup pemeriksaan yang macet di level 2 (level 1
+  sudah disetujui / dilewati → pekerjaan Selesai) & membuang level > 1 yang masih menunggu; Setting → Approval menolak flow
+  ENGINEER_JOB lebih dari satu level dan selalu menyalakan `autoApproveWhenSkipped` (`engineerJobFlowRule`, approval-flow.ts).
+  Yang menekan Selesaikan = pemohon, walau engineer-nya orang lain. Selama diperiksa langkah terkunci,
   target & timer berhenti di `EngineerJob.submittedAt` (`clockDateOf`), tidak dihitung "Tanpa kabar", dan Sales belum melihat hasil /
   kesimpulan (`forSales`). Setujui → Selesai (`completedAt` = waktu disetujui, langkah kosong baru jadi Dilewati) + lonceng Sales seperti
   biasa. **Kembalikan** (tombol Tolak dengan kata "Kembalikan", alasan wajib) → Dikerjakan lagi, langkah gagal jadi Belum selesai,
@@ -426,10 +429,36 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   Batal / opportunity Lost / dihapus selama diperiksa → pemeriksaannya ditutup REJECTED "Dibatalkan: …" (`withdrawJobReview`, bukan
   "dikembalikan"). Tanpa batalkan persetujuan setelah final — pakai "Buka lagi". Urutan kunci: pengajuan → (opportunity →) pekerjaan;
   Lost/hapus: opportunity → pengajuan → pekerjaan. Pekerjaan yang sudah Selesai sebelum fitur ini tidak berubah.
-- **Tender memuat langkah PoC** (RFP, proposal, klarifikasi, lalu Sizing s.d. Report; `group: "PoC"`); nego tetap di stage Sales. Jenis
+- **Tim & PIC (2026-12-18):** setiap pekerjaan ditunjuk tim + satu PIC dari tim itu (`EngineerJob.picId`, dialog "Tunjuk Tim & PIC";
+  migrasi `20261218100000` mengisi PIC lama = engineer yang paling awal ditunjuk). PIC tampil pertama "(PIC)" di semua daftar (`teamText`).
+  **Selesaikan / Tender Gagal / PoC Tidak Berhasil hanya PIC, Kepala Divisi Engineer, atau Admin** (2026-12-21, keputusan user;
+  `closesJob` di `lib/engineer.ts`, server `findClosable`): anggota tim lain tetap mengisi / melewati langkah & mengatur jadwal, tapi
+  tombolnya tidak tampil dan server menolak. PIC berhalangan → Ko Yosep / Admin yang menekan atau mengganti PIC.
+- **Langkah PoC (2026-12-18):** Sizing / Assessment → Jadwal PoC (rentang tanggal: `date` mulai + `EngineerJobStep.endDate` selesai, kosong =
+  satu hari; `range` di definisi langkah) → Catatan PoC → Presentasi / report. Kode langkah tetap (SIZING, SCHEDULE, EXECUTION, REPORT).
+  Jadwal PoC belum tersambung ke Workload — rencana (setelah Workload Tahap 2 dites): penanda di halaman Workload, tidak dihitung beban,
+  peringatan bentrok cuti / agenda, tidak menulis ke Google.
+- **Kesimpulan dari catatan (2026-12-18):** dialog Selesaikan terisi `conclusionFromSteps` (per langkah selesai: "1. Label (tanggal)" lalu
+  catatannya di baris bawah, baris kosong dibuang, antar langkah satu baris kosong) + sakelar "Pakai hasil kesimpulan pekerjaan" (menyala =
+  isinya persis susunan itu, jadi mengubah teks mematikannya; dimatikan = kembali ke ketikan sendiri); maks `MAX_CONCLUSION` (6000).
+  Rentang tanggal dipersingkat `formatDateRange`: "18 – 24 Des 2026", "28 Nov – 3 Des 2026".
+- **Tender memuat langkah PoC** (RFP, proposal, klarifikasi, lalu Sizing / Assessment s.d. Report; `group: "PoC"`); nego tetap di stage Sales. Jenis
   yang sama tidak bisa dobel selama berjalan, dan PoC terpisah tidak bisa diminta selama ada Tender berjalan (`blockedJobTypes`).
-- **Implementation:** Barang datang → Staging (update versi & konfigurasi) → Pengiriman → Implementasi (pasang dan uji) → Transfer knowledge /
-  report. Tidak otomatis dibuat saat Win. Tanpa hasil lolos / gagal (`hasJobResult`), hanya kesimpulan. Barang datang & Pengiriman diisi
+  **Implementation menunggu PoC / Tender (2026-12-21, keputusan user):** selama masih ada PoC / Tender berjalan (termasuk Menunggu
+  diperiksa), Implementation tidak bisa diminta — Portal Sales menyebut yang ditunggu (`implementationWaitMessage`), server menolak di
+  `assertTypeFree`. Introduce tidak ditunggu. Win tetap bebas & tidak menutup presales.
+- **Implementation:** Handover dari PoC → Penjadwalan → Barang datang → Staging (update versi & konfigurasi) → Pengiriman → Implementasi
+  (pasang dan uji) → Transfer knowledge / report. **Handover dari PoC** (`POC_HANDOVER`, `automatic`, `services/engineer-handover.ts`) TIDAK diisi siapa pun:
+  kesimpulan PoC (PoC, atau Tender yang langkah PoC-nya dikerjakan) yang sudah diperiksa disalin ke langkah ini saat Implementation
+  diminta (PoC sudah selesai → langsung terisi; tanpa PoC / PoC dibatalkan / Tender tanpa langkah PoC → Dilewati). Status "Menunggu
+  kesimpulan PoC" hanya tersisa untuk Implementation yang diminta sebelum 2026-12-21 (`initialPocHandover`, pengaman). Salinan
+  diperbarui saat PoC selesai diperiksa (`applyReviewedJob` → `sendPocHandover`, mis. PoC dibuka lagi lalu selesai lagi).
+  PIC PoC melihat & memperbaiki isinya di dialog Selesaikan. Engineer hanya bisa melewatinya. Di bawahnya tampil **rincian PoC / Tender
+  asalnya** (`getEngineerJob` → `handoverSource`: langkah selesai / gagal + tanggal, catatan, file bila ada; sumber dibaca dari baris pertama
+  catatan `pocHandoverSourceNumber`, hanya PoC / Tender Selesai di opportunity yang sama — dibuka lagi = rincian hilang). File PoC / Tender
+  boleh dibuka tim Implementation opportunity yang sama (`file-access.ts`). **Penjadwalan** (`PLANNING`, 2026-12-18): rentang pengerjaan
+  seperti Jadwal PoC, diisi engineer; terpisah dari Atur Jadwal kirim & pasang. Migrasi `20261218120000` menambahkannya ke Implementation
+  yang masih berjalan. Tidak otomatis dibuat saat Win. Tanpa hasil lolos / gagal (`hasJobResult`), hanya kesimpulan. Barang datang & Pengiriman diisi
   **Operational** (`EngineerStepDefinition.operational`; engineer hanya bisa melewatinya); selama menunggu Operational (`stepProgress`)
   pekerjaan tidak dihitung "Tanpa kabar".
 - **Barang pesanan** (`services/order-goods.ts` + `order-goods-queries.ts`, Inventaris → Barang Pesanan `/inventory/pesanan`): barang yang
@@ -440,12 +469,14 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   `getOrderDetail`) dan bagian Barang di pekerjaan engineer memakai komponen yang sama (`components/shared/order-goods-detail.tsx`): dipesan
   vs datang (`matchOrderItems`, dicocokkan lewat nama), tiap penerimaan + SN, dan riwayat dari AuditLog (`order-goods-history.ts`).
 - **Jadwal & timer Implementation:** barang datang → engineer Atur Jadwal kirim & pasang (`scheduleImplementation`,
-  `EngineerJobStep.plannedDate`) → Operational menandai Sudah Dikirim (`markOrderSent`, butuh jadwal) → `EngineerJob.dueDate` = tanggal kirim +
-  hari di Setting → Engineer (`AppSetting engineer.timers.implementationDays`, default 30). Mengubah Setting tidak menggeser batas yang sudah
-  berjalan; batalkan kirim = timer berhenti; pengiriman dilewati = tanpa timer. Keadaan barang (`goodsStage`: belum datang / sebagian /
-  sudah datang / siap dikirim / sudah dikirim / siap dipasang / terpasang) tampil di pekerjaan, Dashboard Engineer, dan opportunity.
-  **Nanti ada dua timer:** saat fitur centang "PO sudah dibuat" ada, timer pertama (menunggu barang datang) otomatis mulai dari centang itu;
-  timer Implementation ini yang kedua, hanya bila butuh implementasi.
+  `EngineerJobStep.plannedDate`) → Operational menandai Sudah Dikirim (`markOrderSent`, butuh jadwal; hanya menutup langkah Pengiriman).
+  **Dua timer (keputusan user 2026-12-18):** (1) **timer Operational** dari "PO sudah dibuat" sampai barang dikirim ke customer — BELUM dibuat,
+  menunggu fitur PO (lamanya nanti di Setting → Engineer); (2) **timer pengerjaan engineer** = `EngineerJob.dueDate`, mulai saat langkah
+  Penjadwalan Selesai, batasnya = tanggal selesai Penjadwalan (`saveEngineerJobStep`); Penjadwalan dibuka lagi (Belum selesai) = timer
+  berhenti, dilewati = tanpa timer. Kartu "Timer Implementation" di Setting → Engineer (`engineer.timers`, tanggal kirim + N hari) dihapus;
+  baris AppSetting-nya dibiarkan. Batas lama dari tanggal kirim pada Implementation yang sudah berjalan tetap sampai Penjadwalan diisi.
+  Keadaan barang (`goodsStage`: belum datang / sebagian / sudah datang / siap dikirim / sudah dikirim / siap dipasang / terpasang) tampil
+  di pekerjaan, Dashboard Engineer, dan opportunity.
 - **Semua langkah boleh dilewati:** tombol Lewati (satu langkah / "Lewati PoC") hanya untuk langkah yang belum disentuh. Selesaikan butuh
   minimal satu langkah Selesai dan tidak ada langkah setengah terisi (`completionBlocker`); yang belum disentuh otomatis Dilewati.
 - **Hasil** (`EngineerJob.result`): Selesaikan = Tender Lolos teknis / PoC Berhasil (bila Pelaksanaan PoC selesai); "Tender Gagal" / "PoC
@@ -457,7 +488,7 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   bisa dibuka lagi oleh Kepala Divisi.
 - Engineer hanya melihat pekerjaan yang ditugaskan kepadanya dan **tidak pernah melihat harga, COGS, termin, nilai, atau catatan
   opportunity** (`detailSelect`). File langkah dibuka lewat `FileOwner.viewerIds` (engineer yang ditunjuk, sales pemilik, Kepala Divisi
-  Engineer & Sales). Urutan kunci: opportunity → pekerjaan.
+  Engineer & Sales; file PoC / Tender juga tim Implementation opportunity yang sama). Urutan kunci: opportunity → pekerjaan.
 - Lonceng (`engineer-notifications.ts`): antrian permintaan (Kepala Divisi), penugasan baru (engineer), selesai / gagal / dibatalkan (sales,
   dan engineer bila ditutup gagal / dibatalkan orang lain); Implementation: barang datang, barang dikirim, timer H-7 / lewat (engineer &
   Kepala Divisi). Operational mendapat antrian barang pesanan & pengiriman di `notifications.ts`.
@@ -474,14 +505,16 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   tetap peminjaman Inventaris biasa (`createDemoLoan`: nomor PTF, stok, approval DEMO_LOAN, langkah Operational), hanya ditautkan lewat
   `DemoLoan.engineerJobId`, kegunaan selalu POC. Oleh engineer yang ditunjuk, Kepala Divisi Engineer, atau Admin, selama pekerjaan berjalan &
   PoC-nya tidak dilewati (`canBorrowUnits`); tidak wajib, boleh beberapa. Menutup pekerjaan tidak mengubah peminjamannya (aturan menutup PoC
-  saat unit belum kembali belum diputuskan user). Pengajuan lama dari menu Inventaris tetap ada.
-- Portal ikut kunci jam malam Engineer. Belum dibuat: Support (ditunda), pengiriman bertahap (ditunda), PO ke vendor + timer tunggu
-  barang (ditunda; default 30 hari, ditambahkan ke Setting → Engineer). Keputusan PO (2026-12-14): yang mencentang "PO sudah dibuat" =
+  saat unit belum kembali belum diputuskan user). Pengajuan lama dari menu Inventaris tetap ada. **DITAHAN 2026-12-18**
+  (`FEATURES.engineerDemoLoan = false`, keputusan user: urusan Sales): tombol, halaman, & bagian Unit Demo tidak tampil di portal,
+  `submitJobLoan` ditolak server; kode & data tetap.
+- Portal ikut kunci jam malam Engineer. Belum dibuat: Support (ditunda), pengiriman bertahap (ditunda), PO ke vendor + timer Operational
+  PO dibuat → barang dikirim ke customer (ditunda; default 30 hari, ditambahkan ke Setting → Engineer). Keputusan PO (2026-12-14): yang mencentang "PO sudah dibuat" =
   Sales atau Admin; satu opportunity = satu PO / satu timer walau barangnya dari beberapa distributor (vendor per item); perlu nomor
   PO atau tidak belum diputuskan.
 - **Dashboard Engineer — Posisi pekerjaan berjalan (2026-12-17):** hanya langkah yang ada pekerjaannya; semua langkah (termasuk 0) di
   tabel "Lihat semua langkah".
-- **Workload dari Google Calendar — Tahap 1: koneksi & Setting (2026-12-17, disetujui user; halaman Workload = Tahap 2, belum dibuat):**
+- **Workload dari Google Calendar — Tahap 1: koneksi & Setting (2026-12-17, disetujui user):**
   Admin menghubungkan SATU akun Google (izin `calendar.readonly`, OAuth kode + PKCE, tanpa library) di Setting → Engineer
   (`/api/google/calendar/connect` & `/callback`, cookie `oa_gcal` pengikat `state` + Admin yang sama), lalu per kalender memilih
   Dibaca / pemilik agenda (`CalendarOwnerRule`: tamu / pembuat / nama di judul / seluruhnya milik satu engineer) / "Judul & jam" atau
@@ -493,6 +526,17 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   hanya bila "Judul & jam" & agenda tidak pribadi, tamu / pembuat hanya email akun aplikasi. Kalender dimatikan → salinannya dihapus;
   Putuskan → koneksi, kalender, & salinan dihapus. Gagal sinkron → lonceng Admin `calendarsync:<waktu>`. Setup Tim IT:
   docs/07-DEPLOYMENT.md §4.6. Libur nasional sudah dari Google sejak 2026-11-18 (`holiday.sync`), tidak lewat fitur ini.
+- **Workload — Tahap 2: halaman Workload (2026-12-17):** `/engineer/workload` (`services/workload.ts`, hitungan murni di `lib/workload.ts`):
+  tampilan Minggu / Bulan (`?tampilan=&tanggal=`), filter engineer (Kepala Divisi Engineer & Admin) & kategori (`?kategori=`, hanya
+  kalender). Kepala Divisi & Admin melihat semua engineer & agenda; engineer lain hanya agenda & bebannya sendiri. Pemilik (`resolveOwners`:
+  aturan kalender; "Tamu" tanpa tamu engineer → pembuatnya; yang menolak undangan tidak dihitung; nama di judul = nama lengkap atau nama
+  depan yang unik, kata utuh) & kategori (`WorkloadCategory`, migrasi `20261217150000`, diatur Admin di Setting → Engineer: kata di judul
+  dan/atau warna agenda Google, cocok pertama menurut urutan) dihitung SAAT DIBACA, tidak disimpan per agenda. **Beban** = jam agenda di
+  dalam jam kerja tersedia ÷ jam kerja tersedia (jam kerja Setting Absensi di hari kerja, dikurangi cuti disetujui & agenda "Di luar
+  kantor"); tumpukan dihitung sekali; agenda seharian = sepanjang jam kerja, hanya hari kerja bukan cuti (penanda Bebas diabaikan karena
+  Google otomatis menandainya Bebas); agenda berjam bertanda Bebas ditampilkan tapi tidak dihitung; lokasi kerja & ulang tahun tidak
+  ditampilkan. Rekap: beban %, di luar jam kerja, bentrok (agenda berjam bertumpuk), cuti, jam per kategori. "Perlu dirapikan" (Kepala
+  Divisi & Admin): agenda tanpa pemilik / tanpa kategori di periode itu.
 **Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
 termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)
 untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).
@@ -567,6 +611,11 @@ flow `DEMO_LOAN_RETURN`; disetujui → `DemoLoanItem.releasedAt`, unit bebas; se
 Sisa Unit** (`DemoLoanPickup`, HAF nomor sama `?pengambilan=`). Unit yang masih di customer = Tidak lengkap + keterangan (tidak ada
 kondisi baru). Aturan tahan unit `heldLoanItemWhere` WAJIB menyaring `releasedAt: null`. Ada verifikasi sebagian menunggu/disetujui →
 "Selesaikan Tindak Lanjut" sekaligus diblok. Detail: Tech Spec §6 Peminjaman (`services/demo-loan-release.ts`).
+**Hasil tindak lanjut per unit & label kondisi (perbaikan bug produksi 2026-12-18):** dialog "Isi Hasil Tindak Lanjut" = satu hasil +
+catatan (≥ 5 karakter) PER UNIT, unit yang dibiarkan "Tidak diubah" tidak disentuh, minimal satu unit (`unitFollowUpSchema`,
+`resolveLoanUnits`). Label kondisi di detail peminjaman, riwayat, & teks status unit WAJIB memakai **kondisi akhir** (`finalCondition` =
+`resolvedCondition ?? returnCondition`), dengan kondisi saat dicek + hasil tindak lanjut sebagai keterangan (`followUpResultText`,
+`returnCheckLine`). Datanya sudah benar sebelum perbaikan (hanya label yang salah), jadi data lama ikut benar tanpa migrasi.
 **Nomor form inventaris (2026-12-08):** barang **keluar** dari AMI = **PTF** (peminjaman ke customer + pengembalian ke principal /
 distributor, satu counter `PTF`), barang **masuk** = **HAF** (penerimaan barang + pengambilan peminjaman, counter `HAF`).
 Barang pesanan customer (`OrderReceipt`, 2026-12-11) sementara ikut HAF yang sama — **keputusan user masih menggantung**, tanyakan lagi.

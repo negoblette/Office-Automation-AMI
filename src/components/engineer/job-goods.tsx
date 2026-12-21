@@ -15,7 +15,7 @@ function milestoneText({ status, date: done, plannedDate }: GoodsMilestone, empt
   return plannedDate ? `Rencana ${date(plannedDate)}` : empty;
 }
 
-/** Sisa timer Implementation, mis. "Batas 14 Jan 2027, sisa 12 hari". Kosong sebelum barang dikirim. */
+/** Sisa timer Implementation, mis. "Batas 14 Jan 2027, sisa 12 hari". Kosong sebelum langkah Penjadwalan selesai. */
 export function JobTimer({ dueDate, dueLeft, className }: { dueDate: string | null; dueLeft: number | null; className?: string }) {
   if (!dueDate) return null;
   return (
@@ -36,7 +36,7 @@ export function GoodsFacts({ job, className }: { job: GoodsState; className?: st
     { label: "Datang", value: goods.arrival.status === "PENDING" && goods.receipts.length > 0 ? "Baru sebagian" : milestoneText(goods.arrival, "Belum") },
     { label: "Dikirim", value: milestoneText(goods.delivery, "Belum dijadwalkan") },
     { label: "Dipasang", value: milestoneText(goods.installation, "Belum dijadwalkan") },
-    { label: "Batas selesai", value: job.dueDate ? <JobTimer dueDate={job.dueDate} dueLeft={job.dueLeft} /> : "Mulai setelah dikirim" },
+    { label: "Batas selesai", value: job.dueDate ? <JobTimer dueDate={job.dueDate} dueLeft={job.dueLeft} /> : "Mulai setelah Penjadwalan" },
   ];
   return (
     <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-3 lg:grid-cols-4", className)}>

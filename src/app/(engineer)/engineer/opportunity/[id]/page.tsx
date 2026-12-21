@@ -11,7 +11,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { requireEngineerPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
-import { daysAgoLabel, ENGINEER_JOB_TYPE_LABEL, engineerJobBadge, isOpenJob } from "@/lib/engineer";
+import { daysAgoLabel, ENGINEER_JOB_TYPE_LABEL, engineerJobBadge, isOpenJob, teamText } from "@/lib/engineer";
 import { formatDate } from "@/lib/format";
 import { OPPORTUNITY_STATUS_LABEL, OPPORTUNITY_STATUS_VARIANT, SALES_PROCESS_LABEL, SALES_STAGE_LABEL } from "@/lib/sales";
 import { type EngineerOpportunityDetail, getEngineerOpportunity } from "@/lib/services/engineer-opportunity";
@@ -51,7 +51,7 @@ function JobCard({ job, orderedItems }: { job: DetailJob; orderedItems: Engineer
           </p>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {[
-              job.engineers.map((engineer) => engineer.name).join(", ") || "Engineer belum ditunjuk",
+              teamText(job.engineers) || "Engineer belum ditunjuk",
               `Diminta ${formatDate(job.createdAt, "short")} oleh ${job.requestedByName}`,
               job.targetDate && `Target ${date(job.targetDate)}`,
               job.completedAt && `Ditutup ${formatDate(job.completedAt, "short")}`,

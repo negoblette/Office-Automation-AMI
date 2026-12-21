@@ -81,21 +81,35 @@ export function prismaFileAccessRepository(db: FileAccessDb): FileAccessReposito
       }
 
       // Hasil pekerjaan engineer (2026-12-11): engineer yang ditunjuk, sales pemilik opportunity, serta Kepala Divisi
-      // Engineer & Sales (Approver divisinya) — sama dengan yang boleh melihat pekerjaannya.
+      // Engineer & Sales (Approver divisinya) — sama dengan yang boleh melihat pekerjaannya. File PoC / Tender juga untuk tim
+      // Implementation opportunity yang sama (2026-12-18): tampil di rincian langkah Handover dari PoC.
       const step = await db.engineerJobStep.findFirst({
         where: { fileKey: key, job: { opportunity: { deletedAt: null } } },
-        select: { fileName: true, job: { select: { opportunity: { select: { ownerId: true } }, assignees: { select: { userId: true } } } } },
+        select: {
+          fileName: true,
+          job: {
+            select: {
+              type: true,
+              assignees: { select: { userId: true } },
+              opportunity: {
+                select: { ownerId: true, engineerJobs: { where: { type: "IMPLEMENTATION" }, select: { assignees: { select: { userId: true } } } } },
+              },
+            },
+          },
+        },
       });
       if (step) {
         const heads = await db.user.findMany({
           where: { role: "APPROVER", isActive: true, employee: { status: "ACTIVE", division: { in: [ENGINEER_DIVISION, SALES_DIVISION] } } },
           select: { id: true },
         });
+        const { job } = step;
+        const implementationTeam = job.type === "POC" || job.type === "TENDER" ? job.opportunity.engineerJobs.flatMap((j) => j.assignees.map((a) => a.userId)) : [];
         return {
           employeeId: null,
           fileName: step.fileName ?? key,
           mimeType: mimeOf(key),
-          viewerIds: [step.job.opportunity.ownerId, ...step.job.assignees.map((a) => a.userId), ...heads.map((h) => h.id)],
+          viewerIds: [job.opportunity.ownerId, ...job.assignees.map((a) => a.userId), ...implementationTeam, ...heads.map((h) => h.id)],
         };
       }
 

@@ -1,6 +1,7 @@
 import { Check, Circle, CircleDot, Minus, X } from "lucide-react";
 import { FileChip } from "@/components/shared/file-chip";
 import type { EngineerJobStepStatus } from "@/generated/prisma/enums";
+import { formatDateRange } from "@/lib/engineer";
 import { formatDate } from "@/lib/format";
 import type { EngineerJobStepView } from "@/lib/services/engineer-job";
 import { cn } from "@/lib/utils";
@@ -40,7 +41,7 @@ export function StepTrack({ steps, currentStepId, className }: {
   );
 }
 
-function StepRow({ step, current, action }: { step: EngineerJobStepView; current: boolean; action?: StepAction }) {
+function StepRow({ step, current, action, detail }: { step: EngineerJobStepView; current: boolean; action?: StepAction; detail?: StepAction }) {
   const { icon: Icon, className } = current ? CURRENT : ICON[step.status];
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 py-3.5 first:pt-0 last:pb-0">
@@ -53,8 +54,9 @@ function StepRow({ step, current, action }: { step: EngineerJobStepView; current
           {[
             current ? (step.progressLabel ?? "Sedang dikerjakan") : step.statusLabel,
             step.status === "PENDING" && step.operational && "diisi Operational",
+            step.status === "PENDING" && step.automatic && "terisi otomatis dari kesimpulan PoC",
             step.status === "PENDING" && step.plannedDate && `Rencana ${formatDate(`${step.plannedDate}T00:00:00Z`)}`,
-            step.date && `${step.dateLabel} ${formatDate(`${step.date}T00:00:00Z`)}`,
+            step.date && `${step.dateLabel} ${formatDateRange(step.date, step.endDate)}`,
             step.filledByName,
           ]
             .filter(Boolean)
@@ -62,6 +64,7 @@ function StepRow({ step, current, action }: { step: EngineerJobStepView; current
         </p>
         {step.note && <p className="text-sm break-words whitespace-pre-line text-ink-2">{step.note}</p>}
         {step.fileKey && step.fileName && <FileChip fileKey={step.fileKey} fileName={step.fileName} className="mt-1 self-start" />}
+        {detail?.(step)}
       </div>
       {action?.(step)}
     </li>
@@ -70,20 +73,23 @@ function StepRow({ step, current, action }: { step: EngineerJobStepView; current
 
 /**
  * Daftar langkah pekerjaan engineer beserta tanggal, catatan & file-nya. Langkah PoC di dalam Tender dikelompokkan.
- * `action` / `groupAction` = tombol per langkah / per kelompok (Portal Engineer).
+ * `action` / `groupAction` = tombol per langkah / per kelompok (Portal Engineer); `detail` = isi tambahan di bawah catatan
+ * (rincian PoC di langkah Handover).
  */
 export function JobSteps({
   steps,
   currentStepId,
   action,
   groupAction,
+  detail,
 }: {
   steps: EngineerJobStepView[];
   currentStepId: string | null;
   action?: StepAction;
   groupAction?: (group: string, steps: EngineerJobStepView[]) => React.ReactNode;
+  detail?: StepAction;
 }) {
-  const row = (step: EngineerJobStepView) => <StepRow key={step.id} step={step} current={step.id === currentStepId} action={action} />;
+  const row = (step: EngineerJobStepView) => <StepRow key={step.id} step={step} current={step.id === currentStepId} action={action} detail={detail} />;
   const groups = [...new Set(steps.flatMap((step) => (step.group ? [step.group] : [])))];
   return (
     <ol className="flex flex-col divide-y divide-border">

@@ -13,7 +13,7 @@ import { inventoryDeleteSchema } from "@/lib/validators/demo-loan";
 import { orderSentSchema } from "@/lib/validators/order-goods";
 import { cancelOrderSentAction, deleteOrderReceiptAction, markOrderSentAction, setOrderCompleteAction } from "./actions";
 
-/** Operational: barang sudah dikirim ke customer → timer Implementation mulai. */
+/** Operational: barang sudah dikirim ke customer → langkah Pengiriman di pekerjaan engineer selesai. */
 export function SentDialog({ jobId, title, arrivedDate }: { jobId: string; title: string; arrivedDate: string | null }) {
   const today = toJakartaIsoDate();
   return (
@@ -24,7 +24,6 @@ export function SentDialog({ jobId, title, arrivedDate }: { jobId: string; title
         </Button>
       }
       title={`Barang ${title} sudah dikirim?`}
-      description="Timer Implementation mulai dihitung dari tanggal kirim."
       schema={orderSentSchema}
       defaults={{ sentDate: today, note: "" }}
       submitLabel="Simpan"
@@ -66,7 +65,7 @@ export function CancelSentButton({ jobId }: { jobId: string }) {
     <ConfirmButton
       label="Batalkan pengiriman"
       title="Batalkan pengiriman ini?"
-      description="Timer Implementation berhenti sampai barang ditandai dikirim lagi."
+      description="Langkah Pengiriman di pekerjaan engineer kembali Belum selesai."
       done="Pengiriman dibatalkan"
       run={() => cancelOrderSentAction(jobId)}
     />

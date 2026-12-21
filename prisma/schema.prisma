@@ -249,6 +249,7 @@ model User {
   engineerJobsAssigned      EngineerJob[]             @relation("EngineerJobAssigner")
   engineerJobsCompleted     EngineerJob[]             @relation("EngineerJobCompleter")
   engineerJobsCancelled     EngineerJob[]             @relation("EngineerJobCanceller")
+  engineerJobsPic           EngineerJob[]             @relation("EngineerJobPic")
   engineerJobAssignments    EngineerJobAssignee[]
   engineerJobStepsFilled    EngineerJobStep[]         @relation("EngineerJobStepFiller")
 }
@@ -1921,12 +1922,16 @@ model EngineerJob {
   /// Yang dibutuhkan customer, diisi Sales.
   need          String
   targetDate    DateTime?          @db.Date
-  /// Batas menyelesaikan Implementation: tanggal kirim + jumlah hari di Setting → Engineer saat itu. Kosong = belum dikirim.
+  /// Batas menyelesaikan Implementation (timer pengerjaan engineer): tanggal selesai langkah Penjadwalan, terisi saat langkah itu
+  /// Selesai (2026-12-18; sebelumnya tanggal kirim + hari di Setting). Kosong = belum dijadwalkan.
   dueDate       DateTime?          @db.Date
   requestedById String
   requestedBy   User               @relation("EngineerJobRequester", fields: [requestedById], references: [id])
   assignedById  String?
   assignedBy    User?              @relation("EngineerJobAssigner", fields: [assignedById], references: [id])
+  /// PIC pekerjaan (2026-12-18): satu dari tim (`assignees`), ditunjuk Kepala Divisi Engineer bersama timnya.
+  picId         String?
+  pic           User?              @relation("EngineerJobPic", fields: [picId], references: [id])
   /// Kesimpulan akhir (wajib saat selesai), atau alasan gagal. `result` null = jenis tanpa hasil (Introduce).
   conclusion    String?
   result        EngineerJobResult?
@@ -1972,6 +1977,8 @@ model EngineerJobStep {
   code        String
   status      EngineerJobStepStatus @default(PENDING)
   date        DateTime?             @db.Date
+  /// Akhir rentang tanggal untuk langkah berentang (Jadwal PoC & Penjadwalan, 2026-12-18); `date` = awalnya. Kosong = satu hari.
+  endDate     DateTime?             @db.Date
   /// Rencana tanggal kirim / pasang (Implementation), diatur engineer.
   plannedDate DateTime?             @db.Date
   note        String?

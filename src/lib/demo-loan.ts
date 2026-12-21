@@ -331,6 +331,15 @@ export const FOLLOW_UP_RESULT_LABEL = {
 } as const;
 export type FollowUpResult = keyof typeof FOLLOW_UP_RESULT_LABEL;
 
+/**
+ * Hasil tindak lanjut untuk tampilan (2026-12-18, satu teks untuk tabel unit, dialog, approval & email): "sudah lengkap /
+ * sudah diperbaiki", "tetap rusak", "tetap tidak lengkap". null = unit tidak bermasalah atau hasilnya belum diisi.
+ */
+export function followUpResultText(item: { returnCondition: ReturnCondition | null; resolvedCondition: ReturnCondition | null }): string | null {
+  if (!isProblemCondition(item.returnCondition) || !item.resolvedCondition) return null;
+  return item.resolvedCondition === "GOOD" ? FOLLOW_UP_RESULT_LABEL.RESOLVED.toLowerCase() : `tetap ${RETURN_CONDITION_LABEL[item.resolvedCondition].toLowerCase()}`;
+}
+
 // ---------------------------------------------------------------------
 // Penyelesaian sebagian (2026-12-08): selama Perlu Tindak Lanjut, unit yang sudah kembali (Baik, atau rusak / tidak
 // lengkap yang hasil tindak lanjutnya sudah diisi) bisa diselesaikan lebih dulu lewat verifikasi pengembalian sebagian
@@ -388,7 +397,8 @@ export const RELEASE_STATUS_VARIANT: Record<DemoLoanReleaseStatus, StatusVariant
 
 /**
  * Satu baris hasil pengecekan unit untuk ringkasan approval verifikasi (halaman Approval & email): kondisi + catatan,
- * hasil tindak lanjut (sejak revisi 2026-11-20 diverifikasi setelah tindak lanjut selesai), tempat ditaruh.
+ * hasil tindak lanjut (sejak revisi 2026-11-20 diverifikasi setelah tindak lanjut selesai), tempat ditaruh. Unit yang
+ * sudah ditindaklanjuti diawali kondisi akhirnya (2026-12-18), mis. "kondisi akhir Baik (Rusak: … → tindak lanjut: …)".
  */
 export function returnCheckLine(item: {
   deviceName: string;
@@ -399,12 +409,12 @@ export function returnCheckLine(item: {
   returnRack: { name: string } | null;
   returnRackPosition: string | null;
 }): string {
-  const condition = item.returnCondition ? RETURN_CONDITION_LABEL[item.returnCondition] : "-";
-  const followUp = isProblemCondition(item.returnCondition) && item.resolvedCondition
-    ? ` → tindak lanjut: ${FOLLOW_UP_RESULT_LABEL[item.resolvedCondition === "GOOD" ? "RESOLVED" : "UNRESOLVED"].toLowerCase()}`
-    : "";
+  const checked = `${item.returnCondition ? RETURN_CONDITION_LABEL[item.returnCondition] : "-"}${item.returnNote ? `: ${item.returnNote}` : ""}`;
+  const result = followUpResultText(item);
+  const final = finalCondition(item);
+  const condition = result && final ? `kondisi akhir ${RETURN_CONDITION_LABEL[final]} (${checked} → tindak lanjut: ${result})` : checked;
   const rack = item.returnRack && item.returnRackPosition ? ` · ditaruh ${item.returnRack.name} ${item.returnRackPosition}` : "";
-  return `${item.deviceName}${snSuffix(item.serialNo)} — ${condition}${item.returnNote ? `: ${item.returnNote}` : ""}${followUp}${rack}`;
+  return `${item.deviceName}${snSuffix(item.serialNo)} — ${condition}${rack}`;
 }
 
 // ---------------------------------------------------------------------

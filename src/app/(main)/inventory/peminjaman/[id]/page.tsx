@@ -17,6 +17,7 @@ import {
   EXTENSION_STATUS_VARIANT,
   finalCondition,
   followUpBlockReason,
+  followUpResultText,
   isDeletableLoanStatus,
   isEditableLoanStatus,
   isProblemCondition,
@@ -375,15 +376,20 @@ export default async function DemoLoanDetailPage({ params }: { params: Promise<{
                     <td className="px-4 py-3">
                       {item.returnCondition ? (
                         <>
-                          <StatusBadge variant={RETURN_CONDITION_VARIANT[item.returnCondition]}>{RETURN_CONDITION_LABEL[item.returnCondition]}</StatusBadge>
-                          {item.returnNote && <span className="mt-1 block text-xs wrap-anywhere text-muted-foreground">{item.returnNote}</span>}
-                          {/* Hasil tindak lanjut (2026-11-20) / masih ditindaklanjuti. */}
-                          {item.resolvedCondition && (
-                            <span className="mt-1 block text-xs font-semibold">
-                              Setelah tindak lanjut: {item.resolvedCondition === "GOOD" ? "lengkap / sudah diperbaiki" : `tetap ${RETURN_CONDITION_LABEL[item.resolvedCondition].toLowerCase()}`}
-                            </span>
+                          {/* Label = kondisi akhir (hasil tindak lanjut bila ada, 2026-12-18); kondisi saat dicek tetap tertulis. */}
+                          <ConditionBadge item={item} />
+                          {followUpResultText(item) ? (
+                            <>
+                              <span className="mt-1 block text-xs wrap-anywhere text-muted-foreground">
+                                Saat dicek: {RETURN_CONDITION_LABEL[item.returnCondition]}
+                                {item.returnNote && ` · ${item.returnNote}`}
+                              </span>
+                              <span className="mt-1 block text-xs font-semibold">Tindak lanjut: {followUpResultText(item)}</span>
+                              {item.resolvedNote && <span className="block text-xs wrap-anywhere text-muted-foreground">{item.resolvedNote}</span>}
+                            </>
+                          ) : (
+                            item.returnNote && <span className="mt-1 block text-xs wrap-anywhere text-muted-foreground">{item.returnNote}</span>
                           )}
-                          {item.resolvedNote && <span className="block text-xs wrap-anywhere text-muted-foreground">{item.resolvedNote}</span>}
                           {/* Penyelesaian sebagian (2026-12-08). */}
                           {item.laterPickupDate && !item.resolvedCondition && (
                             <span className="mt-1 block text-xs font-semibold text-ink-2">Diambil susulan {date(item.laterPickupDate)}</span>
@@ -446,17 +452,25 @@ const progressOf = (item: LoanItemView): LoanItemProgress => ({
   releasePending: item.releasePending,
 });
 
-/** "Tidak lengkap: masih di customer → diambil susulan 10 Des 2026", "Baik", "Rusak: … → tindak lanjut: sudah …". */
+/** Label kondisi akhir unit: hasil tindak lanjut bila ada, selain itu kondisi saat dicek. */
+function ConditionBadge({ item }: { item: LoanItemView }) {
+  const condition = finalCondition(item);
+  return condition ? <StatusBadge variant={RETURN_CONDITION_VARIANT[condition]}>{RETURN_CONDITION_LABEL[condition]}</StatusBadge> : null;
+}
+
+/**
+ * "Tidak lengkap: masih di customer → diambil susulan 10 Des 2026", "Baik", dan untuk unit yang sudah ditindaklanjuti kondisi
+ * akhirnya dulu (2026-12-18): "Kondisi akhir Baik · saat dicek Rusak: … → tindak lanjut: sudah …".
+ */
 function unitStatusText(item: LoanItemView): string {
   if (!item.returnCondition) return "Belum dicek";
-  const parts = [`${RETURN_CONDITION_LABEL[item.returnCondition]}${item.returnNote ? `: ${item.returnNote}` : ""}`];
-  if (item.resolvedCondition) {
-    const result = item.resolvedCondition === "GOOD" ? "sudah lengkap / diperbaiki" : `tetap ${RETURN_CONDITION_LABEL[item.resolvedCondition].toLowerCase()}`;
-    parts.push(`tindak lanjut: ${result}${item.resolvedNote ? ` (${item.resolvedNote})` : ""}`);
-  } else if (item.laterPickupDate) {
-    parts.push(`diambil susulan ${date(item.laterPickupDate)}`);
+  const checked = `${RETURN_CONDITION_LABEL[item.returnCondition]}${item.returnNote ? `: ${item.returnNote}` : ""}`;
+  const result = followUpResultText(item);
+  const final = finalCondition(item);
+  if (result && final) {
+    return `Kondisi akhir ${RETURN_CONDITION_LABEL[final]} · saat dicek ${checked} → tindak lanjut: ${result}${item.resolvedNote ? ` (${item.resolvedNote})` : ""}`;
   }
-  return parts.join(" → ");
+  return item.laterPickupDate ? `${checked} → diambil susulan ${date(item.laterPickupDate)}` : checked;
 }
 
 /**

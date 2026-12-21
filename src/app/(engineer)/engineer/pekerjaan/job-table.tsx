@@ -37,10 +37,9 @@ function buildColumns(showEngineers: boolean) {
     col.accessor("salesName", { header: "Sales" }),
     ...(showEngineers
       ? [
-          col.accessor((row) => row.engineers.join(", "), {
-            id: "engineers",
+          col.accessor("team", {
             header: "Engineer",
-            cell: ({ row }) => row.original.engineers.join(", ") || "—",
+            cell: ({ row }) => row.original.team || "—",
           }),
         ]
       : []),

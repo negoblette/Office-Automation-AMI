@@ -6,7 +6,6 @@ import { type ActionResult, toActionError } from "@/lib/actions";
 import { requireAdmin } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { enqueueJob } from "@/lib/mail/queue";
-import { saveEngineerTimers } from "@/lib/services/engineer-setting";
 import {
   CALENDAR_REVOKE_QUEUE,
   CALENDAR_SYNC_QUEUE,
@@ -16,7 +15,6 @@ import {
   saveCalendarRule,
 } from "@/lib/services/workload-calendar";
 import { deleteWorkloadCategory, saveWorkloadCategory } from "@/lib/services/workload-category";
-import { engineerTimersSchema } from "@/lib/validators/engineer";
 import { calendarRuleSchema, workloadCategorySchema } from "@/lib/validators/workload";
 
 const idSchema = z.string().min(1).max(64);
@@ -25,17 +23,6 @@ const idSchema = z.string().min(1).max(64);
 function revalidateWorkload() {
   revalidatePath("/setting/engineer");
   revalidatePath("/engineer/workload");
-}
-
-export async function saveEngineerTimersAction(values: unknown): Promise<ActionResult> {
-  const admin = await requireAdmin();
-  try {
-    await saveEngineerTimers(prisma, admin.id, engineerTimersSchema.parse(values));
-    revalidatePath("/setting/engineer");
-    return { ok: true, data: undefined };
-  } catch (error) {
-    return toActionError(error);
-  }
 }
 
 /** Sinkron Google Calendar di worker (hanya worker yang punya akses ke Google). Klik berulang dalam 30 detik diabaikan. */

@@ -2,7 +2,7 @@
 
 import { CalendarClock, CheckCheck, CircleX, Loader2, RotateCcw, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useEffect, useMemo, useRef, useTransition } from "react";
 import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { CheckboxGroupField, DateInputField, SelectInputField, TextareaField } from "@/components/form/fields";
 import { FileUpload } from "@/components/form/file-upload";
@@ -12,10 +12,28 @@ import type { SelectOption } from "@/components/form/select-field";
 import { useFeedback } from "@/components/shared/feedback";
 import { Button } from "@/components/ui/button";
 import type { EngineerJobType } from "@/generated/prisma/enums";
-import { completionResult, ENGINEER_JOB_TYPE_LABEL, ENGINEER_STEP_STATUS_LABEL, isBlankStep, jobResultLabel, likelyFailedStep } from "@/lib/engineer";
+import {
+  completionResult,
+  conclusionFromSteps,
+  ENGINEER_JOB_TYPE_LABEL,
+  ENGINEER_STEP_STATUS_LABEL,
+  hasPocWork,
+  isBlankStep,
+  jobResultLabel,
+  likelyFailedStep,
+  PLANNING_CODE,
+} from "@/lib/engineer";
 import { toJakartaIsoDate } from "@/lib/format";
 import type { EngineerJobStepView, EngineerJobView } from "@/lib/services/engineer-job";
-import { assignEngineersSchema, completeEngineerJobSchema, engineerStepSchema, failEngineerJobSchema, implementationScheduleSchema } from "@/lib/validators/engineer";
+import { cn } from "@/lib/utils";
+import {
+  assignEngineersSchema,
+  completeEngineerJobSchema,
+  engineerStepSchema,
+  failEngineerJobSchema,
+  implementationScheduleSchema,
+  MAX_CONCLUSION,
+} from "@/lib/validators/engineer";
 import {
   assignEngineersAction,
   completeEngineerJobAction,
@@ -27,25 +45,50 @@ import {
   skipEngineerStepsAction,
 } from "../../actions";
 
-/** Tunjuk / ganti engineer (Kepala Divisi Engineer & Admin), boleh beberapa orang. */
-export function AssignDialog({ jobId, engineers, assignedIds }: { jobId: string; engineers: SelectOption[]; assignedIds: string[] }) {
+/** Tunjuk / ganti tim + PIC (Kepala Divisi Engineer & Admin, 2026-12-18): tim boleh beberapa orang, PIC satu dari tim. */
+export function AssignDialog({ jobId, engineers, assignedIds, picId }: { jobId: string; engineers: SelectOption[]; assignedIds: string[]; picId: string | null }) {
   const isNew = assignedIds.length === 0;
   return (
     <FormDialog
       trigger={
         <Button size="lg" variant={isNew ? "default" : "outline"}>
-          <UserPlus aria-hidden /> {isNew ? "Tunjuk Engineer" : "Ganti Engineer"}
+          <UserPlus aria-hidden /> {isNew ? "Tunjuk Tim" : "Ganti Tim"}
         </Button>
       }
-      title={isNew ? "Tunjuk Engineer" : "Ganti Engineer"}
+      title={isNew ? "Tunjuk Tim & PIC" : "Ganti Tim & PIC"}
       schema={assignEngineersSchema}
-      defaults={{ engineerIds: assignedIds }}
+      // Satu orang saja → langsung jadi PIC.
+      defaults={{ engineerIds: assignedIds, picId: picId ?? (assignedIds.length === 1 ? assignedIds[0] : "") }}
       submitLabel="Simpan"
-      successMessage="Engineer tersimpan"
+      successMessage="Tim & PIC tersimpan"
       action={(values) => assignEngineersAction(jobId, values)}
     >
-      <CheckboxGroupField name="engineerIds" label="Engineer" required options={engineers} />
+      <CheckboxGroupField name="engineerIds" label="Tim" required options={engineers} />
+      <PicField engineers={engineers} />
     </FormDialog>
+  );
+}
+
+/** PIC dipilih dari engineer yang dicentang; PIC yang dikeluarkan dari tim dikosongkan, tim satu orang langsung jadi PIC. */
+function PicField({ engineers }: { engineers: SelectOption[] }) {
+  const { control, getValues, setValue } = useFormContext<{ engineerIds: string[]; picId: string }>();
+  const chosen = useWatch({ control, name: "engineerIds" });
+  const team = useMemo(() => (Array.isArray(chosen) ? chosen : []), [chosen]);
+  useEffect(() => {
+    const pic = getValues("picId");
+    if (team.length === 1 && pic !== team[0]) setValue("picId", team[0]);
+    else if (pic && !team.includes(pic)) setValue("picId", "");
+  }, [team, getValues, setValue]);
+  const options = engineers.filter((engineer) => team.includes(engineer.value));
+  return (
+    <SelectInputField
+      name="picId"
+      label="PIC"
+      required
+      options={options}
+      placeholder={options.length ? "Pilih PIC…" : "Centang tim dulu"}
+      hint="Penanggung jawab pekerjaan ini."
+    />
   );
 }
 
@@ -55,11 +98,26 @@ function StepFields({ step, today }: { step: EngineerJobStepView; today: string 
   const { control, setValue } = useFormContext();
   const status = useWatch({ control, name: "status" });
   const fileName = useWatch({ control, name: "fileName" });
+  const start = useWatch({ control, name: "date" });
   const skipped = status === "SKIPPED";
   return (
     <>
       <SelectInputField name="status" label="Status" required options={STEP_STATUS_OPTIONS} />
-      {!skipped && <DateInputField name="date" label={step.dateLabel} required={status === "DONE"} max={step.planned ? undefined : today} />}
+      {/* Jadwal PoC & Penjadwalan (2026-12-18): rentang tanggal, masing-masing dipilih dari kalender. Selesai kosong = satu hari. */}
+      {!skipped &&
+        (step.range ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <DateInputField name="date" label="Tanggal mulai" required={status === "DONE"} max={step.planned ? undefined : today} />
+            <DateInputField
+              name="endDate"
+              label="Tanggal selesai"
+              min={typeof start === "string" && start ? start : undefined}
+              hint={step.code === PLANNING_CODE ? "Jadi batas timer Implementation. Kosongkan bila satu hari." : "Kosongkan bila satu hari."}
+            />
+          </div>
+        ) : (
+          <DateInputField name="date" label={step.dateLabel} required={status === "DONE"} max={step.planned ? undefined : today} />
+        ))}
       <TextareaField name="note" label={skipped ? "Alasan (opsional)" : "Catatan / hasil (opsional)"} rows={4} maxLength={2000} placeholder={skipped ? undefined : (step.noteExample ?? undefined)} />
       {!skipped && (
         <FormField label="File (opsional)" htmlFor="step-file">
@@ -99,6 +157,7 @@ export function StepDialog({ jobId, step }: { jobId: string; step: EngineerJobSt
       defaults={{
         status: untouched || step.status === "DONE" ? "DONE" : "PENDING",
         date: step.date ?? (untouched && !step.planned ? today : ""),
+        endDate: step.endDate ?? "",
         note: step.note ?? "",
         fileKey: step.fileKey ?? "",
         fileName: step.fileName ?? "",
@@ -207,6 +266,8 @@ export function CompleteDialog({ jobId, type, steps, conclusion }: { jobId: stri
   const label = ENGINEER_JOB_TYPE_LABEL[type];
   const result = jobResultLabel(type, completionResult(type, steps));
   const skipped = steps.filter(isBlankStep);
+  // Kesimpulan dari catatan setiap langkah (2026-12-18): langsung terisi bila belum pernah ditulis; isian lama (dikembalikan) tetap.
+  const fromSteps = conclusionFromSteps(steps);
   const description = [
     result && `Dicatat: ${result}.`,
     skipped.length > 0 && `Langkah yang dilewati: ${stepNames(skipped, steps)}.`,
@@ -216,6 +277,7 @@ export function CompleteDialog({ jobId, type, steps, conclusion }: { jobId: stri
     .join(" ");
   return (
     <FormDialog
+      wide
       trigger={
         <Button size="lg">
           <CheckCheck aria-hidden /> Selesaikan
@@ -224,14 +286,47 @@ export function CompleteDialog({ jobId, type, steps, conclusion }: { jobId: stri
       title={`Selesaikan ${label}`}
       description={description}
       schema={completeEngineerJobSchema}
-      defaults={{ conclusion: conclusion ?? "" }}
+      defaults={{ conclusion: conclusion ?? fromSteps }}
       submitLabel="Selesaikan"
       successMessage={null}
       action={(values) => completeEngineerJobAction(jobId, values)}
       onSuccess={({ done }) => notify(done ? `${label} selesai` : `${label} diajukan untuk diperiksa`)}
     >
-      <TextareaField name="conclusion" label="Kesimpulan" hint="Dibaca oleh Sales." required rows={4} maxLength={2000} />
+      <ConclusionField
+        fromSteps={fromSteps}
+        // PoC / Tender: kesimpulannya jadi Handover untuk tim Implementation — periksa & perbaiki dulu di sini.
+        hint={hasPocWork(type, steps) ? "Dibaca Sales dan dikirim ke tim Implementation sebagai Handover." : "Dibaca oleh Sales."}
+      />
     </FormDialog>
+  );
+}
+
+/**
+ * Kesimpulan + toggle "Pakai hasil kesimpulan pekerjaan": menyala = isinya persis susunan dari catatan setiap langkah; dinyalakan
+ * = diisi susunan itu, dimatikan = kembali ke tulisan sebelumnya. Mengubah teksnya otomatis mematikan toggle (selalu sesuai isi).
+ */
+function ConclusionField({ fromSteps, hint }: { fromSteps: string; hint: string }) {
+  const { control, getValues, setValue } = useFormContext<{ conclusion: string }>();
+  const on = useWatch({ control, name: "conclusion" }) === fromSteps;
+  const manual = useRef(getValues("conclusion") === fromSteps ? "" : getValues("conclusion"));
+  const toggle = (next: boolean) => {
+    if (next) manual.current = getValues("conclusion");
+    setValue("conclusion", next ? fromSteps : manual.current, { shouldDirty: true, shouldValidate: true });
+  };
+  return (
+    <>
+      <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-[14px] px-4 py-2.5 shadow-[inset_0_0_0_1px_var(--edge)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink">
+        <span className="text-sm font-semibold text-ink">Pakai hasil kesimpulan pekerjaan</span>
+        <input type="checkbox" role="switch" checked={on} onChange={(event) => toggle(event.target.checked)} className="peer sr-only" />
+        <span
+          aria-hidden
+          className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200", on ? "bg-brand" : "bg-edge")}
+        >
+          <span className={cn("absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform duration-200", on && "translate-x-5")} />
+        </span>
+      </label>
+      <TextareaField name="conclusion" label="Kesimpulan" hint={hint} required rows={10} maxLength={MAX_CONCLUSION} />
+    </>
   );
 }
 

@@ -120,13 +120,29 @@ const loanItemIdsSchema = (emptyMessage: string) =>
     .refine((ids) => new Set(ids).size === ids.length, { error: "Ada unit yang terpilih dua kali" });
 
 /**
- * Hasil tindak lanjut per unit (2026-12-08, Operational): unit rusak / tidak lengkap yang dicentang diberi hasil yang
- * sama + catatan wajib (mis. dua unit yang tadinya masih di customer sudah diambil & lengkap).
+ * Hasil tindak lanjut per unit (2026-12-08, Operational; diperketat 2026-12-18): SETIAP unit punya hasil & catatannya
+ * sendiri, jadi dua unit dengan hasil berbeda tidak bisa tercampur. Hasil kosong = unit itu tidak diubah; minimal satu unit
+ * diisi. Unit yang diisi wajib bercatatan. Kecocokan unit dengan peminjaman dicek di service.
  */
 export const unitFollowUpSchema = z.object({
-  itemIds: loanItemIdsSchema("Centang minimal 1 unit"),
-  result: z.enum(["RESOLVED", "UNRESOLVED"], { error: "Pilih hasil tindak lanjut" }),
-  note: textSchema("Catatan tindak lanjut", { min: 5, max: 300 }),
+  units: z
+    .array(
+      z
+        .object({
+          itemId: z.string().min(1),
+          result: z.union([z.enum(["RESOLVED", "UNRESOLVED"]), z.literal("")]),
+          note: z.string().trim().max(300, { error: "Catatan tindak lanjut maksimal 300 karakter" }),
+        })
+        .superRefine((unit, ctx) => {
+          if (unit.result && unit.note.length < 5) ctx.addIssue({ code: "custom", path: ["note"], message: "Catatan tindak lanjut minimal 5 karakter" });
+        }),
+    )
+    .max(MAX_LOAN_ITEMS, { error: `Maksimal ${MAX_LOAN_ITEMS} unit` })
+    .refine((units) => new Set(units.map((unit) => unit.itemId)).size === units.length, { error: "Ada unit yang terisi dua kali" })
+    .refine((units) => units.some((unit) => unit.result), { error: "Pilih hasil minimal untuk 1 unit" })
+    .transform((units) =>
+      units.flatMap((unit) => (unit.result ? [{ itemId: unit.itemId, result: unit.result, note: unit.note }] : [])),
+    ),
 });
 export type UnitFollowUpInput = z.infer<typeof unitFollowUpSchema>;
 

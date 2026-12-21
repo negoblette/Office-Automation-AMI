@@ -8,6 +8,7 @@ import type {
   SalesOpportunityStatus,
   SalesStage,
 } from "@/generated/prisma/enums";
+import { formatDate } from "@/lib/format";
 import { SALES_STAGES } from "@/lib/sales";
 
 export const ENGINEER_JOB_TYPE_LABEL: Record<EngineerJobType, string> = {
@@ -39,12 +40,23 @@ export type EngineerStepDefinition = {
   waiting?: string;
   /** Contoh isi catatan, tampil samar di form. */
   noteExample?: string;
+  /** Tanggalnya rentang: `date` = mulai, `endDate` = selesai (Jadwal PoC, 2026-12-18). */
+  range?: boolean;
+  /** Terisi otomatis oleh sistem (Handover dari PoC); engineer hanya bisa melewatinya. */
+  automatic?: boolean;
 };
 
+/** Kode langkah Handover dari PoC di Implementation (2026-12-18). Beda dengan `HANDOVER` = Transfer knowledge / report. */
+export const POC_HANDOVER_CODE = "POC_HANDOVER";
+
+/** Kode langkah Penjadwalan di Implementation (2026-12-18): tanggal selesainya = batas timer pengerjaan engineer. */
+export const PLANNING_CODE = "PLANNING";
+
+// Nama tampil diubah 2026-12-18 (Sizing → Sizing / Assessment, Pelaksanaan PoC → Catatan PoC); kodenya tetap.
 const POC_STEPS: readonly EngineerStepDefinition[] = [
-  { code: "SIZING", label: "Sizing", dateLabel: "Tanggal selesai" },
-  { code: "SCHEDULE", label: "Jadwal PoC", dateLabel: "Tanggal PoC", planned: true },
-  { code: "EXECUTION", label: "Pelaksanaan PoC", dateLabel: "Tanggal selesai" },
+  { code: "SIZING", label: "Sizing / Assessment", dateLabel: "Tanggal selesai" },
+  { code: "SCHEDULE", label: "Jadwal PoC", dateLabel: "Tanggal PoC", planned: true, range: true },
+  { code: "EXECUTION", label: "Catatan PoC", dateLabel: "Tanggal selesai" },
   { code: "REPORT", label: "Presentasi / report hasil", dateLabel: "Tanggal selesai" },
 ];
 
@@ -62,6 +74,10 @@ export const ENGINEER_JOB_STEPS: Record<EngineerJobType, readonly EngineerStepDe
     ...POC_STEPS.map((step) => ({ ...step, group: "PoC" })),
   ],
   IMPLEMENTATION: [
+    // 2026-12-18: kesimpulan PoC dikirim otomatis ke tim Implementation saat PoC selesai diperiksa (engineer-handover.ts).
+    { code: POC_HANDOVER_CODE, label: "Handover dari PoC", dateLabel: "Tanggal handover", automatic: true, waiting: "Menunggu kesimpulan PoC" },
+    // 2026-12-18: rentang pengerjaan; saat Selesai, tanggal selesainya jadi batas timer Implementation (EngineerJob.dueDate).
+    { code: PLANNING_CODE, label: "Penjadwalan", dateLabel: "Tanggal pengerjaan", planned: true, range: true, noteExample: "mis. pengerjaan di DC customer, tim 2 orang" },
     { code: "ARRIVAL", label: "Barang datang", dateLabel: "Tanggal datang", operational: true, waiting: "Menunggu barang" },
     { code: "STAGING", label: "Staging", dateLabel: "Tanggal selesai", noteExample: "mis. health check normal, update ke versi terbaru, konfigurasi dasar selesai" },
     { code: "DELIVERY", label: "Pengiriman", dateLabel: "Tanggal kirim", operational: true, scheduled: true, waiting: "Menunggu pengiriman" },
@@ -128,11 +144,23 @@ export const isOpenJob = (status: EngineerJobStatus): boolean => (OPEN_JOB_STATU
 /** Pekerjaan yang langkahnya sedang bisa diisi: engineer sudah ditunjuk, belum diajukan untuk diperiksa, dan belum selesai. */
 export const isWorkableJob = (status: EngineerJobStatus): boolean => status === "ASSIGNED" || status === "IN_PROGRESS";
 
-/** Jenis yang belum bisa diminta karena masih berjalan. Tender sudah memuat PoC, jadi PoC ikut tertutup. */
+/**
+ * Jenis yang belum bisa diminta karena masih berjalan. Tender sudah memuat PoC, jadi PoC ikut tertutup. Implementation menunggu
+ * PoC / Tender yang masih berjalan (termasuk yang menunggu diperiksa) selesai atau dibatalkan (2026-12-21, keputusan user):
+ * Handover dari PoC butuh kesimpulannya. Introduce tidak ditunggu.
+ */
 export function blockedJobTypes(running: Iterable<EngineerJobType>): Set<EngineerJobType> {
   const types = new Set(running);
   if (types.has("TENDER")) types.add("POC");
+  if (types.has("POC")) types.add("IMPLEMENTATION");
   return types;
+}
+
+/** Pesan untuk Sales selama Implementation menunggu PoC / Tender yang masih berjalan; `null` = tidak ada yang ditunggu. */
+export function implementationWaitMessage(running: readonly { type: EngineerJobType; number: string }[]): string | null {
+  const waiting = running.filter((job) => job.type === "POC" || job.type === "TENDER");
+  if (waiting.length === 0) return null;
+  return `Implementation bisa diminta setelah ${waiting.map((job) => `${ENGINEER_JOB_TYPE_LABEL[job.type]} ${job.number}`).join(" & ")} selesai diperiksa atau dibatalkan`;
 }
 
 export const ENGINEER_STEP_STATUS_LABEL: Record<EngineerJobStepStatus, string> = {
@@ -215,10 +243,87 @@ export function timerLabel(daysLeft: number): string {
   return daysLeft === 0 ? "hari ini" : `sisa ${daysLeft} hari`;
 }
 
-/** Alasan pekerjaan belum bisa diselesaikan; `null` = bisa. Langkah yang belum disentuh tidak menghalangi (jadi Dilewati). */
-export function completionBlocker(steps: readonly StepState[]): string | null {
+/**
+ * Alasan pekerjaan belum bisa diselesaikan; `null` = bisa. Langkah yang belum disentuh tidak menghalangi (jadi Dilewati).
+ * Handover dari PoC terisi otomatis, jadi tidak dihitung sebagai "satu langkah selesai".
+ */
+export function completionBlocker(steps: readonly (StepState & { code?: string })[]): string | null {
   if (steps.some(isStartedStep)) return "Selesaikan atau lewati dulu langkah yang masih Belum selesai.";
-  return steps.some((step) => step.status === "DONE") ? null : "Minimal satu langkah harus selesai.";
+  return steps.some((step) => step.status === "DONE" && step.code !== POC_HANDOVER_CODE) ? null : "Minimal satu langkah harus selesai.";
+}
+
+/**
+ * Yang boleh menutup pekerjaan (Selesaikan / Tender Gagal / PoC Tidak Berhasil, keputusan user 2026-12-21): PIC, Kepala Divisi
+ * Engineer, atau Admin (`isLead`). Anggota tim lain tetap mengisi langkah. Pekerjaan tanpa PIC = semua anggota tim (pengaman).
+ */
+export function closesJob(userId: string, job: { picId: string | null; engineerIds: readonly string[] }, isLead: boolean): boolean {
+  return isLead || (job.picId ? job.picId === userId : job.engineerIds.includes(userId));
+}
+
+/**
+ * Tanggal ISO tanpa jam, rentang dipersingkat: "15 Des 2026", "18 – 24 Des 2026", "28 Nov – 3 Des 2026",
+ * "28 Des 2026 – 3 Jan 2027" (rentang Jadwal PoC & Penjadwalan).
+ */
+export function formatDateRange(start: string, end: string | null | undefined, style: "short" | "long" = "long"): string {
+  const format = (iso: string) => formatDate(`${iso}T00:00:00Z`, style);
+  if (!end || end === start) return format(start);
+  if (start.slice(0, 7) === end.slice(0, 7)) return `${Number(start.slice(8, 10))} – ${format(end)}`;
+  if (start.slice(0, 4) === end.slice(0, 4)) return `${format(start).replace(/\s\d{4}$/, "")} – ${format(end)}`;
+  return `${format(start)} – ${format(end)}`;
+}
+
+/** Catatan tanpa baris kosong & spasi di tepi baris, supaya rapi saat disusun ulang. */
+const compactNote = (note: string | null): string =>
+  (note ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+
+/**
+ * Isi awal kesimpulan dari catatan setiap langkah yang selesai (2026-12-18, toggle "Pakai hasil kesimpulan pekerjaan" di dialog
+ * Selesaikan): per langkah "1. Label (tanggal)" lalu catatannya di baris bawah, antar langkah satu baris kosong. Bukan AI —
+ * hanya disusun; PIC tetap bisa mengubahnya.
+ */
+export function conclusionFromSteps(
+  steps: readonly { code: string; fullLabel: string; status: EngineerJobStepStatus; date: string | null; endDate?: string | null; note: string | null }[],
+): string {
+  return steps
+    .filter((step) => step.status === "DONE" && step.code !== POC_HANDOVER_CODE)
+    .map((step, index) => {
+      const note = compactNote(step.note);
+      const date = step.date ? ` (${formatDateRange(step.date, step.endDate, "short")})` : "";
+      return `${index + 1}. ${step.fullLabel}${date}${note ? `\n${note}` : ""}`;
+    })
+    .join("\n\n");
+}
+
+/** Pekerjaan yang membawa hasil PoC: PoC, atau Tender yang langkah PoC-nya ada yang selesai. */
+export function hasPocWork(type: EngineerJobType, steps: readonly { code: string; status: EngineerJobStepStatus }[]): boolean {
+  return type === "POC" || (type === "TENDER" && steps.some((step) => POC_STEP_CODES.has(step.code) && step.status === "DONE"));
+}
+
+/**
+ * Isi langkah Handover dari PoC di Implementation (2026-12-18): asal PoC-nya + kesimpulan yang sudah diperiksa. Format ini
+ * juga ditulis migrasi 20261218100000 untuk Implementation yang sudah berjalan — ubah keduanya bila diubah.
+ */
+export function pocHandoverNote(source: { type: EngineerJobType; number: string; result: EngineerJobResult | null; picName: string | null; conclusion: string }): string {
+  const head = [`Dari ${ENGINEER_JOB_TYPE_LABEL[source.type]} ${source.number}`, jobResultLabel(source.type, source.result), source.picName && `PIC ${source.picName}`]
+    .filter(Boolean)
+    .join(" · ");
+  return `${head}\n\n${source.conclusion}`;
+}
+
+/** Nomor pekerjaan sumber dari isi langkah Handover (baris pertama `pocHandoverNote`); `null` bila formatnya tidak dikenali. */
+export function pocHandoverSourceNumber(note: string | null): string | null {
+  const head = (note ?? "").split("\n", 1)[0].split(" · ", 1)[0];
+  return /^Dari \S+ (\S+)$/.exec(head)?.[1] ?? null;
+}
+
+/** Nama tim dengan PIC di depan: "Andi Pratama (PIC), Budi". Kosong bila belum ditunjuk. */
+export function teamText(engineers: readonly { name: string; pic?: boolean }[]): string {
+  const ordered = [...engineers.filter((engineer) => engineer.pic), ...engineers.filter((engineer) => !engineer.pic)];
+  return ordered.map((engineer) => (engineer.pic ? `${engineer.name} (PIC)` : engineer.name)).join(", ");
 }
 
 /**

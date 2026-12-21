@@ -77,21 +77,25 @@ function plainItem(item: LockedItem) {
 }
 
 /**
- * Isi hasil tindak lanjut per unit (Operational): unit rusak / tidak lengkap yang dicentang mendapat hasil yang sama
- * (sudah lengkap / diperbaiki → kondisi akhir Baik; tetap rusak / tidak lengkap → kondisi akhir sama) + catatan. Boleh
- * mengubah hasil yang sudah diisi selama unitnya belum diselesaikan / sedang diverifikasi.
+ * Isi hasil tindak lanjut per unit (Operational). Sejak 2026-12-18 setiap unit membawa hasil & catatannya sendiri (sudah
+ * lengkap / diperbaiki → kondisi akhir Baik; tetap rusak / tidak lengkap → kondisi akhir sama), jadi unit dengan hasil
+ * berbeda tidak bisa tertukar. Hanya unit yang dikirim yang diubah. Boleh mengubah hasil yang sudah diisi selama unitnya
+ * belum diselesaikan / sedang diverifikasi.
  */
 export async function resolveLoanUnits(db: PrismaClient, actor: LoanActor, loanId: string, input: UnitFollowUpInput) {
   return db.$transaction(async (tx) => {
     await assertOperational(tx, actor);
     const loan = await lockFollowUpLoan(tx, loanId);
-    const picked = pickItems(loan.items, input.itemIds);
+    if (input.units.length === 0) throw new ServiceError("Pilih hasil minimal untuk 1 unit", "units");
+    const results = new Map(input.units.map((unit) => [unit.itemId, unit]));
+    const picked = pickItems(loan.items, [...results.keys()]);
     assertAllowed(picked, (item) => followUpBlockReason(progressOf(item)), "Hasil tindak lanjut unit berikut tidak bisa diisi");
     const now = new Date();
     for (const item of picked) {
+      const unit = results.get(item.id)!;
       await tx.demoLoanItem.update({
         where: { id: item.id },
-        data: { resolvedCondition: input.result === "RESOLVED" ? "GOOD" : item.returnCondition, resolvedNote: input.note, resolvedAt: now },
+        data: { resolvedCondition: unit.result === "RESOLVED" ? "GOOD" : item.returnCondition, resolvedNote: unit.note, resolvedAt: now },
       });
     }
     const afterItems = await tx.demoLoanItem.findMany({ where: { id: { in: picked.map((item) => item.id) } }, orderBy: { id: "asc" } });

@@ -41,7 +41,7 @@ function WaitingList({ jobs, engineers }: { jobs: TrackedJob[]; engineers: { id:
                   .join(" · ")}
               </p>
             </div>
-            <AssignDialog jobId={job.id} engineers={options} assignedIds={[]} />
+            <AssignDialog jobId={job.id} engineers={options} assignedIds={[]} picId={null} />
           </li>
         ))}
       </ul>

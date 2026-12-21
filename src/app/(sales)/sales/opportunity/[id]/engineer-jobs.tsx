@@ -4,7 +4,16 @@ import { JobGoods, JobTimer } from "@/components/engineer/job-goods";
 import { JobSteps } from "@/components/engineer/job-steps";
 import { StatusBadge } from "@/components/shared/status-badge";
 import type { SalesOpportunityStatus, SalesStage } from "@/generated/prisma/enums";
-import { blockedJobTypes, ENGINEER_JOB_TYPE_LABEL, ENGINEER_START_STAGE, engineerJobBadge, isOpenJob, requestableJobTypes } from "@/lib/engineer";
+import {
+  blockedJobTypes,
+  ENGINEER_JOB_TYPE_LABEL,
+  ENGINEER_START_STAGE,
+  engineerJobBadge,
+  implementationWaitMessage,
+  isOpenJob,
+  requestableJobTypes,
+  teamText,
+} from "@/lib/engineer";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { SALES_STAGE_LABEL } from "@/lib/sales";
 import type { EngineerJobView } from "@/lib/services/engineer-job";
@@ -28,9 +37,13 @@ export function EngineerJobs({
   status: SalesOpportunityStatus;
   jobs: EngineerJobView[];
 }) {
-  const blocked = blockedJobTypes(jobs.filter((job) => isOpenJob(job.status)).map((job) => job.type));
+  const running = jobs.filter((job) => isOpenJob(job.status));
+  const blocked = blockedJobTypes(running.map((job) => job.type));
   const requestable = requestableJobTypes(stage, status);
   const available = requestable.filter((type) => !blocked.has(type));
+  // Implementation menunggu PoC / Tender yang masih berjalan (2026-12-21): sebutkan yang ditunggu, kecuali Implementation-nya sudah berjalan.
+  const implementationWait =
+    requestable.includes("IMPLEMENTATION") && !running.some((job) => job.type === "IMPLEMENTATION") ? implementationWaitMessage(running) : null;
   // `jobs` urut dari yang paling lama diminta.
   const failures = status === "PENDING" ? jobs.filter((job, index) => job.result === "FAILED" && !jobs.slice(index + 1).some((later) => later.type === job.type)) : [];
 
@@ -40,6 +53,7 @@ export function EngineerJobs({
         <h2 className="text-[19px] font-semibold">Pekerjaan Engineer</h2>
         {available.length > 0 && <RequestEngineerDialog opportunityId={opportunityId} types={available} />}
       </div>
+      {implementationWait && <p className="mt-1 text-sm text-muted-foreground">{implementationWait}.</p>}
 
       {failures.map((job) => (
         <div key={job.id} role="status" className="mt-4 rounded-xl bg-danger-soft px-4 py-3 text-sm">
@@ -72,7 +86,7 @@ export function EngineerJobs({
                     {job.goods && isOpenJob(job.status) && <StatusBadge variant={job.goods.variant}>{job.goods.label}</StatusBadge>}
                     <span className={cn("min-w-0 flex-1 text-sm text-muted-foreground", job.late && "text-danger")}>
                       {[
-                        job.engineers.map((engineer) => engineer.name).join(", "),
+                        teamText(job.engineers),
                         job.result === "FAILED" ? job.outcome : job.status !== "CANCELLED" && `${job.closedSteps}/${job.steps.length} langkah`,
                         job.currentStepLabel,
                         job.targetDate && `Target ${formatDate(`${job.targetDate}T00:00:00Z`, "short")}${job.late ? " (lewat)" : ""}`,

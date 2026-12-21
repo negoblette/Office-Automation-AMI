@@ -1,20 +1,22 @@
 // Pekerjaan engineer (Portal Engineer, 2026-12-11) yang diminta Sales dari opportunity: presales (Introduce, PoC, Tender) dan
 // Implementation.
-// - Alur: Sales meminta (presales: stage ≥ Presentasi / Demo & status Pending; Implementation: setelah Win) → Kepala Divisi
-//   Engineer menunjuk engineer → engineer mengisi langkah → Selesaikan / Gagal dengan kesimpulan → diperiksa Kepala Divisi
-//   Engineer lewat approval ENGINEER_JOB (2026-12-14, `engineer-job-review.ts`) → Selesai, atau dikembalikan untuk diperbaiki.
+// - Alur: Sales meminta (presales: stage ≥ Presentasi / Demo & status Pending; Implementation: setelah Win & tidak ada PoC /
+//   Tender yang masih berjalan) → Kepala Divisi Engineer menunjuk tim + PIC → tim mengisi langkah → PIC (atau Kepala Divisi
+//   Engineer / Admin) Selesaikan / Gagal dengan kesimpulan → diperiksa Kepala Divisi Engineer lewat approval ENGINEER_JOB (2026-12-14, `engineer-job-review.ts`) → Selesai, atau dikembalikan untuk diperbaiki.
 // - Paket opsional, bukan alur wajib: opportunity boleh tanpa pekerjaan, setiap langkah boleh dilewati, dan stage Sales tidak
 //   dikunci oleh pekerjaan ini. Tender & PoC bisa dinyatakan gagal di langkah mana pun; opportunity-nya tidak ikut Lost,
 //   Sales hanya mendapat pesan. Lost / hapus opportunity menutup pekerjaan yang berjalan (`engineer-job-close.ts`).
 // - Hak: engineer hanya melihat & mengisi pekerjaan yang ditugaskan kepadanya; Kepala Divisi Engineer & Admin semua
 //   (`leadsEngineers`). Sales melihatnya di detail opportunity (hak lihat opportunity).
 // - Implementation tersambung ke Inventaris: langkah Barang datang & Pengiriman diisi Operational (`order-goods.ts`), engineer
-//   mengatur jadwal kirim & pasang. Timer (`dueDate`) mulai saat barang dikirim.
+//   mengatur jadwal kirim & pasang. Timer pengerjaan (`dueDate`) mulai saat langkah Penjadwalan selesai, batasnya = tanggal
+//   selesai Penjadwalan (2026-12-18). Timer Operational (PO dibuat → barang dikirim) menyusul bersama fitur PO.
 // - Engineer TIDAK melihat harga, COGS, termin, atau catatan opportunity — hanya yang ada di `detailSelect`.
 import type { EngineerJobStep, EngineerJobStepStatus, EngineerJobType, Prisma, PrismaClient, SalesOpportunityStatus } from "@/generated/prisma/client";
 import {
   blockedJobTypes,
   clockDateOf,
+  closesJob,
   completionBlocker,
   completionResult,
   currentStep,
@@ -26,14 +28,20 @@ import {
   GOODS_STAGE,
   goodsStage,
   hasJobResult,
+  implementationWaitMessage,
   isBlankStep,
   isOpenJob,
   isWorkableJob,
   jobOutcome,
   OPEN_JOB_STATUSES,
+  PLANNING_CODE,
+  POC_HANDOVER_CODE,
+  pocHandoverSourceNumber,
   requestableJobTypes,
   stepProgress,
+  teamText,
 } from "@/lib/engineer";
+import { FEATURES } from "@/lib/features";
 import { daysUntilDue, snSuffix } from "@/lib/demo-loan";
 import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import { isPhysicalItem } from "@/lib/order-goods";
@@ -50,6 +58,7 @@ import type {
 import { type Actor, assertFileKeyAvailable } from "./access";
 import { type BuildApprovalResult, buildApproval, lockApprovalOf } from "./approval";
 import { logAudit } from "./audit";
+import { initialPocHandover } from "./engineer-handover";
 import { withdrawJobReview } from "./engineer-job-review";
 import { ServiceError } from "./errors";
 import { nextDocumentNumber } from "./numbering";
@@ -108,10 +117,23 @@ const jobSelect = {
   cancelReason: true,
   createdAt: true,
   requestedBy: personSelect,
+  pic: personSelect,
   assignees: { orderBy: { assignedAt: "asc" }, select: { assignedAt: true, user: personSelect } },
   steps: {
     orderBy: { sortOrder: "asc" },
-    select: { id: true, code: true, status: true, date: true, plannedDate: true, note: true, fileKey: true, fileName: true, filledAt: true, filledBy: personSelect },
+    select: {
+      id: true,
+      code: true,
+      status: true,
+      date: true,
+      endDate: true,
+      plannedDate: true,
+      note: true,
+      fileKey: true,
+      fileName: true,
+      filledAt: true,
+      filledBy: personSelect,
+    },
   },
   loans: {
     where: { deletedAt: null },
@@ -159,7 +181,7 @@ export function toGoods(steps: readonly GoodsStep[], receipts: readonly ReceiptR
 }
 
 function toJob(row: Prisma.EngineerJobGetPayload<{ select: typeof jobSelect }>) {
-  const { requestedBy, assignees, completedBy, cancelledBy, opportunity, ...job } = row;
+  const { requestedBy, assignees, completedBy, cancelledBy, opportunity, pic, ...job } = row;
   const open = isOpenJob(row.status);
   const reviewing = row.status === "REVIEW";
   const targetDate = isoOrNull(row.targetDate);
@@ -182,8 +204,13 @@ function toJob(row: Prisma.EngineerJobGetPayload<{ select: typeof jobSelect }>) 
       group: definition.group ?? null,
       dateLabel: definition.dateLabel,
       planned: Boolean(definition.planned),
+      /** Tanggalnya rentang (Jadwal PoC): `date` – `endDate`. */
+      range: Boolean(definition.range),
+      endDate: isoOrNull(step.endDate),
       plannedDate,
       operational: Boolean(definition.operational),
+      /** Terisi otomatis (Handover dari PoC); engineer hanya bisa melewatinya. */
+      automatic: Boolean(definition.automatic),
       /** Pengganti "Sedang dikerjakan" saat langkah ini yang berjalan, mis. "Menunggu barang". */
       progressLabel: progress.label,
       waiting: progress.waiting,
@@ -197,7 +224,7 @@ function toJob(row: Prisma.EngineerJobGetPayload<{ select: typeof jobSelect }>) 
   return {
     ...job,
     targetDate,
-    /** Timer Implementation; `dueLeft` null = belum dikirim atau pekerjaan sudah ditutup. */
+    /** Timer Implementation (batas = tanggal selesai Penjadwalan); `dueLeft` null = belum dijadwalkan atau pekerjaan sudah ditutup. */
     dueDate,
     dueLeft,
     overdue: dueLeft !== null && dueLeft < 0,
@@ -209,9 +236,13 @@ function toJob(row: Prisma.EngineerJobGetPayload<{ select: typeof jobSelect }>) 
     requestedByName: personName(requestedBy),
     completedByName: completedBy ? personName(completedBy) : null,
     cancelledByName: cancelledBy ? personName(cancelledBy) : null,
-    engineers: assignees.map(({ user, assignedAt }) => ({ id: user.id, name: personName(user), assignedAt })),
+    /** PIC dari tim (2026-12-18); pekerjaan yang belum ditugaskan belum punya. */
+    picId: pic?.id ?? null,
+    picName: pic ? personName(pic) : null,
+    engineers: assignees.map(({ user, assignedAt }) => ({ id: user.id, name: personName(user), assignedAt, pic: user.id === pic?.id })),
     steps,
-    loans: row.loans.map(({ requester, items, ...loan }) => ({
+    // Pinjam unit demo dari Portal Engineer ditahan (2026-12-18, `FEATURES.engineerDemoLoan`): tidak ditampilkan di mana pun di portal.
+    loans: (FEATURES.engineerDemoLoan ? row.loans : []).map(({ requester, items, ...loan }) => ({
       ...loan,
       dueDate: toJakartaIsoDate(loan.dueDate),
       overdue: loan.status === "ON_LOAN" && toJakartaIsoDate(loan.dueDate) < toJakartaIsoDate(),
@@ -302,6 +333,8 @@ export async function listEngineerJobs(db: Db, viewer: Actor) {
     dueLeft: job.dueLeft,
     goods: job.goods && { label: job.goods.label, variant: job.goods.variant },
     engineers: job.engineers.map((engineer) => engineer.name),
+    /** Nama tim dengan PIC di depan, untuk kolom Engineer. */
+    team: teamText(job.engineers),
     closedSteps: job.closedSteps,
     totalSteps: job.steps.length,
     // Menunggu diperiksa sudah tampil di kolom Status.
@@ -332,8 +365,20 @@ export async function getEngineerJob(db: Db, viewer: Actor, jobId: string) {
   });
   if (!row) return null;
   const { opportunity } = row;
+  // Rincian PoC di bawah Handover (2026-12-18): sumbernya dibaca dari isi langkah, hanya PoC / Tender selesai di opportunity yang sama.
+  const handover = row.type === "IMPLEMENTATION" ? row.steps.find((step) => step.code === POC_HANDOVER_CODE && step.status === "DONE") : undefined;
+  const sourceNumber = handover ? pocHandoverSourceNumber(handover.note) : null;
+  const sourceRow = sourceNumber
+    ? await db.engineerJob.findFirst({
+        where: { number: sourceNumber, opportunityId: opportunity.id, type: { in: ["POC", "TENDER"] }, status: "DONE" },
+        select: jobSelect,
+      })
+    : null;
+  const source = sourceRow && toJob(sourceRow);
   return {
     ...toJob(row),
+    /** Pekerjaan PoC / Tender asal Handover beserta langkahnya; `null` = belum ada atau sudah dibuka lagi. */
+    handoverSource: source && { number: source.number, type: source.type, steps: source.steps },
     /** Riwayat barang pesanan, hanya Implementation. */
     goodsHistory: row.type === "IMPLEMENTATION" ? await orderGoodsHistory(db, { receiptIds: opportunity.orderReceipts.map((receipt) => receipt.id), jobs: [row] }) : [],
     opportunity: {
@@ -360,19 +405,18 @@ export async function getEngineerJob(db: Db, viewer: Actor, jobId: string) {
 export type EngineerJobDetail = NonNullable<Awaited<ReturnType<typeof getEngineerJob>>>;
 
 /**
- * Jenis yang sama tidak boleh berjalan dua kali untuk satu opportunity, dan PoC tidak berjalan terpisah selama ada Tender
- * (langkah PoC sudah di dalamnya). Panggil setelah opportunity dikunci.
+ * Jenis yang sama tidak boleh berjalan dua kali untuk satu opportunity, PoC tidak berjalan terpisah selama ada Tender (langkah
+ * PoC sudah di dalamnya), dan Implementation menunggu PoC / Tender yang masih berjalan (2026-12-21). Panggil setelah
+ * opportunity dikunci.
  */
 async function assertTypeFree(tx: Prisma.TransactionClient, opportunityId: string, type: EngineerJobType) {
   const running = await tx.engineerJob.findMany({ where: { opportunityId, status: { in: [...OPEN_JOB_STATUSES] } }, select: { type: true, number: true } });
   if (!blockedJobTypes(running.map((job) => job.type)).has(type)) return;
   const same = running.find((job) => job.type === type);
-  throw new ServiceError(
-    same
-      ? `${ENGINEER_JOB_TYPE_LABEL[type]} untuk opportunity ini masih berjalan (${same.number})`
-      : `PoC sudah termasuk di Tender yang masih berjalan (${running.find((job) => job.type === "TENDER")!.number})`,
-    "type",
-  );
+  if (same) throw new ServiceError(`${ENGINEER_JOB_TYPE_LABEL[type]} untuk opportunity ini masih berjalan (${same.number})`, "type");
+  const tender = running.find((job) => job.type === "TENDER");
+  const message = type === "IMPLEMENTATION" ? implementationWaitMessage(running) : tender && `PoC sudah termasuk di Tender yang masih berjalan (${tender.number})`;
+  throw new ServiceError(message || `${ENGINEER_JOB_TYPE_LABEL[type]} belum bisa diminta`, "type");
 }
 
 /** Alasan jenis ini tidak bisa diminta pada status opportunity sekarang. */
@@ -405,6 +449,9 @@ export async function requestEngineerJob(db: PrismaClient, actor: Actor, opportu
             select: { receivedDate: true, preparedById: true, createdAt: true },
           })
         : null;
+    // Handover dari PoC (2026-12-18): PoC-nya sudah selesai → langsung terisi kesimpulannya; tanpa PoC → Dilewati. PoC / Tender
+    // yang masih berjalan sudah ditolak `assertTypeFree` (2026-12-21), jadi tidak ada lagi Handover yang menunggu.
+    const handover = input.type === "IMPLEMENTATION" ? await initialPocHandover(tx, opportunityId) : null;
 
     const job = await tx.engineerJob.create({
       data: {
@@ -418,6 +465,7 @@ export async function requestEngineerJob(db: PrismaClient, actor: Actor, opportu
             sortOrder: index,
             code: step.code,
             ...(arrived && step.code === "ARRIVAL" && { status: "DONE" as const, date: arrived.receivedDate, filledById: arrived.preparedById, filledAt: arrived.createdAt }),
+            ...(handover && step.code === POC_HANDOVER_CODE && handover),
           })),
         },
       },
@@ -448,7 +496,19 @@ export async function findWorkable(tx: Prisma.TransactionClient, actor: Actor, j
   return job;
 }
 
-/** Menunjuk / mengganti engineer (Kepala Divisi Engineer & Admin). Yang tetap ditunjuk tidak dihitung ditugaskan ulang. */
+/** Pekerjaan yang boleh ditutup actor (Selesaikan / Gagal): PIC, Kepala Divisi Engineer, atau Admin (2026-12-21). */
+async function findClosable(tx: Prisma.TransactionClient, actor: Actor, jobId: string) {
+  const job = await findWorkable(tx, actor, jobId);
+  if (!closesJob(actor.id, { picId: job.picId, engineerIds: job.assignees.map((a) => a.userId) }, await leadsEngineers(tx, actor))) {
+    throw new ServiceError("Hanya PIC, Kepala Divisi Engineer, atau Admin yang bisa menyelesaikan pekerjaan ini");
+  }
+  return job;
+}
+
+/**
+ * Menunjuk / mengganti tim + PIC (Kepala Divisi Engineer & Admin; PIC wajib anggota tim, 2026-12-18). Yang tetap ditunjuk
+ * tidak dihitung ditugaskan ulang.
+ */
 export async function assignEngineers(db: PrismaClient, actor: Actor, jobId: string, input: AssignEngineersInput) {
   return db.$transaction(async (tx) => {
     if (!(await leadsEngineers(tx, actor))) throw new ServiceError("Hanya Kepala Divisi Engineer atau Admin yang bisa menunjuk engineer");
@@ -460,20 +520,21 @@ export async function assignEngineers(db: PrismaClient, actor: Actor, jobId: str
     const current = before.assignees.map((a) => a.userId);
     const allowed = new Set([...current, ...(await listEngineers(tx)).map((engineer) => engineer.id)]);
     if (chosen.some((id) => !allowed.has(id))) throw new ServiceError("Engineer harus akun divisi Engineer yang aktif", "engineerIds");
+    if (!chosen.includes(input.picId)) throw new ServiceError("PIC harus anggota tim", "picId");
 
     await tx.engineerJobAssignee.deleteMany({ where: { jobId, userId: { notIn: chosen } } });
     await tx.engineerJobAssignee.createMany({ data: chosen.filter((id) => !current.includes(id)).map((userId) => ({ jobId, userId })) });
     const after = await tx.engineerJob.update({
       where: { id: jobId },
-      data: { assignedById: actor.id, status: before.status === "REQUESTED" ? "ASSIGNED" : before.status },
+      data: { assignedById: actor.id, picId: input.picId, status: before.status === "REQUESTED" ? "ASSIGNED" : before.status },
     });
     await logAudit(tx, {
       actorId: actor.id,
       action: "UPDATE",
       entity: "EngineerJob",
       entityId: jobId,
-      before: { status: before.status, engineerIds: current },
-      after: { status: after.status, engineerIds: chosen },
+      before: { status: before.status, engineerIds: current, picId: before.picId },
+      after: { status: after.status, engineerIds: chosen, picId: after.picId },
     });
     return after;
   });
@@ -485,12 +546,17 @@ export async function saveEngineerJobStep(db: PrismaClient, actor: Actor, jobId:
     const job = await findWorkable(tx, actor, jobId);
     const before = job.steps.find((step) => step.id === stepId);
     if (!before) throw new ServiceError("Langkah tidak ditemukan");
-    if (engineerStepDefinition(job.type, before.code).operational) throw new ServiceError("Langkah ini diisi Operational lewat menu Inventaris");
+    const definition = engineerStepDefinition(job.type, before.code);
+    if (definition.operational) throw new ServiceError("Langkah ini diisi Operational lewat menu Inventaris");
+    if (definition.automatic) throw new ServiceError("Langkah ini terisi otomatis dari kesimpulan PoC");
     const skipped = input.status === "SKIPPED";
     const date = skipped ? null : input.date;
-    if (input.status === "DONE" && date && !engineerStepDefinition(job.type, before.code).planned && date > toJakartaIsoDate()) {
+    if (input.status === "DONE" && date && !definition.planned && date > toJakartaIsoDate()) {
       throw new ServiceError("Tanggal tidak boleh di masa depan untuk langkah yang sudah selesai", "date");
     }
+    // Rentang hanya untuk langkah berentang (Jadwal PoC); selesai = mulai berarti satu hari.
+    const endDate = definition.range && date && input.endDate && input.endDate !== date ? input.endDate : null;
+    if (endDate && endDate < date!) throw new ServiceError("Tanggal selesai tidak boleh sebelum tanggal mulai", "endDate");
     const fileKey = skipped ? null : input.fileKey;
     if (fileKey && fileKey !== before.fileKey) await assertFileKeyAvailable(tx, fileKey, actor.id);
 
@@ -499,6 +565,7 @@ export async function saveEngineerJobStep(db: PrismaClient, actor: Actor, jobId:
       data: {
         status: input.status,
         date: date ? fromIsoDate(date) : null,
+        endDate: endDate ? fromIsoDate(endDate) : null,
         note: input.note,
         fileKey,
         fileName: fileKey ? (input.fileName ?? before.fileName ?? "dokumen.pdf") : null,
@@ -507,7 +574,20 @@ export async function saveEngineerJobStep(db: PrismaClient, actor: Actor, jobId:
       },
     });
     if (job.status === "ASSIGNED") await tx.engineerJob.update({ where: { id: jobId }, data: { status: "IN_PROGRESS" } });
-    await logAudit(tx, { actorId: actor.id, action: "UPDATE", entity: "EngineerJobStep", entityId: stepId, before, after });
+    // Timer Implementation (2026-12-18): Penjadwalan selesai → batas = tanggal selesainya; dibuka lagi → timer berhenti.
+    const timer =
+      before.code === PLANNING_CODE && (input.status === "DONE" || before.status === "DONE")
+        ? { before: job.dueDate, after: input.status === "DONE" && date ? fromIsoDate(endDate ?? date) : null }
+        : null;
+    if (timer) await tx.engineerJob.update({ where: { id: jobId }, data: { dueDate: timer.after } });
+    await logAudit(tx, {
+      actorId: actor.id,
+      action: "UPDATE",
+      entity: "EngineerJobStep",
+      entityId: stepId,
+      before: timer ? { ...before, dueDate: timer.before } : before,
+      after: timer ? { ...after, dueDate: timer.after } : after,
+    });
     return after;
   });
 }
@@ -603,7 +683,7 @@ export async function completeEngineerJob(db: PrismaClient, actor: Actor, jobId:
   return db.$transaction(async (tx) => {
     // Urutan kunci pengajuan → pekerjaan, sama dengan pemeriksa yang memutuskan bersamaan.
     await lockApprovalOf(tx, "ENGINEER_JOB", jobId);
-    const job = await findWorkable(tx, actor, jobId);
+    const job = await findClosable(tx, actor, jobId);
     const blocker = completionBlocker(job.steps);
     if (blocker) throw new ServiceError(blocker);
     const after = await tx.engineerJob.update({
@@ -622,7 +702,7 @@ export async function completeEngineerJob(db: PrismaClient, actor: Actor, jobId:
 export async function failEngineerJob(db: PrismaClient, actor: Actor, jobId: string, input: FailEngineerJobInput) {
   return db.$transaction(async (tx) => {
     await lockApprovalOf(tx, "ENGINEER_JOB", jobId);
-    const job = await findWorkable(tx, actor, jobId);
+    const job = await findClosable(tx, actor, jobId);
     if (!hasJobResult(job.type)) throw new ServiceError("Hanya Tender dan PoC yang bisa dinyatakan gagal");
     const step = job.steps.find((item) => item.id === input.stepId);
     if (!step) throw new ServiceError("Langkah tidak ditemukan", "stepId");

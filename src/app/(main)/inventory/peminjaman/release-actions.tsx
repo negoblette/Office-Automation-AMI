@@ -5,7 +5,7 @@
 // dialog memakai daftar centang + "Pilih semua"; unit yang tidak memenuhi syarat tampil redup dengan alasannya. Semua
 // syarat dicek ulang di server (services/demo-loan-release.ts).
 import { ClipboardPen, PackageCheck, Truck } from "lucide-react";
-import { Controller, useFormContext } from "react-hook-form";
+import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { DateInputField, SelectInputField, TextareaField } from "@/components/form/fields";
 import { FormDialog } from "@/components/form/form-dialog";
 import { fieldDescriptionId } from "@/components/form/form-field";
@@ -102,10 +102,13 @@ function UnitChecklist({ units, legend, selectAllLabel }: { units: UnitChoice[];
 }
 
 /**
- * Isi hasil tindak lanjut per unit: centang unit rusak / tidak lengkap (mis. dua unit yang baru diambil dari customer),
- * pilih hasilnya, tulis catatan. Peminjaman tetap Perlu Tindak Lanjut; unitnya lalu bisa diselesaikan.
+ * Isi hasil tindak lanjut per unit (diperketat 2026-12-18): setiap unit rusak / tidak lengkap punya pilihan hasil & catatannya
+ * sendiri, bawaannya "Tidak diubah" — jadi unit dengan hasil berbeda tidak tertukar dan hasil unit lain tidak tertimpa.
+ * Peminjaman tetap Perlu Tindak Lanjut; unitnya lalu bisa diselesaikan.
  */
 export function UnitFollowUpDialog({ loanId, units }: { loanId: string; units: UnitChoice[] }) {
+  const available = units.filter((unit) => !unit.blocked);
+  const blocked = units.filter((unit) => unit.blocked);
   return (
     <FormDialog
       wide
@@ -115,24 +118,68 @@ export function UnitFollowUpDialog({ loanId, units }: { loanId: string; units: U
         </Button>
       }
       title="Isi hasil tindak lanjut per unit"
-      description="Centang unit dengan hasil yang sama. Hasil yang berbeda diisi bergantian."
+      description="Unit yang dibiarkan Tidak diubah tidak ikut disimpan."
       schema={unitFollowUpSchema}
-      defaults={{ itemIds: [], result: "" as never, note: "" }}
+      defaults={{ units: available.map((unit) => ({ itemId: unit.itemId, result: "" as const, note: "" })) }}
       submitLabel="Simpan Hasil"
       successMessage="Hasil tindak lanjut tersimpan"
       action={(values) => resolveLoanUnitsAction(loanId, values)}
     >
-      <UnitChecklist units={units} legend="Unit rusak / tidak lengkap" selectAllLabel="Pilih semua" />
-      <FollowUpResultField name="result" />
-      <TextareaField
-        name="note"
-        label="Catatan tindak lanjut"
-        required
-        rows={3}
-        maxLength={300}
-        placeholder="mis. 2 unit sudah diambil kurir 10 Des, lengkap dengan adaptor"
-      />
+      <UnitsError />
+      <ol className="flex flex-col gap-3" aria-label="Unit rusak / tidak lengkap">
+        {available.map((unit, index) => (
+          <UnitResultField key={unit.itemId} index={index} unit={unit} />
+        ))}
+      </ol>
+      {blocked.length > 0 && (
+        <ul className="flex flex-col gap-2 text-sm" aria-label="Unit yang tidak bisa diisi">
+          {blocked.map((unit) => (
+            <li key={unit.itemId} className="rounded-[14px] px-4 py-3 opacity-60 shadow-[inset_0_0_0_1px_var(--edge)]">
+              <span className="block font-semibold wrap-anywhere text-ink">{unit.deviceName}</span>
+              <span className="block font-mono text-xs text-ink-3">{snLabel(unit.serialNo)}</span>
+              <span className="mt-0.5 block text-xs font-semibold text-amber-deep">{unit.blocked}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </FormDialog>
+  );
+}
+
+/** Pesan "Pilih hasil minimal untuk 1 unit" (galat milik daftar unit, bukan satu baris). */
+function UnitsError() {
+  const { formState, getFieldState } = useFormContext<{ units: unknown[] }>();
+  const state = getFieldState("units", formState);
+  const message = state.error?.message ?? (state.error as { root?: { message?: string } } | undefined)?.root?.message;
+  return message ? (
+    <p id={fieldDescriptionId("units")} role="alert" className="text-[12.5px] font-semibold text-red-ink">
+      {message}
+    </p>
+  ) : null;
+}
+
+/** Satu unit: keadaannya sekarang, pilihan hasil (bawaan Tidak diubah), dan catatan yang wajib bila hasil dipilih. */
+function UnitResultField({ index, unit }: { index: number; unit: UnitChoice }) {
+  const { control } = useFormContext<{ units: { result: string }[] }>();
+  const result = useWatch({ control, name: `units.${index}.result` });
+  return (
+    <li className="rounded-[14px] p-3.5 shadow-[inset_0_0_0_1px_var(--edge)]">
+      <p className="font-semibold wrap-anywhere text-ink">{unit.deviceName}</p>
+      <p className="font-mono text-xs text-ink-3">{snLabel(unit.serialNo)}</p>
+      <p className="mt-1 text-xs wrap-anywhere text-ink-2">{unit.status}</p>
+      <FollowUpResultField name={`units.${index}.result`} allowUnchanged className="mt-3" />
+      {result && (
+        <TextareaField
+          name={`units.${index}.note`}
+          label="Catatan unit ini"
+          required
+          rows={2}
+          maxLength={300}
+          className="mt-3"
+          placeholder="mis. sudah diambil kurir 10 Des, lengkap dengan adaptor"
+        />
+      )}
+    </li>
   );
 }
 

@@ -40,7 +40,7 @@ export async function setOrderCompleteAction(opportunityId: string, complete: bo
   return run((user) => setOrderComplete(prisma, user, id.parse(opportunityId), z.boolean().parse(complete)));
 }
 
-export async function markOrderSentAction(jobId: string, values: unknown): Promise<ActionResult<{ dueDate: string }>> {
+export async function markOrderSentAction(jobId: string, values: unknown): Promise<ActionResult<void>> {
   return run((user) => markOrderSent(prisma, user, id.parse(jobId), orderSentSchema.parse(values)));
 }
 

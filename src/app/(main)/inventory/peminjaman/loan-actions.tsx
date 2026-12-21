@@ -232,13 +232,14 @@ function FollowUpUnitField({ index, unit }: { index: number; unit: FollowUpUnit 
 
 /**
  * Pilihan hasil tindak lanjut (radio asli, bisa dipilih dengan keyboard). Dipakai "Selesaikan tindak lanjut" (per baris)
- * dan hasil per unit (2026-12-08, satu pilihan untuk unit yang dicentang).
+ * dan hasil per unit (2026-12-18: per unit, `allowUnchanged` menambah pilihan "Tidak diubah" = nilai kosong).
  */
-export function FollowUpResultField({ name, className }: { name: string; className?: string }) {
-  // Nama field bebas (`items.N.result` atau `result`); tipe form dipersempit hanya untuk API react-hook-form.
-  const { control, formState, getFieldState } = useFormContext<{ result: FollowUpResult }>();
+export function FollowUpResultField({ name, className, allowUnchanged = false }: { name: string; className?: string; allowUnchanged?: boolean }) {
+  // Nama field bebas (`items.N.result` atau `units.N.result`); tipe form dipersempit hanya untuk API react-hook-form.
+  const { control, formState, getFieldState } = useFormContext<{ result: FollowUpResult | "" }>();
   const fieldName = name as "result";
   const error = getFieldState(fieldName, formState).error?.message;
+  const options: (FollowUpResult | "")[] = allowUnchanged ? ["", ...RESULTS] : RESULTS;
   return (
     <Controller
       control={control}
@@ -246,20 +247,25 @@ export function FollowUpResultField({ name, className }: { name: string; classNa
       render={({ field }) => (
         <fieldset className={className} aria-describedby={error ? fieldDescriptionId(name) : undefined}>
           <legend className="mb-2 text-[13px] font-bold text-ink-2">
-            Hasil tindak lanjut{" "}
-            <span className="text-red-ink" aria-hidden>
-              *
-            </span>
+            Hasil tindak lanjut
+            {!allowUnchanged && (
+              <>
+                {" "}
+                <span className="text-red-ink" aria-hidden>
+                  *
+                </span>
+              </>
+            )}
           </legend>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {RESULTS.map((value, optionIndex) => {
-              const checked = field.value === value;
+            {options.map((value, optionIndex) => {
+              const checked = (field.value ?? "") === value;
               return (
                 <label
-                  key={value}
+                  key={value || "unchanged"}
                   className={cn(
                     "inline-flex min-h-11 cursor-pointer items-center rounded-full bg-white px-4 text-sm font-bold text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] transition-[box-shadow,background-color,color] duration-200 hover:shadow-[inset_0_0_0_1px_var(--ink)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink",
-                    checked && RESULT_STYLE[value],
+                    checked && (value ? RESULT_STYLE[value] : "bg-panel text-ink shadow-[inset_0_0_0_2px_var(--ink)]"),
                     error && !checked && "shadow-[inset_0_0_0_1px_var(--red)]",
                   )}
                 >
@@ -273,7 +279,7 @@ export function FollowUpResultField({ name, className }: { name: string; classNa
                     ref={optionIndex === 0 ? field.ref : undefined}
                     className="sr-only"
                   />
-                  {FOLLOW_UP_RESULT_LABEL[value]}
+                  {value ? FOLLOW_UP_RESULT_LABEL[value] : "Tidak diubah"}
                 </label>
               );
             })}

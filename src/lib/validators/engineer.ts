@@ -11,33 +11,48 @@ export const requestEngineerJobSchema = z.object({
 });
 export type RequestEngineerJobInput = z.infer<typeof requestEngineerJobSchema>;
 
-/** Kepala Divisi Engineer menunjuk engineer (boleh beberapa). */
-export const assignEngineersSchema = z.object({
-  engineerIds: z.array(z.string().min(1)).min(1, { error: "Pilih minimal 1 engineer" }).max(10, { error: "Maksimal 10 engineer" }),
-});
+/** Kepala Divisi Engineer menunjuk tim (boleh beberapa engineer) dan satu PIC dari tim itu (2026-12-18). */
+export const assignEngineersSchema = z
+  .object({
+    engineerIds: z.array(z.string().min(1)).min(1, { error: "Pilih minimal 1 engineer" }).max(10, { error: "Maksimal 10 engineer" }),
+    picId: z.string({ error: "PIC wajib dipilih" }).min(1, { error: "PIC wajib dipilih" }),
+  })
+  .superRefine((value, ctx) => {
+    if (value.picId && !value.engineerIds.includes(value.picId)) ctx.addIssue({ code: "custom", path: ["picId"], message: "PIC harus anggota tim" });
+  });
 export type AssignEngineersInput = z.infer<typeof assignEngineersSchema>;
 
 /**
  * Isian satu langkah. Selesai wajib bertanggal; batas tanggalnya (tidak di masa depan) dicek di service per langkah.
- * Status Gagal tidak diisi dari sini, hanya lewat "Tender Gagal" / "PoC Tidak Berhasil".
+ * Status Gagal tidak diisi dari sini, hanya lewat "Tender Gagal" / "PoC Tidak Berhasil". `endDate` hanya untuk langkah
+ * berentang (Jadwal PoC & Penjadwalan, 2026-12-18; langkah lain diabaikan service): kosong = satu hari, tidak boleh sebelum
+ * tanggal mulai.
  */
 export const engineerStepSchema = z
   .object({
     status: z.enum(["DONE", "PENDING", "SKIPPED"], { error: "Status wajib dipilih" }),
     date: optionalField(isoDateSchema),
+    endDate: optionalField(isoDateSchema),
     note: optionalField(textSchema("Catatan", { max: 2000 })),
     fileKey: optionalField(z.string().max(100)),
     fileName: optionalField(textSchema("Nama file", { max: 200 })),
   })
   .superRefine((value, ctx) => {
     if (value.status === "DONE" && !value.date) ctx.addIssue({ code: "custom", path: ["date"], message: "Tanggal wajib diisi" });
+    if (value.status !== "SKIPPED" && value.endDate) {
+      if (!value.date) ctx.addIssue({ code: "custom", path: ["date"], message: "Tanggal mulai wajib diisi" });
+      else if (value.endDate < value.date) ctx.addIssue({ code: "custom", path: ["endDate"], message: "Tanggal selesai tidak boleh sebelum tanggal mulai" });
+    }
   });
 export type EngineerStepInput = z.infer<typeof engineerStepSchema>;
 
 /** Langkah yang dilewati sekaligus (satu langkah, atau seluruh PoC di dalam Tender). */
 export const skipEngineerStepsSchema = z.array(z.string().min(1)).min(1).max(20);
 
-export const completeEngineerJobSchema = z.object({ conclusion: textSchema("Kesimpulan", { min: 3, max: 2000 }) });
+/** Batas kesimpulan: dinaikkan 2026-12-18 supaya muat gabungan catatan semua langkah. */
+export const MAX_CONCLUSION = 6000;
+
+export const completeEngineerJobSchema = z.object({ conclusion: textSchema("Kesimpulan", { min: 3, max: MAX_CONCLUSION }) });
 export type CompleteEngineerJobInput = z.infer<typeof completeEngineerJobSchema>;
 
 /** Tender gagal / PoC tidak berhasil: di langkah mana dan kenapa. */
@@ -53,16 +68,6 @@ export const implementationScheduleSchema = z.object({
   installDate: optionalField(isoDateSchema),
 });
 export type ImplementationScheduleInput = z.infer<typeof implementationScheduleSchema>;
-
-/** Setting → Engineer. Timer lain (mis. menunggu barang setelah PO) ditambahkan di sini. */
-export const engineerTimersSchema = z.object({
-  implementationDays: z.coerce
-    .number({ error: "Jumlah hari wajib diisi" })
-    .int({ error: "Jumlah hari harus bilangan bulat" })
-    .min(1, { error: "Minimal 1 hari" })
-    .max(365, { error: "Maksimal 365 hari" }),
-});
-export type EngineerTimers = z.infer<typeof engineerTimersSchema>;
 
 export const cancelEngineerJobSchema = z.object({ reason: textSchema("Alasan", { min: 3, max: 300 }) });
 export type CancelEngineerJobInput = z.infer<typeof cancelEngineerJobSchema>;
