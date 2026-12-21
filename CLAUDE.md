@@ -422,7 +422,10 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
   Per Brand (revenue, COGS, GP), masing-masing dengan **% Distribution** (`sharePercent`). Tabel "Belum di-invoice" pindah ke tab ke-4 **Pending
   Invoice**: per tahun lalu per bulan jatuh tempo (`pendingInvoice.years`, `amountByDueMonth`).
 - **Target GP** terpisah dari target revenue (`SalesTarget.kind` REVENUE / GROSS_PROFIT, diisi di dialog Atur yang sama). Grafik **GP vs Target** di
-  sebelah Revenue vs Target, satu tombol sales untuk keduanya (`TargetCharts`). Pencapaian di kartu & tabel tetap revenue ÷ target revenue.
+  sebelah Revenue vs Target, satu tombol sales untuk keduanya (`TargetCharts`). Kartu Laporan dua baris: Target Revenue →
+  Revenue → Pencapaian Revenue → Nilai PO Win, lalu Target GP → Gross Profit → Pencapaian GP (GP ÷ target GP; total hanya sales bertarget GP) →
+  % GP. Kolom **% GP** (GP ÷ revenue) sekarang tampil di tabel Revenue & COGS (Per Sales, Per Brand, Per Tahun). Kolom Ringkasan "Pencapaian
+  Revenue" → "% Revenue". Kartu Pending Invoice berurutan: Sudah di-invoice → Sudah jatuh tempo → Belum di-invoice.
 - **Menu kiri bisa disembunyikan, Portal Sales saja dulu** (keputusan user; layar lebar) lewat tombol hamburger di topbar (`SidebarFrame` /
   `SidebarToggle`, cookie `oa_sidebar`); isi halaman ikut melebar. Portal Umum & Engineer: menu selalu tampil.
 

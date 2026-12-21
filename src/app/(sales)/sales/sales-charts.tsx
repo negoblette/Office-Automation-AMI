@@ -244,7 +244,7 @@ export function PipelineStageChart({ data }: { data: StagePoint[] }) {
             </div>
             {active === d.stage && d.count > 0 && (
               <p className="px-2 pb-1 pl-[9.25rem] text-xs text-muted-foreground tabular-nums" role="status">
-                {formatRupiah(d.amount)} · forecast {formatRupiah(d.weighted)}
+                {formatRupiah(d.amount)} · Forecast {formatRupiah(d.weighted)}
               </p>
             )}
           </li>

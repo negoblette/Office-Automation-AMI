@@ -9,7 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
-import { formatCompactRupiah, formatPercent, MONTH_LONG, SALES_PROCESS_LABEL, sharePercent } from "@/lib/sales";
+import { formatCompactRupiah, formatPercent, grossProfitPercent, MONTH_LONG, SALES_PROCESS_LABEL, sharePercent } from "@/lib/sales";
 import { type ReportPeriod, type ReportRow, reportYears, salesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
 import { TargetCharts } from "../sales-charts";
@@ -132,17 +132,17 @@ function SalesRow({ row, label, strong, detail }: { row: Omit<ReportRow, "id" | 
       <td className={NUM}>{row.newCount}</td>
       <td className={NUM}>
         {formatRupiah(row.pendingAmount)}
-        <span className="block text-xs font-normal text-muted-foreground">forecast {formatCompactRupiah(row.weightedAmount)}</span>
+        <span className="block text-xs font-normal text-muted-foreground">Forecast {formatCompactRupiah(row.weightedAmount)}</span>
       </td>
     </tr>
   );
 }
 
-const PROFIT_COLUMNS = ["Revenue", "COGS", "Gross profit"];
+const PROFIT_COLUMNS: Column[] = ["Revenue", "COGS", "Gross profit", { label: "% GP", title: "Gross profit ÷ revenue" }];
 /** Lebar kolom yang sama untuk tabel Per Sales & Per Tahun di tab Revenue & COGS. */
-const PROFIT_WIDTHS = ["40%", "20%", "20%", "20%"];
+const PROFIT_WIDTHS = ["32%", "19%", "19%", "19%", "11%"];
 const SHARE_WIDTHS = ["44%", "31%", "25%"];
-const BRAND_WIDTHS = ["28%", "19%", "19%", "19%", "15%"];
+const BRAND_WIDTHS = ["24%", "17%", "17%", "17%", "10%", "15%"];
 const SHARE_COLUMN = { label: "% Distribution", title: "Bagian dari total" };
 const NO_REVENUE = "Belum ada revenue di periode ini.";
 
@@ -165,6 +165,7 @@ function ProfitCells({ row }: { row: { revenue: number; cogs: number; grossProfi
       <td className={NUM}>{formatRupiah(row.revenue)}</td>
       <td className={NUM}>{formatRupiah(row.cogs)}</td>
       <td className={cn(NUM, row.grossProfit < 0 && "text-danger")}>{formatRupiah(row.grossProfit)}</td>
+      <td className={cn(NUM, row.grossProfit < 0 && "text-danger")}>{formatPercent(grossProfitPercent(row.grossProfit, row.revenue))}</td>
     </>
   );
 }
@@ -182,6 +183,7 @@ function parsePeriod(params: { periode?: string; q?: string; bulan?: string }, t
  * Laporan hasil penjualan (Tahap 5): periode bulan / kuartal / tahun, pilih beberapa sales sekaligus.
  * Revisi 2026-12-10: pencapaian = revenue ÷ target; kartu Target → Revenue (klik = rincian) → Pencapaian Revenue → Nilai PO Win;
  * tombol Detail per sales. Isi dibagi empat tab (Ringkasan, Revenue & COGS, Win & Lost, Pending Invoice) dengan teks penjelasan seminimal mungkin.
+ * Baris kartu kedua (2026-12-21): Target GP → Gross Profit → Pencapaian GP → % GP.
  * Kepala Divisi Sales & Admin melihat semua sales; staf hanya dirinya.
  */
 export default async function SalesReportPage({
@@ -211,7 +213,7 @@ export default async function SalesReportPage({
         columns={[
           "Sales",
           { label: "Revenue", title: "Tagihan yang sudah di-invoice" },
-          { label: "Pencapaian Revenue", title: "Revenue ÷ target. Total hanya menghitung sales yang punya target.", left: true },
+          { label: "% Revenue", title: "Pencapaian: revenue ÷ target. Total hanya menghitung sales yang punya target.", left: true },
           { label: "Nilai PO Win", title: "Nilai kontrak menurut tanggal closing" },
           "Win",
           "Lost",
@@ -244,7 +246,7 @@ export default async function SalesReportPage({
 
   const profit = (
     <>
-      <ReportTable title="Per Sales" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Sales", ...PROFIT_COLUMNS]}>
+      <ReportTable title="Per Sales" className="min-w-[720px]" widths={PROFIT_WIDTHS} columns={["Sales", ...PROFIT_COLUMNS]}>
         {report.rows.map((row) => (
           <tr key={row.id}>
             <RowHead>{row.name}</RowHead>
@@ -292,7 +294,7 @@ export default async function SalesReportPage({
 
       <ReportTable
         title="Per Brand"
-        className="min-w-[760px]"
+        className="min-w-[860px]"
         widths={BRAND_WIDTHS}
         columns={["Brand", ...PROFIT_COLUMNS, { label: "% Distribution", title: "Revenue ÷ total revenue" }]}
         empty={report.brands.length === 0 && NO_REVENUE}
@@ -311,7 +313,7 @@ export default async function SalesReportPage({
         </tr>
       </ReportTable>
 
-      <ReportTable title="Per Tahun" note="semua periode" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Tahun", ...PROFIT_COLUMNS]} empty={report.revenueByYear.length === 0 && "Belum ada revenue."}>
+      <ReportTable title="Per Tahun" note="semua periode" className="min-w-[720px]" widths={PROFIT_WIDTHS} columns={["Tahun", ...PROFIT_COLUMNS]} empty={report.revenueByYear.length === 0 && "Belum ada revenue."}>
         {report.revenueByYear.map((entry) => (
           <tr key={entry.year}>
             <RowHead>{entry.year}</RowHead>
@@ -400,12 +402,16 @@ export default async function SalesReportPage({
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard compact label="Target" value={scope.target === null ? "Belum ada" : formatRupiah(scope.target)} icon={Goal} />
+        <StatCard compact label="Target Revenue" value={scope.target === null ? "Belum ada" : formatRupiah(scope.target)} icon={Goal} />
         <RevenueCardDialog items={report.revenueItems} showOwner={multi} periodLabel={periodLabel}>
           <StatCard compact label="Revenue" value={formatRupiah(scope.revenue)} icon={Coins} footer={<span className="font-semibold text-brand">Lihat rincian</span>} />
         </RevenueCardDialog>
         <StatCard compact label="Pencapaian Revenue" value={percent(scope.achievement)} icon={Percent} />
         <StatCard compact label="Nilai PO Win" value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`${scope.wonCount} Win · ${scope.lostCount} Lost`} />
+        <StatCard compact label="Target GP" value={scope.gpTarget === null ? "Belum ada" : formatRupiah(scope.gpTarget)} icon={Goal} />
+        <StatCard compact label="Gross Profit" value={<span className={cn(scope.grossProfit < 0 && "text-danger")}>{formatRupiah(scope.grossProfit)}</span>} icon={Coins} />
+        <StatCard compact label="Pencapaian GP" value={percent(scope.gpAchievement)} icon={Percent} />
+        <StatCard compact label="% GP" value={formatPercent(grossProfitPercent(scope.grossProfit, scope.revenue))} icon={Percent} footer="Gross profit ÷ revenue" />
       </div>
 
       <ReportTabs

@@ -32,7 +32,7 @@ export default async function PendingInvoicePage() {
         breadcrumbs={[{ label: "Portal Sales", href: "/sales" }, { label: "Pending Invoice" }]}
       />
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard label="Belum di-invoice" value={formatRupiah(sum(pending))} icon={FileClock} tone="warning" footer={`${pending.length} tagihan`} />
+        <StatCard label="Sudah di-invoice" value={formatRupiah(sum(done))} icon={FileCheck2} tone="success" footer={`${done.length} tagihan`} />
         <StatCard
           label="Sudah jatuh tempo"
           value={formatRupiah(sum(due))}
@@ -40,7 +40,7 @@ export default async function PendingInvoicePage() {
           tone={due.length ? "danger" : "neutral"}
           footer={`${due.length} tagihan`}
         />
-        <StatCard label="Sudah di-invoice" value={formatRupiah(sum(done))} icon={FileCheck2} tone="success" footer={`${done.length} tagihan`} />
+        <StatCard label="Belum di-invoice" value={formatRupiah(sum(pending))} icon={FileClock} tone="warning" footer={`${pending.length} tagihan`} />
       </div>
       <InvoiceTable units={units} owners={owners} today={today} />
     </div>

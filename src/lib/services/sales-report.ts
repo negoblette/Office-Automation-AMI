@@ -141,6 +141,9 @@ export type ReportRow = {
   winRate: number | null;
   /** Pencapaian revenue (%) = revenue ÷ target; null bila tidak ada target. */
   achievement: number | null;
+  /** Target gross profit periode ini & pencapaiannya (%) = gross profit ÷ target GP; null bila tidak ada target GP. */
+  gpTarget: number | null;
+  gpAchievement: number | null;
   /** Revenue diakui di periode: tagihan (termin / item tanpa termin) yang sudah di-invoice, menurut tanggal invoice. */
   revenue: number;
   /** COGS yang diakui bersama revenue itu (COGS item dibagi sebanding nilai terminnya). */
@@ -293,6 +296,7 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     const revenue = parts.reduce((sum, part) => sum + part.revenue, 0);
     const cogs = parts.reduce((sum, part) => sum + part.cogs, 0);
     const target = periodTarget(targets.get(person.id)!.REVENUE, period);
+    const gpTarget = periodTarget(targets.get(person.id)!.GROSS_PROFIT, period).amount;
     return {
       id: person.id,
       name: person.name,
@@ -303,6 +307,8 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
       lostCount: lost.length,
       winRate: pct(won.length, won.length + lost.length),
       achievement: target.amount ? pct(revenue, target.amount) : null,
+      gpTarget,
+      gpAchievement: gpTarget ? pct(revenue - cogs, gpTarget) : null,
       revenue,
       cogs,
       grossProfit: revenue - cogs,
@@ -317,6 +323,8 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
   const wonCount = sumOf("wonCount");
   const lostCount = sumOf("lostCount");
   const targetedRevenue = rows.filter((row) => row.target !== null).reduce((sum, row) => sum + row.revenue, 0);
+  const gpRows = rows.filter((row) => row.gpTarget !== null);
+  const teamGpTarget = gpRows.length ? sumOf("gpTarget") : null;
   const wonAmount = sumOf("wonAmount");
   const revenue = sumOf("revenue");
   const cogs = sumOf("cogs");
@@ -330,6 +338,8 @@ export async function salesReport(db: Db, viewer: Actor, year: number, period: R
     // Pencapaian tim hanya dari sales yang punya target (revenue sales tanpa target tidak menggelembungkan persentase).
     targetedRevenue,
     achievement: teamTarget ? pct(targetedRevenue, teamTarget) : null,
+    gpTarget: teamGpTarget,
+    gpAchievement: teamGpTarget ? pct(gpRows.reduce((sum, row) => sum + row.grossProfit, 0), teamGpTarget) : null, // sama: hanya sales bertarget GP
     revenue,
     cogs,
     grossProfit: revenue - cogs,

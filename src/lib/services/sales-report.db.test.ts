@@ -239,7 +239,12 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     const [own] = await listTargets(testDb, await actor("sinta"), 2026);
     expect(own).toMatchObject({ targets: { yearly: 400 }, gpTargets: { yearly: 100, quarters: [40, null, null, null] } });
     const report = await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.sinta]);
-    expect(report.rows[0]).toMatchObject({ target: 400, achievement: 38 }); // pencapaian tetap dari target revenue
+    expect(report.rows[0]).toMatchObject({ target: 400, achievement: 38, gpTarget: 100, gpAchievement: 60 }); // pencapaian revenue tetap dari target revenue
+    expect((await salesReport(testDb, darwin, 2026, { kind: "quarter", quarter: 1 }, [u.sinta])).rows[0]).toMatchObject({ gpTarget: 40, gpAchievement: 150 });
+    // Total tim: GP Darwin (tanpa target GP) tidak ikut dihitung di pencapaian GP.
+    const other = await opportunity("darwin", 500, { status: "WON", date: "2026-03-10" }, "PROPOSAL", 100);
+    await invoice(other.id, "2026-03-15");
+    expect((await salesReport(testDb, darwin, 2026, { kind: "year" })).total).toMatchObject({ grossProfit: 460, gpTarget: 100, gpAchievement: 60 });
     expect(report.quarterly[0].points.map((p) => [p.revenue, p.target, p.grossProfit, p.gpTarget])).toEqual([
       [150, 100, 60, 40],
       [0, 100, 0, 25],
@@ -249,6 +254,7 @@ describe("Target & laporan Portal Sales (Tahap 5, 2026-12-01)", () => {
     expect(report.quarterly[0]).toMatchObject({ yearTarget: 400, yearGpTarget: 100 });
     // Target GP dikosongkan → terhapus, target revenue tetap.
     await saveTargets(testDb, darwin, u.sinta, 2026, targetInput({ yearly: 400, quarters: quarters() }));
+    expect((await salesReport(testDb, darwin, 2026, { kind: "year" }, [u.sinta])).total).toMatchObject({ target: 400, gpTarget: null, gpAchievement: null });
     expect(await testDb.salesTarget.findMany({ where: { userId: u.sinta }, select: { kind: true, quarter: true } })).toEqual([{ kind: "REVENUE", quarter: 0 }]);
   });
 
