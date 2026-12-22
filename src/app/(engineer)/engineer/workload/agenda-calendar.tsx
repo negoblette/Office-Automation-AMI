@@ -1,11 +1,11 @@
 // Kalender agenda Workload (Tahap 2, 2026-12-17). Server component. Minggu: tujuh kolom berisi semua agenda (bertumpuk di
-// HP). Bulan: grid tanggal (≥ 640 px, hiasan visual) + daftar agenda per tanggal (HP & pembaca layar), sama seperti
-// kalender cuti.
+// HP). Bulan / kuartal / rentang: grid tanggal (≥ 640 px, hiasan visual) + daftar agenda per tanggal (HP & pembaca layar),
+// sama seperti kalender cuti.
 import Link from "next/link";
 import { formatTime } from "@/lib/format";
 import type { Workload, WorkloadEntry } from "@/lib/services/workload";
 import { cn } from "@/lib/utils";
-import { dateRange, jakartaIso } from "@/lib/workload";
+import { dateRange, gridDayLabel, jakartaIso } from "@/lib/workload";
 
 // Bukan impor dari engineer-charts.tsx: konstanta dari modul "use client" tidak bisa dipakai di server component.
 const CARD = "rounded-2xl bg-card p-5 shadow-card sm:p-6";
@@ -108,12 +108,14 @@ export function AgendaCalendar({ data, weekHref }: { data: Workload; weekHref: (
   }
 
   const agendaDays = period.days.filter((day) => (entries.get(day)?.length ?? 0) > 0 || holidays[day] || leaves[day]);
+  // Lebih dari satu bulan (kuartal / rentang): tanggal 1 dan sel pertama memuat nama bulan.
+  const manyMonths = period.gridFrom.slice(0, 7) !== period.gridTo.slice(0, 7) && period.view !== "bulan";
   return (
-    <section className={cn(CARD, "flex flex-col gap-4")} aria-label="Agenda bulan ini">
+    <section className={cn(CARD, "flex flex-col gap-4")} aria-label={period.view === "bulan" ? "Agenda bulan ini" : "Agenda periode ini"}>
       {/* Daftar agenda: terlihat di HP, dibacakan pembaca layar di semua ukuran. */}
       <div className="flex flex-col gap-2 sm:sr-only">
         {agendaDays.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Tidak ada agenda di bulan ini.</p>
+          <p className="text-sm text-muted-foreground">Tidak ada agenda di periode ini.</p>
         ) : (
           <ol className="flex flex-col gap-3">
             {agendaDays.map((day) => (
@@ -142,20 +144,20 @@ export function AgendaCalendar({ data, weekHref }: { data: Workload; weekHref: (
         ))}
         {gridDays.map((day) => {
           const list = entries.get(day) ?? [];
-          const inMonth = day >= period.from && day <= period.to;
+          const inPeriod = day >= period.from && day <= period.to;
           return (
             <div
               key={day}
               className={cn(
                 "flex min-h-24 min-w-0 flex-col gap-0.5 rounded-lg border border-border p-1.5",
-                !inMonth && "border-dashed text-mute",
+                !inPeriod && "border-dashed text-mute",
                 isWeekend(day) && "bg-muted/50",
                 holidays[day] && "border-danger/40 bg-danger-soft",
                 day === today && "ring-2 ring-primary",
               )}
             >
               <Link href={weekHref(day)} scroll={false} tabIndex={-1} className={cn("w-fit font-semibold tabular-nums hover:underline", holidays[day] && "text-danger")}>
-                {Number(day.slice(8))}
+                {gridDayLabel(day, manyMonths && (day.endsWith("-01") || day === period.gridFrom))}
               </Link>
               {holidays[day] && <span className="line-clamp-1 leading-tight text-danger">{holidays[day]}</span>}
               {leaves[day] && <span className="truncate leading-tight text-brand-deep">Cuti: {leaves[day].join(", ")}</span>}

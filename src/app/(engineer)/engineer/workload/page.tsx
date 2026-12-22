@@ -1,39 +1,139 @@
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, Flame, Gauge, Hourglass, Minus, MoonStar, TreePalm, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
-import { LinkTabs } from "@/components/shared/link-tabs";
 import { PageHeader } from "@/components/shared/page-header";
-import { QuerySelect } from "@/components/shared/query-select";
+import { STAT_GRID, StatCard, type StatCardTone } from "@/components/shared/stat-card";
 import { buttonVariants } from "@/components/ui/button";
 import { requireEngineerPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatDateTime, formatTime } from "@/lib/format";
 import { getWorkload, type Workload, type WorkloadQuery } from "@/lib/services/workload";
 import { cn } from "@/lib/utils";
-import { UNCATEGORIZED, type WorkloadView } from "@/lib/workload";
+import {
+  type Change,
+  countChange,
+  formatHours,
+  formatLoad,
+  hoursNumber,
+  LOAD_LEVEL_LABEL,
+  type LoadLevel,
+  loadChange,
+  loadLevel,
+  minutesChange,
+  UNCATEGORIZED,
+  type WorkloadFilterState,
+  workloadHref,
+  workloadPeriod,
+} from "@/lib/workload";
 import { AgendaCalendar } from "./agenda-calendar";
-import { CategoryChart, LoadChart } from "./workload-charts";
+import { CategoryChart, CategoryMix, FreeChart, LoadChart } from "./workload-charts";
+import { WorkloadExportDialog } from "./workload-export";
+import { LoadHeatmap, LoadTrend } from "./workload-timeline";
+import { WorkloadFrame, WorkloadResults, WorkloadToolbar } from "./workload-toolbar";
 
 export const metadata: Metadata = { title: "Workload" };
 
 const CARD = "rounded-2xl bg-card p-5 shadow-card sm:p-6";
 const SETTING_HREF = "/setting/engineer#google-calendar";
-const navLinkClass =
-  "flex size-11 items-center justify-center rounded-[14px] text-ink-2 transition-colors duration-300 hover:bg-ink/[0.07] hover:text-ink focus-visible:outline-2 focus-visible:outline-ink";
-
-const monthLabel = new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
-const dayMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "UTC" });
-const dayMonthYear = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const utc = (day: string) => new Date(`${day}T00:00:00Z`);
 const dateLabel = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
 
-function periodLabel(period: Workload["period"]): string {
-  if (period.view === "bulan") return monthLabel.format(utc(period.from));
-  return `${dayMonth.format(utc(period.from))} – ${dayMonthYear.format(utc(period.to))}`;
+const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
+
+const LEVEL_TONE: Record<LoadLevel, StatCardTone> = { ringan: "info", normal: "success", berlebih: "danger" };
+
+/** Satu baris "Naik 12 poin dari minggu sebelumnya (45%)"; tidak tampil tanpa pembanding. */
+function ChangeLine({ change, label, before }: { change: Change | null; label: string; before?: string }) {
+  if (!change) return null;
+  const Icon = change.delta > 0 ? ArrowUp : change.delta < 0 ? ArrowDown : Minus;
+  return (
+    <span className="mt-0.5 flex items-center gap-1">
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      {change.delta === 0 ? `Sama dengan ${label}` : `${change.text} dari ${label}`}
+      {before && ` (${before})`}
+    </span>
+  );
 }
 
-const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
+/** Lebar grid kartu menurut jumlahnya (4–6), supaya tidak ada baris yang berisi satu kartu saja. */
+const CARD_GRID: Record<number, string> = { 4: "sm:grid-cols-2 xl:grid-cols-4", 5: "sm:grid-cols-3 xl:grid-cols-5", 6: "sm:grid-cols-3 xl:grid-cols-6" };
+
+/**
+ * Ringkasan engineer yang ditampilkan (semua, yang dipilih, atau diri sendiri), dibanding periode sebelumnya. Jam kosong hanya
+ * untuk periode yang belum lewat: untuk periode lampau angkanya sudah terbaca dari "X dari Y jam kerja" di kartu Beban.
+ */
+function SummaryCards({ summary, ahead, previous }: { summary: Workload["summary"]; ahead: Workload["ahead"]; previous: Workload["previous"] }) {
+  const level = loadLevel(summary.load);
+  const many = summary.engineers > 1;
+  const showFree = ahead !== "none";
+  const before = previous?.summary;
+  const label = previous?.label ?? "";
+  return (
+    <section aria-label="Ringkasan beban" className={cn(STAT_GRID, CARD_GRID[4 + Number(many) + Number(showFree)])}>
+      <StatCard
+        label={many ? "Beban gabungan" : "Beban"}
+        value={formatLoad(summary.load)}
+        icon={Gauge}
+        tone={level ? LEVEL_TONE[level] : "neutral"}
+        footer={
+          <>
+            {level ? `${LOAD_LEVEL_LABEL[level]} · ${hoursNumber(summary.insideMinutes)} dari ${formatHours(summary.capacityMinutes)} kerja` : "Tidak ada jam kerja tersedia"}
+            {before && <ChangeLine change={loadChange(summary.load, before.load)} label={label} before={formatLoad(before.load)} />}
+          </>
+        }
+      />
+      {many && (
+        <StatCard
+          label="Beban berlebih"
+          value={summary.levels.berlebih}
+          unit={`dari ${summary.engineers} engineer`}
+          icon={Flame}
+          tone={summary.levels.berlebih > 0 ? "danger" : "neutral"}
+          footer={
+            <>
+              {`Normal ${summary.levels.normal} · Ringan ${summary.levels.ringan}`}
+              {before && <ChangeLine change={countChange(summary.levels.berlebih, before.levels.berlebih)} label={label} />}
+            </>
+          }
+        />
+      )}
+      {showFree && (
+        <StatCard
+          label="Jam kosong"
+          value={hoursNumber(summary.freeMinutes)}
+          unit="jam"
+          icon={Hourglass}
+          tone="info"
+          footer={ahead === "partial" ? `${hoursNumber(summary.aheadFreeMinutes)} jam mulai hari ini` : undefined}
+        />
+      )}
+      <StatCard
+        label="Di luar jam kerja"
+        value={hoursNumber(summary.outsideMinutes)}
+        unit="jam"
+        icon={MoonStar}
+        tone="neutral"
+        footer={before && <ChangeLine change={minutesChange(summary.outsideMinutes, before.outsideMinutes)} label={label} />}
+      />
+      <StatCard
+        label="Bentrok"
+        value={summary.conflicts}
+        unit="agenda"
+        icon={TriangleAlert}
+        tone={summary.conflicts > 0 ? "warning" : "neutral"}
+        footer={before && <ChangeLine change={countChange(summary.conflicts, before.conflicts)} label={label} />}
+      />
+      <StatCard
+        label="Cuti"
+        value={summary.leaveDays}
+        unit="hari kerja"
+        icon={TreePalm}
+        tone="neutral"
+        footer={summary.awayMinutes > 0 ? `Di luar kantor ${formatHours(summary.awayMinutes)}` : undefined}
+      />
+    </section>
+  );
+}
 
 /** Agenda yang belum ada pemilik / kategorinya di periode ini (Kepala Divisi Engineer & Admin), supaya aturannya dirapikan. */
 function AttentionList({ attention, isAdmin }: { attention: Workload["attention"]; isAdmin: boolean }) {
@@ -81,36 +181,65 @@ function AttentionList({ attention, isAdmin }: { attention: Workload["attention"
 }
 
 /**
- * Workload Engineer (Tahap 2, 2026-12-17): agenda Google Calendar per minggu / bulan dan beban tiap engineer. Kepala Divisi
- * Engineer & Admin melihat semua engineer; engineer lain hanya agenda & bebannya sendiri.
+ * Workload Engineer (Tahap 2, 2026-12-17; alat analisis 2026-12-22): agenda Google Calendar & beban per minggu / bulan /
+ * kuartal / rentang bebas, disaring engineer, kategori, dan kalender (boleh beberapa). Kepala Divisi Engineer & Admin
+ * melihat semua engineer; engineer lain hanya agenda & bebannya sendiri.
  */
 export default async function WorkloadPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireEngineerPortal();
   const params = await searchParams;
-  const query: WorkloadQuery = { tampilan: one(params.tampilan), tanggal: one(params.tanggal), engineer: one(params.engineer), kategori: one(params.kategori) };
-  const data = await getWorkload(prisma, user, query);
-  const { period } = data;
-
-  /** Tautan halaman ini dengan sebagian isian diganti; filter lain tetap. */
-  const hrefWith = (changes: Partial<WorkloadQuery>) => {
-    const next = { tampilan: data.view, tanggal: query.tanggal, engineer: data.selectedEngineer ?? undefined, kategori: data.selectedCategory ?? undefined, ...changes };
-    const search = new URLSearchParams(Object.entries(next).filter((entry): entry is [string, string] => Boolean(entry[1])));
-    return `/engineer/workload?${search.toString()}`;
+  const query: WorkloadQuery = {
+    tampilan: one(params.tampilan),
+    tanggal: one(params.tanggal),
+    dari: one(params.dari),
+    sampai: one(params.sampai),
+    engineer: one(params.engineer),
+    kategori: one(params.kategori),
+    kalender: one(params.kalender),
   };
-  const viewTabs: { key: WorkloadView; label: string }[] = [
-    { key: "minggu", label: "Minggu" },
-    { key: "bulan", label: "Bulan" },
+  const data = await getWorkload(prisma, user, query);
+  const { period, today } = data;
+  const state: WorkloadFilterState = {
+    view: data.view,
+    from: period.from,
+    to: period.to,
+    engineer: data.selectedEngineers,
+    kategori: data.selectedCategories,
+    kalender: data.selectedCalendars,
+  };
+  /** Klik tanggal di kalender → tampilan Minggu tanggal itu, filter lain tetap. */
+  const weekHref = (day: string) => {
+    const week = workloadPeriod("minggu", day);
+    return workloadHref({ ...state, view: "minggu", from: week.from, to: week.to }, today);
+  };
+
+  /** Filter halaman yang ikut ke ekspor, ditulis dengan nama. */
+  const namesOf = (list: { id: string; name: string }[], ids: string[]) => (ids.length ? list.filter((item) => ids.includes(item.id)).map((item) => item.name).join(", ") : "Semua");
+  const exportFilters = [
+    { label: "Engineer", value: namesOf(data.engineers, data.selectedEngineers) },
+    { label: "Kategori", value: namesOf([...data.categories, { id: UNCATEGORIZED, name: "Tanpa kategori" }], data.selectedCategories) },
+    { label: "Kalender", value: namesOf(data.calendars, data.selectedCalendars) },
   ];
+  const canExport = data.isLead && data.connected && data.calendarCount > 0;
+  const many = data.loads.length > 1;
+  const showFreeChart = many && data.ahead !== "none";
+  const showTrend = period.days.length > 7;
 
   const header = (
     <PageHeader
       title="Workload"
       breadcrumbs={[{ label: "Portal Engineer", href: "/engineer" }, { label: "Workload" }]}
       actions={
-        data.isAdmin && (
-          <Link href={SETTING_HREF} className={buttonVariants({ variant: "outline", size: "lg" })}>
-            Atur kalender
-          </Link>
+        (canExport || data.isAdmin) && (
+          <div className="flex flex-wrap gap-2">
+            {/* key: periode halaman berganti → isian dialog mulai lagi dari periode itu. */}
+            {canExport && <WorkloadExportDialog key={`${state.view}:${state.from}:${state.to}`} state={state} today={today} filters={exportFilters} />}
+            {data.isAdmin && (
+              <Link href={SETTING_HREF} className={buttonVariants({ variant: "outline", size: "lg" })}>
+                Atur kalender
+              </Link>
+            )}
+          </div>
         )
       }
     />
@@ -141,60 +270,61 @@ export default async function WorkloadPage({ searchParams }: { searchParams: Pro
     <div className="flex flex-col gap-6">
       {header}
 
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <LinkTabs label="Tampilan" active={data.view} tabs={viewTabs.map((tab) => ({ ...tab, href: hrefWith({ tampilan: tab.key }) }))} />
-          <nav aria-label="Pilih periode" className="flex items-center gap-1">
-            <Link href={hrefWith({ tanggal: period.prev })} scroll={false} className={navLinkClass} aria-label={data.view === "minggu" ? "Minggu sebelumnya" : "Bulan sebelumnya"}>
-              <ChevronLeft className="size-5" aria-hidden />
-            </Link>
-            <span className="min-w-40 text-center text-sm font-semibold capitalize" aria-live="polite">
-              {periodLabel(period)}
-            </span>
-            <Link href={hrefWith({ tanggal: period.next })} scroll={false} className={navLinkClass} aria-label={data.view === "minggu" ? "Minggu berikutnya" : "Bulan berikutnya"}>
-              <ChevronRight className="size-5" aria-hidden />
-            </Link>
-          </nav>
-          {(data.today < period.from || data.today > period.to) && (
-            <Link href={hrefWith({ tanggal: undefined })} scroll={false} className={buttonVariants({ variant: "outline", size: "sm" })}>
-              Hari ini
-            </Link>
+      <WorkloadFrame>
+        <WorkloadToolbar
+          state={state}
+          today={today}
+          clamped={period.clamped}
+          engineers={data.engineers.map((engineer) => ({ value: engineer.id, label: engineer.name }))}
+          categories={[...data.categories.map((category) => ({ value: category.id, label: category.name })), { value: UNCATEGORIZED, label: "Tanpa kategori" }]}
+          calendars={data.calendars.map((calendar) => ({ value: calendar.id, label: calendar.name }))}
+        />
+
+        <p className={cn("-mt-3 text-xs text-muted-foreground", data.truncated && "font-semibold text-danger")}>
+          {data.truncated
+            ? "Agenda di periode ini terlalu banyak, sebagian tidak dihitung — persempit periodenya."
+            : `Jam kerja ${data.hours.workStart}–${data.hours.workEnd} · ${data.lastSyncAt ? `sinkron terakhir ${formatDateTime(data.lastSyncAt)}` : "belum pernah sinkron"}`}
+        </p>
+
+        <WorkloadResults>
+          <SummaryCards summary={data.summary} ahead={data.ahead} previous={data.previous} />
+
+          {/*
+            Panel yang isinya sudah ada di panel lain tidak ditampilkan (2026-12-22, permintaan user):
+            - Beban per engineer saat satu engineer → kartu ringkasan; Jam per kategori saat banyak engineer → Komposisi kategori.
+            - Jam kosong untuk periode yang sudah lewat → "X dari Y jam kerja" di Beban.
+            - Tren untuk periode ≤ 7 hari (tampilan Minggu) → baris di peta beban.
+            Kalender agenda tepat di bawah Beban per engineer (permintaan user).
+          */}
+          {many ? (
+            <>
+              <div className="grid items-start gap-4 lg:grid-cols-2">
+                <div className={cn("min-w-0", !showFreeChart && "lg:col-span-2")}>
+                  <LoadChart rows={data.loads} previous={data.previous} />
+                </div>
+                {showFreeChart && <FreeChart rows={data.loads} ahead={data.ahead} />}
+              </div>
+              <AgendaCalendar data={data} weekHref={weekHref} />
+              <CategoryMix totals={data.categoryTotals} rows={data.loads} />
+              <LoadHeatmap timeline={data.timeline} />
+              {showTrend && <LoadTrend timeline={data.timeline} />}
+            </>
+          ) : (
+            <>
+              <AgendaCalendar data={data} weekHref={weekHref} />
+              <div className="grid items-start gap-4 lg:grid-cols-2">
+                <div className={cn("min-w-0", !showTrend && "lg:col-span-2")}>
+                  <CategoryChart totals={data.categoryTotals} rows={data.loads} />
+                </div>
+                {showTrend && <LoadTrend timeline={data.timeline} />}
+              </div>
+              <LoadHeatmap timeline={data.timeline} />
+            </>
           )}
-        </div>
-        <div className="flex flex-wrap gap-3">
-          {data.isLead && (
-            <QuerySelect
-              label="Engineer"
-              param="engineer"
-              value={data.selectedEngineer ?? undefined}
-              emptyLabel="Semua engineer"
-              options={data.engineers.map((engineer) => ({ value: engineer.id, label: engineer.name }))}
-            />
-          )}
-          <QuerySelect
-            label="Kategori agenda"
-            param="kategori"
-            value={data.selectedCategory ?? undefined}
-            emptyLabel="Semua kategori"
-            options={[...data.categories.map((category) => ({ value: category.id, label: category.name })), { value: UNCATEGORIZED, label: "Tanpa kategori" }]}
-          />
-        </div>
-      </div>
 
-      <p className={cn("-mt-3 text-xs text-muted-foreground", data.truncated && "font-semibold text-danger")}>
-        {data.truncated
-          ? "Agenda terlalu banyak, sebagian tidak ditampilkan — pilih satu engineer atau tampilan Minggu."
-          : `Jam kerja ${data.hours.workStart}–${data.hours.workEnd} · ${data.lastSyncAt ? `sinkron terakhir ${formatDateTime(data.lastSyncAt)}` : "belum pernah sinkron"}`}
-      </p>
-
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <LoadChart rows={data.loads} />
-        <CategoryChart totals={data.categoryTotals} rows={data.loads} />
-      </div>
-
-      <AgendaCalendar data={data} weekHref={(day) => hrefWith({ tampilan: "minggu", tanggal: day })} />
-
-      {data.isLead && data.attention.total > 0 && <AttentionList attention={data.attention} isAdmin={data.isAdmin} />}
+          {data.isLead && data.attention.total > 0 && <AttentionList attention={data.attention} isAdmin={data.isAdmin} />}
+        </WorkloadResults>
+      </WorkloadFrame>
     </div>
   );
 }

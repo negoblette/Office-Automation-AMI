@@ -4,7 +4,7 @@ import shell from "./app-shell.module.css";
 import type { NavViewer } from "./nav-config";
 import { type NavBadges, SidebarNav } from "./sidebar-nav";
 
-/** Sidebar kiri untuk layar lebar (≥ lg), di atas latar bertitik; bisa disembunyikan di Portal Sales (`SidebarToggle`). Di HP diganti drawer `MobileNav`. */
+/** Sidebar kiri untuk layar lebar (≥ lg), di atas latar bertitik; bisa disembunyikan di Portal Sales & Engineer (`SidebarToggle`). Di HP diganti drawer `MobileNav`. */
 export function AppSidebar({ viewer, badges }: { viewer: NavViewer; badges?: NavBadges }) {
   return (
     <aside

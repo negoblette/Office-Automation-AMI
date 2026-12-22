@@ -7,6 +7,7 @@ import { logoutAction } from "./actions";
 import { Greeting } from "./greeting";
 import { MobileNav } from "./mobile-nav";
 import type { AppRole, NavViewer } from "./nav-config";
+import { hasSidebarToggle } from "./sidebar-cookie";
 import type { NavBadges } from "./sidebar-nav";
 import { SidebarToggle } from "./sidebar-toggle";
 import { SubmitRequestMenu } from "./submit-request-menu";
@@ -36,7 +37,7 @@ export function AppTopbar({ user, viewer, badges, notifications = [] }: AppTopba
     <header className="sticky top-0 z-20 shrink-0 bg-sheet/85 backdrop-blur">
       <div className="mx-auto flex min-h-16 w-full max-w-[1200px] items-center group-data-[sidebar=hidden]/shell:lg:max-w-[1440px] gap-3 px-[clamp(18px,3vw,36px)] py-2.5 sm:gap-3.5">
         <MobileNav viewer={viewer} badges={badges} />
-        {viewer.portal === "sales" && <SidebarToggle />}
+        {hasSidebarToggle(viewer.portal) && <SidebarToggle />}
         <span className="hidden text-sm font-bold text-ink sm:inline lg:hidden">Office Automation</span>
         <Greeting name={user.name} className="hidden min-w-0 truncate text-[15px] font-semibold text-ink-2 lg:block" />
 

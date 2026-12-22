@@ -3,7 +3,7 @@ import { AppSidebar } from "@/components/layout/app-sidebar";
 import shell from "@/components/layout/app-shell.module.css";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import type { NavViewer } from "@/components/layout/nav-config";
-import { SIDEBAR_COOKIE } from "@/components/layout/sidebar-cookie";
+import { hasSidebarToggle, SIDEBAR_COOKIE } from "@/components/layout/sidebar-cookie";
 import { SidebarFrame } from "@/components/layout/sidebar-toggle";
 import { DivisionsProvider } from "@/components/shared/divisions-context";
 import type { CurrentUser } from "@/lib/auth/guards";
@@ -23,8 +23,8 @@ import { cn } from "@/lib/utils";
  * yang berbeda hanya isi menu (`portal`). Guard tetap dipanggil di layout & setiap page.
  *
  * Tampilan: sidebar di atas latar bertitik, topbar + konten di satu lembar putih membulat.
- * Portal Sales saja (permintaan user 2026-12-21): sidebar bisa disembunyikan lewat tombol hamburger (`SidebarFrame`), isi
- * halaman ikut melebar. Portal lain: sidebar selalu tampil, tanpa tombol.
+ * Portal Sales (2026-12-21) & Portal Engineer (2026-12-22), `hasSidebarToggle`: sidebar bisa disembunyikan lewat tombol
+ * hamburger (`SidebarFrame`), isi halaman ikut melebar. Portal Umum: sidebar selalu tampil, tanpa tombol.
  * `overflow-clip` (bukan hidden) supaya topbar tetap sticky terhadap layar.
  */
 export async function AppShell({
@@ -54,7 +54,7 @@ export async function AppShell({
     nightLocked,
   };
 
-  const sidebarHidden = portal === "sales" && (await cookies()).get(SIDEBAR_COOKIE)?.value === "hidden";
+  const sidebarHidden = hasSidebarToggle(portal) && (await cookies()).get(SIDEBAR_COOKIE)?.value === "hidden";
 
   return (
     <SidebarFrame defaultHidden={sidebarHidden} className={cn("flex min-h-screen flex-1 flex-col", shell.ground)}>

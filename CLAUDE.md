@@ -426,8 +426,9 @@ tahun berjalan + pipeline per stage. Staf hanya melihat dirinya sendiri.
   Revenue → Pencapaian Revenue → Nilai PO Win, lalu Target GP → Gross Profit → Pencapaian GP (GP ÷ target GP; total hanya sales bertarget GP) →
   % GP. Kolom **% GP** (GP ÷ revenue) sekarang tampil di tabel Revenue & COGS (Per Sales, Per Brand, Per Tahun). Kolom Ringkasan "Pencapaian
   Revenue" → "% Revenue". Kartu Pending Invoice berurutan: Sudah di-invoice → Sudah jatuh tempo → Belum di-invoice.
-- **Menu kiri bisa disembunyikan, Portal Sales saja dulu** (keputusan user; layar lebar) lewat tombol hamburger di topbar (`SidebarFrame` /
-  `SidebarToggle`, cookie `oa_sidebar`); isi halaman ikut melebar. Portal Umum & Engineer: menu selalu tampil.
+- **Menu kiri bisa disembunyikan di Portal Sales & Portal Engineer** (keputusan user; Engineer sejak 2026-12-22; layar lebar) lewat tombol
+  hamburger di topbar (`SidebarFrame` / `SidebarToggle`, `hasSidebarToggle`, satu cookie `oa_sidebar` untuk kedua portal); isi halaman ikut
+  melebar. Portal Umum: menu selalu tampil.
 
 **Portal Engineer — presales & Implementation (2026-12-11):** `EngineerJob` (`services/engineer-job.ts`, aturan langkah di `lib/engineer.ts`,
 nomor `ENG/YYYY/MM/NNNN`) = bantuan yang diminta Sales dari detail opportunity: Introduce / PoC / Tender (presales), lalu Implementation.
@@ -561,6 +562,37 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   Google otomatis menandainya Bebas); agenda berjam bertanda Bebas ditampilkan tapi tidak dihitung; lokasi kerja & ulang tahun tidak
   ditampilkan. Rekap: beban %, di luar jam kerja, bentrok (agenda berjam bertumpuk), cuti, jam per kategori. "Perlu dirapikan" (Kepala
   Divisi & Admin): agenda tanpa pemilik / tanpa kategori di periode itu.
+- **Workload — alat analisis, Tahap A (2026-12-22):** periode Minggu / Bulan / Kuartal / Rentang bebas (`?tampilan=kuartal|rentang`,
+  `?dari=&sampai=`, maks 6 bulan = `MAX_RANGE_DAYS`, lebih panjang dipotong); filter engineer (Kepala Divisi & Admin), kategori (+ "Tanpa
+  kategori" = `tanpa`), & kalender (bila > 1) masing-masing boleh beberapa (`?engineer=a,b`, panel `MultiFilter` Portal Sales). Alamat dibuat
+  `workloadHref`; toolbar client (`workload-toolbar.tsx`) memakai transition + `useOptimistic`: pilihan langsung berubah, hasil lama meredup
+  sampai data baru datang. **Filter kategori / kalender ikut mengubah semua angka** (beban = porsi jam kerja untuk pilihan itu), tapi "Di luar
+  kantor" dari kalender mana pun tetap mengurangi jam tersedia. Tingkat beban (`loadLevel`): Ringan < 50%, Normal 50–100%, Berlebih > 100%.
+  Kartu ringkasan (`summarizeLoads`): beban gabungan = Σ jam terjadwal ÷ Σ jam tersedia (bukan rata-rata persen), jumlah engineer berlebih,
+  di luar jam kerja, bentrok, cuti. Jam kerja per hari = jam masuk–pulang **tanpa potong istirahat** (keputusan user 2026-12-22). Batas baca
+  `MAX_EVENTS` 20.000 agenda per periode.
+- **Workload — Tahap B (2026-12-22):** `computeLoad` juga memberi rincian per tanggal (`daily`, `DayLoad`; hanya di server, tidak dikirim
+  ke browser). `buildTimeline`: periode ≤ 31 hari dibagi per hari, lebih panjang per minggu Senin–Minggu (dipotong batas periode).
+  **Peta beban** (`workload-timeline.tsx`): baris per engineer (+ "Gabungan" bila > 1), warna biru makin gelap per 25%, merah > 100%, abu
+  = tidak ada jam kerja (akhir pekan / libur / cuti "C" / di luar kantor), titik = ada agenda di luar jam kerja. **Tren beban**: beban
+  gabungan per hari kerja / minggu (kolom tanpa jam tersedia dilewati), garis 100%, balon berisi engineer tertinggi. **Jam kosong**
+  (`freeTime`) = jam tersedia − terjadwal; periode yang memuat hari ini juga dihitung "mulai hari ini" (hari ini penuh) — kartu ringkasan +
+  grafik per engineer terbanyak di atas (hanya bila > 1 engineer).
+- **Workload — Tahap C (2026-12-22, keputusan user):** **pembanding = periode tepat sebelumnya** (sama jenis & panjang, `previousPeriodOf`,
+  `PREVIOUS_LABEL`), dihitung ulang dengan aturan pemilik & kategori saat ini; dilewati bila agenda periode itu terpotong. Tampil sebagai
+  naik/turun di kartu (beban dalam poin persen, berlebih, di luar jam kerja, bentrok) & kolom Sebelumnya / Selisih di tabel beban.
+  **Komposisi kategori per engineer** (`CategoryMix`, hanya bila > 1 engineer): tabel porsi % jam agenda tiap engineer per kategori, satu
+  warna biru makin gelap (tanpa warna per kategori). **Ekspor Excel** (`/api/export/workload`, `services/workload-export.ts`, dialog
+  `workload-export.tsx`): **hanya Kepala Divisi Engineer & Admin**, **angka saja — tanpa judul / daftar agenda**, dicatat `recordDataAccess`
+  (entity `Workload`). Periode Minggu / Bulan / Kuartal / **Tahun** / Rentang ≤ 1 tahun (`MAX_EXPORT_DAYS`), rincian per hari / minggu /
+  bulan (`defaultExportUnit`), filter mengikuti halaman, batas baca 50.000 agenda. Sheet: Ringkasan (+ pembanding), Per kategori (jam & porsi),
+  Beban per <rincian> (matriks berwarna), Data per <rincian> (baris panjang untuk pivot). Service halaman & ekspor memakai bagian yang sama
+  (`workloadScope`, `readEvents`, `readDaysOff`, `classifyEvents`, `loadItemsOf`, `summarizePeriod`).
+- **Workload — susunan panel (2026-12-22, permintaan user):** panel yang isinya sudah ada di panel lain tidak ditampilkan — Beban per
+  engineer saat satu engineer (sudah di kartu Beban), Jam per kategori saat > 1 engineer (sudah di Komposisi kategori), kartu & grafik Jam
+  kosong untuk periode yang sudah lewat (`ahead = none`), Tren beban untuk periode ≤ 7 hari (sama dengan baris peta beban). Urutan > 1
+  engineer: kartu → Beban per engineer (+ Jam kosong) → **kalender agenda** → Komposisi kategori → peta beban → tren → Perlu dirapikan;
+  satu engineer: kartu → kalender → Jam per kategori (+ tren) → peta beban.
 **Portal Sales — notifikasi lonceng (2026-12-01):** `services/sales-notifications.ts` (digabung di `getNotifications`):
 termin (per item) opportunity Win yang jatuh tempo hari ini s.d. 14 hari lagi (`salesterm:<id>:<tanggal>`)
 untuk pemilik + Kepala Divisi Sales & Admin. Belum ada email (status bayar termin tidak dicatat).

@@ -31,7 +31,7 @@ export function SidebarFrame({ defaultHidden, className, children }: { defaultHi
   );
 }
 
-/** Tombol hamburger di topbar layar lebar (Portal Sales saja): sembunyikan / tampilkan menu kiri. */
+/** Tombol hamburger di topbar layar lebar (Portal Sales & Engineer, `hasSidebarToggle`): sembunyikan / tampilkan menu kiri. */
 export function SidebarToggle() {
   const { hidden, toggle } = useContext(SidebarContext);
   const label = hidden ? "Tampilkan menu" : "Sembunyikan menu";
