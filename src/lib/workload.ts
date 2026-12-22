@@ -179,16 +179,29 @@ export function resolveOwners(
 }
 
 export type CategoryRule = { id: string; keywords: string[]; colorIds: string[] };
+export type CategoryMatcher = { id: string; colorIds: string[]; patterns: RegExp[] };
 
 /** Kunci "Tanpa kategori" (filter `?kategori=` & rekap per kategori). */
 export const UNCATEGORIZED = "tanpa";
 
-/** Kategori pertama yang cocok (daftar sudah urut): warna agenda, atau kata di judul tanpa beda huruf besar/kecil. */
-export function categorize(event: { title: string | null; colorId: string | null }, categories: CategoryRule[]): string | null {
-  const title = event.title?.toLowerCase() ?? "";
-  for (const category of categories) {
-    if (event.colorId && category.colorIds.includes(event.colorId)) return category.id;
-    if (title && category.keywords.some((keyword) => keyword && title.includes(keyword.toLowerCase()))) return category.id;
+/** Kata kategori → pola kata utuh (2026-12-21, keputusan user; sama dengan nama engineer di judul). Disusun sekali per halaman. */
+export function categoryMatchers(categories: CategoryRule[]): CategoryMatcher[] {
+  return categories.map((category) => ({
+    id: category.id,
+    colorIds: category.colorIds,
+    patterns: category.keywords.map((keyword) => keyword.trim().replace(/\s+/g, " ")).filter(Boolean).map(wordPattern),
+  }));
+}
+
+/**
+ * Kategori pertama yang cocok (daftar sudah urut): warna agenda, atau kata di judul sebagai kata utuh tanpa beda huruf
+ * besar/kecil ("poc" cocok dengan "PoC - Bank X", tidak dengan "Pocari").
+ */
+export function categorize(event: { title: string | null; colorId: string | null }, matchers: CategoryMatcher[]): string | null {
+  const title = event.title ?? "";
+  for (const matcher of matchers) {
+    if (event.colorId && matcher.colorIds.includes(event.colorId)) return matcher.id;
+    if (title && matcher.patterns.some((pattern) => pattern.test(title))) return matcher.id;
   }
   return null;
 }

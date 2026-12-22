@@ -46,7 +46,7 @@ export function GoogleCalendarSection({ settings, status }: { settings: Calendar
                 Dihubungkan {connection!.connectedByName ?? "Admin"} · {formatDateTime(connection!.connectedAt)} · hanya baca
               </p>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                {connection!.lastSyncAt ? `Sinkron terakhir ${formatDateTime(connection!.lastSyncAt)}` : "Belum pernah sinkron"} · otomatis tiap 15 menit
+                {connection!.lastSyncAt ? `Sinkron terakhir ${formatDateTime(connection!.lastSyncAt)}` : "Belum pernah sinkron"} · otomatis tiap menit
               </p>
             </>
           ) : (
@@ -75,7 +75,7 @@ export function GoogleCalendarSection({ settings, status }: { settings: Calendar
       {!connection?.connecting && connection?.lastError && (
         <ErrorBox>
           {connection.lastError}
-          {connection.lastErrorAt && <span className="text-xs"> · {formatDateTime(connection.lastErrorAt)}</span>}
+          {connection.lastErrorAt && <span className="text-xs"> · sejak {formatDateTime(connection.lastErrorAt)}</span>}
         </ErrorBox>
       )}
 

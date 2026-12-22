@@ -147,8 +147,8 @@ async function main() {
     );
   });
 
-  // Workload dari Google Calendar (2026-12-17): menukar kode saat Admin menghubungkan akun, sinkron agenda (tiap 15 menit,
-  // penuh tiap malam, + tombol Admin), dan mencabut akses saat diputuskan. Tanpa GOOGLE_* di worker: belum ada akun yang
+  // Workload dari Google Calendar (2026-12-17): menukar kode saat Admin menghubungkan akun, sinkron agenda (tiap menit sejak
+  // 2026-12-21, penuh tiap malam, + tombol Admin), dan mencabut akses saat diputuskan. Tanpa GOOGLE_* di worker: belum ada akun yang
   // terhubung → sinkron tidak melakukan apa pun; menghubungkan gagal dengan pesan yang terlihat Admin.
   await boss.createQueue(CALENDAR_CONNECT_QUEUE);
   await boss.work<CalendarConnectJob>(CALENDAR_CONNECT_QUEUE, async (jobs) => {
@@ -157,13 +157,17 @@ async function main() {
       console.log(`[worker] ${CALENDAR_CONNECT_QUEUE}: ${result.error ?? "akun Google terhubung"}`);
     }
   });
-  // Satu sinkron berjalan pada satu waktu.
+  // Satu sinkron berjalan pada satu waktu. Tiap menit = jadwal cron paling rapat; lebih cepat butuh push dari Google ke
+  // alamat publik, padahal aplikasi produksi tidak bisa dijangkau dari internet.
   await boss.createQueue(CALENDAR_SYNC_QUEUE, { policy: "singleton" });
-  await boss.schedule(CALENDAR_SYNC_QUEUE, "*/15 * * * *", { full: false }, { tz: "Asia/Jakarta", key: "rutin" });
+  await boss.schedule(CALENDAR_SYNC_QUEUE, "* * * * *", { full: false }, { tz: "Asia/Jakarta", key: "rutin" });
   await boss.schedule(CALENDAR_SYNC_QUEUE, "7 2 * * *", { full: true }, { tz: "Asia/Jakarta", key: "malam" });
   await boss.work<CalendarSyncJob | null>(CALENDAR_SYNC_QUEUE, async ([job]) => {
     const result = await syncWorkloadCalendars(db, { full: job?.data?.full === true });
-    if (result.calendars || result.error) console.log(`[worker] ${CALENDAR_SYNC_QUEUE}: ${result.error ?? `${result.calendars} kalender disinkronkan`}`);
+    // Dicatat hanya bila ada agenda yang berubah atau gagal, supaya log worker tidak penuh baris sinkron tiap menit.
+    if (result.changed || result.error) {
+      console.log(`[worker] ${CALENDAR_SYNC_QUEUE}: ${result.error ?? `${result.changed} agenda berubah dari ${result.calendars} kalender`}`);
+    }
   });
   await boss.createQueue(CALENDAR_REVOKE_QUEUE);
   await boss.work<CalendarRevokeJob>(CALENDAR_REVOKE_QUEUE, async (jobs) => {
@@ -174,7 +178,7 @@ async function main() {
   });
 
   console.log(
-    `[worker] siap. Queue: ${EMAIL_QUEUE}, ${LEAVE_ROLLOVER_QUEUE} (00:30 WIB), ${Object.keys(REMINDER_JOBS).join(", ")} (07:00 WIB), ${ATTENDANCE_DEDUCT_QUEUE} (01:00 WIB), ${ORPHAN_PURGE_QUEUE} (03:00 WIB), ${AUTO_CLOCK_OUT_QUEUE} (tiap 5 menit), ${HOLIDAY_SYNC_QUEUE} (06:00 WIB + tombol Admin), ${CALENDAR_SYNC_QUEUE} (tiap 15 menit + 02:07 WIB penuh + tombol Admin), ${CALENDAR_CONNECT_QUEUE}, ${CALENDAR_REVOKE_QUEUE}`,
+    `[worker] siap. Queue: ${EMAIL_QUEUE}, ${LEAVE_ROLLOVER_QUEUE} (00:30 WIB), ${Object.keys(REMINDER_JOBS).join(", ")} (07:00 WIB), ${ATTENDANCE_DEDUCT_QUEUE} (01:00 WIB), ${ORPHAN_PURGE_QUEUE} (03:00 WIB), ${AUTO_CLOCK_OUT_QUEUE} (tiap 5 menit), ${HOLIDAY_SYNC_QUEUE} (06:00 WIB + tombol Admin), ${CALENDAR_SYNC_QUEUE} (tiap menit + 02:07 WIB penuh + tombol Admin), ${CALENDAR_CONNECT_QUEUE}, ${CALENDAR_REVOKE_QUEUE}`,
   );
 
   const shutdown = async () => {

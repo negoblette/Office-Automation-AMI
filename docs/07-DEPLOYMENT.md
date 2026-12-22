@@ -365,7 +365,7 @@ aplikasi mulai dipakai.
 - Akses jangka panjang dari Google (refresh token) disimpan di database dalam keadaan **terkunci** dengan
   `GOOGLE_TOKEN_KEY`. Mengganti kunci ini, atau memulihkan backup ke server tanpa kunci yang sama, berarti Admin harus
   menghubungkan ulang akun Google (tidak ada data lain yang hilang).
-- Worker menyalin agenda kalender yang dipilih Admin **setiap 15 menit**, dan menyalin ulang penuh setiap malam pukul 02.07
+- Worker menyalin agenda kalender yang dipilih Admin **setiap menit**, dan menyalin ulang penuh setiap malam pukul 02.07
   WIB. Yang disimpan hanya jam, judul (bila diizinkan), warna, dan tamu yang punya akun aplikasi; deskripsi, lokasi, dan
   email tamu dari luar kantor tidak disimpan.
 
@@ -409,7 +409,7 @@ aplikasi mulai dipakai.
 | "Worker tidak menyelesaikan penghubungan" / "Gagal mengirim ke worker" | Worker mati | `dc up -d worker`, lalu Admin menghubungkan lagi |
 | "Akses Google sudah dicabut atau kedaluwarsa" | Akses dicabut di akun Google, password akun diganti, atau aplikasi masih berstatus "Testing" | Admin klik **Hubungkan Google** lagi; periksa status langkah 3 |
 | "Tidak bisa membaca agenda kalender ini: tidak dibagikan lagi …" | Kalender berhenti dibagikan ke akun khusus | Bagikan lagi, atau matikan kalender itu di **Atur** |
-| "Google tidak bisa dihubungi" | Server tidak bisa keluar ke internet | Periksa langkah 8; dicoba lagi otomatis 15 menit kemudian |
+| "Google tidak bisa dihubungi" | Server tidak bisa keluar ke internet | Periksa langkah 8; dicoba lagi otomatis tiap menit (lonceng Admin hanya sekali selama pesannya sama) |
 
 ---
 

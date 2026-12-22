@@ -43,8 +43,10 @@ export function LoadChart({ rows }: { rows: Workload["loads"] }) {
                   ]}
                 >
                   {load > 0 && (
+                    // Biru = sampai 100%, merah = lebihnya. Biru selalu `grow` 1: flex-grow < 1 hanya mengisi sebagian kotak
+                    // (beban 8% dulu tergambar 8% × 8%).
                     <span className="flex h-4 gap-0.5" style={{ width: widthOf(load, max) }}>
-                      <span className="bg-brand last:rounded-r-[4px]" style={{ flexGrow: Math.min(load, 1) }} />
+                      <span className="grow bg-brand last:rounded-r-[4px]" />
                       {load > 1 && <span className="rounded-r-[4px] bg-red" style={{ flexGrow: load - 1 }} />}
                     </span>
                   )}

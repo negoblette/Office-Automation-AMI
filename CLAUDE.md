@@ -519,7 +519,8 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   (`/api/google/calendar/connect` & `/callback`, cookie `oa_gcal` pengikat `state` + Admin yang sama), lalu per kalender memilih
   Dibaca / pemilik agenda (`CalendarOwnerRule`: tamu / pembuat / nama di judul / seluruhnya milik satu engineer) / "Judul & jam" atau
   "Hanya jam sibuk" (`WorkloadCalendar`). **Semua panggilan Google di WORKER** (aplikasi web tanpa internet di produksi):
-  callback hanya mengirim kode ke antrian `calendar.connect`; `calendar.sync` (tiap 15 menit, penuh 02:07 WIB, tombol Admin) menyalin
+  callback hanya mengirim kode ke antrian `calendar.connect`; `calendar.sync` (tiap menit sejak 2026-12-21, penuh 02:07 WIB, tombol Admin; error yang sama berulang tidak mengubah
+  `lastErrorAt`, jadi lonceng tidak muncul lagi tiap menit) menyalin
   agenda ke `WorkloadEvent` (bandingkan etag, hapus yang hilang; jangkauan rutin awal bulan lalu s.d. +1 tahun, penuh sejak 1 Jan tahun
   lalu); `calendar.revoke` saat Putuskan. Refresh token dikunci `GOOGLE_TOKEN_KEY` yang HANYA ada di worker (`lib/google/token-crypto.ts`);
   `GOOGLE_CLIENT_SECRET` juga hanya worker, aplikasi web hanya `GOOGLE_CLIENT_ID`. Disimpan minimal: tanpa deskripsi / lokasi, judul
@@ -531,7 +532,9 @@ kesimpulan → **diperiksa** (lihat di bawah) → Selesai. Stage Sales tidak dik
   kalender). Kepala Divisi & Admin melihat semua engineer & agenda; engineer lain hanya agenda & bebannya sendiri. Pemilik (`resolveOwners`:
   aturan kalender; "Tamu" tanpa tamu engineer → pembuatnya; yang menolak undangan tidak dihitung; nama di judul = nama lengkap atau nama
   depan yang unik, kata utuh) & kategori (`WorkloadCategory`, migrasi `20261217150000`, diatur Admin di Setting → Engineer: kata di judul
-  dan/atau warna agenda Google, cocok pertama menurut urutan) dihitung SAAT DIBACA, tidak disimpan per agenda. **Beban** = jam agenda di
+  dan/atau warna agenda Google, cocok pertama menurut urutan; kata di judul = **kata utuh** sejak 2026-12-21, keputusan user,
+  `categoryMatchers`; 7 kategori bawaan — Introduce, PoC, Tender, Implementation, Support, Meeting internal, Training — dari migrasi
+  `20261221090000`, boleh diubah / dihapus Admin) dihitung SAAT DIBACA, tidak disimpan per agenda. **Beban** = jam agenda di
   dalam jam kerja tersedia ÷ jam kerja tersedia (jam kerja Setting Absensi di hari kerja, dikurangi cuti disetujui & agenda "Di luar
   kantor"); tumpukan dihitung sekali; agenda seharian = sepanjang jam kerja, hanya hari kerja bukan cuti (penanda Bebas diabaikan karena
   Google otomatis menandainya Bebas); agenda berjam bertanda Bebas ditampilkan tapi tidak dihitung; lokasi kerja & ulang tahun tidak

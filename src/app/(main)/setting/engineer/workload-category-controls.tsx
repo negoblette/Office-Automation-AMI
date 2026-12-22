@@ -82,7 +82,7 @@ export function CategoryDialog({ category, nextOrder }: { category?: CategoryVie
       <TextInputField
         name="keywords"
         label="Kata di judul"
-        hint={`Pisahkan dengan koma, maks. ${MAX_CATEGORY_KEYWORDS} kata. Huruf besar/kecil tidak dibedakan.`}
+        hint={`Pisahkan dengan koma, maks. ${MAX_CATEGORY_KEYWORDS} kata. Dicocokkan sebagai kata utuh, huruf besar/kecil tidak dibedakan.`}
         placeholder="mis. PoC, Demo"
         className="sm:col-span-2"
       />

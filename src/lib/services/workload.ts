@@ -8,6 +8,7 @@ import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import { addDays } from "@/lib/leave";
 import {
   categorize,
+  categoryMatchers,
   computeLoad,
   dateRange,
   dayStartMs,
@@ -129,6 +130,7 @@ export async function getWorkload(db: PrismaClient, user: { id: string; role: Ro
   const calendarById = new Map(calendars.map((calendar) => [calendar.id, calendar]));
   const nameById = new Map(engineers.map((engineer) => [engineer.id, engineer.name]));
   const categoryName = new Map(categories.map((category) => [category.id, category.name]));
+  const matchers = categoryMatchers(categories);
   const itemsOf = new Map<string, LoadItem[]>(recapEngineers.map((engineer) => [engineer.id, []]));
   const entries: WorkloadEntry[] = [];
   const attention: AttentionRow[] = [];
@@ -138,7 +140,7 @@ export async function getWorkload(db: PrismaClient, user: { id: string; role: Ro
     const calendar = calendarById.get(event.calendarId);
     if (!kind || !calendar) continue;
     const { owners, declined } = resolveOwners({ title: event.title, creatorEmail: event.creatorEmail, attendees: parseAttendees(event.attendees) }, calendar, context);
-    const categoryId = kind === "away" ? null : categorize(event, categories);
+    const categoryId = kind === "away" ? null : categorize(event, matchers);
     const start = event.startAt.getTime();
     const end = event.endAt.getTime();
     const title = event.title ?? (event.isPrivate ? "Pribadi" : "Sibuk");

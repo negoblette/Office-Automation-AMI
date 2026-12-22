@@ -170,7 +170,28 @@ export function AgendaCalendar({ data, weekHref }: { data: Workload; weekHref: (
                   {entry.title}
                 </span>
               ))}
-              {list.length > 3 && <span className="text-muted-foreground">+{list.length - 3} lainnya</span>}
+              {/* Hover = agenda yang tersembunyi (Sabtu & Minggu rata kanan supaya tidak terpotong); klik = tampilan Minggu. */}
+              {list.length > 3 && (
+                <span className="group relative w-fit">
+                  <Link href={weekHref(day)} scroll={false} tabIndex={-1} className="text-muted-foreground hover:underline">
+                    +{list.length - 3} lainnya
+                  </Link>
+                  <span
+                    className={cn(
+                      "pointer-events-none absolute top-full z-10 mt-1 hidden w-60 flex-col gap-1.5 rounded-xl bg-ink px-3 py-2 text-white shadow-lg group-hover:flex",
+                      isWeekend(day) ? "right-0" : "left-0",
+                    )}
+                  >
+                    {list.slice(3).map((entry) => (
+                      <span key={entry.id} className="flex flex-col">
+                        <span className="font-semibold tabular-nums">{timeOn(entry, day)}</span>
+                        <span className="break-words">{entry.title}</span>
+                        <span className="break-words text-white/70">{entry.owners.length ? entry.owners.join(", ") : "Tanpa pemilik"}</span>
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              )}
             </div>
           );
         })}

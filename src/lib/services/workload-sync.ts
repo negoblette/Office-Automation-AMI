@@ -1,7 +1,7 @@
 // Workload dari Google Calendar (2026-12-17), sisi WORKER: menukar kode dari Google, menyalin agenda kalender yang dipilih
 // Admin, dan mencabut akses. Hanya worker yang memegang GOOGLE_CLIENT_SECRET & GOOGLE_TOKEN_KEY serta akses internet.
 //
-// Sinkron (tiap 15 menit + tombol Admin; penuh tiap malam): agenda di jangkauan diambil ulang dari Google lalu dibandingkan
+// Sinkron (tiap menit + tombol Admin; penuh tiap malam): agenda di jangkauan diambil ulang dari Google lalu dibandingkan
 // dengan salinan — baru → ditambah, etag berubah → ditulis ulang, tidak ada lagi → dihapus. Tidak memakai syncToken Google
 // supaya tidak ada keadaan yang bisa "macet"; jangkauan rutin dari awal bulan lalu s.d. 1 tahun ke depan, jangkauan penuh
 // dari 1 Januari tahun lalu (agenda yang lebih lama dihapus). Yang disimpan hanya isian untuk Workload: tanpa deskripsi &
@@ -86,9 +86,9 @@ export function toEventRow(event: GoogleEvent, options: { showTitle: boolean; em
 
 const chunks = <T>(items: T[]) => Array.from({ length: Math.ceil(items.length / CHUNK) }, (_, index) => items.slice(index * CHUNK, (index + 1) * CHUNK));
 
-/** Samakan salinan satu kalender dengan agenda dari Google di jangkauan itu. */
-async function applyCalendarEvents(db: PrismaClient, calendarId: string, rows: EventRow[], range: { timeMin: Date; timeMax: Date }, full: boolean) {
-  await db.$transaction(
+/** Samakan salinan satu kalender dengan agenda dari Google di jangkauan itu. Hasil: jumlah agenda yang ditambah / diubah / dihapus. */
+async function applyCalendarEvents(db: PrismaClient, calendarId: string, rows: EventRow[], range: { timeMin: Date; timeMax: Date }, full: boolean): Promise<number> {
+  return db.$transaction(
     async (tx) => {
       // Dua sinkron bersamaan (tombol Admin + jadwal) menulis bergiliran.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`calendar.sync:${calendarId}`}))`;
@@ -106,8 +106,9 @@ async function applyCalendarEvents(db: PrismaClient, calendarId: string, rows: E
       for (const part of chunks(fresh)) await tx.workloadEvent.createMany({ data: part.map((row) => ({ ...row, calendarId })) });
       for (const row of changed) await tx.workloadEvent.update({ where: { calendarId_googleId: { calendarId, googleId: row.googleId } }, data: row });
       // Jangkauan penuh: agenda sebelum 1 Januari tahun lalu tidak dibutuhkan lagi.
-      if (full) await tx.workloadEvent.deleteMany({ where: { calendarId, endAt: { lte: range.timeMin } } });
+      const purged = full ? (await tx.workloadEvent.deleteMany({ where: { calendarId, endAt: { lte: range.timeMin } } })).count : 0;
       await tx.workloadCalendar.update({ where: { id: calendarId }, data: { lastSyncAt: new Date(), lastError: null } });
+      return fresh.length + changed.length + removed.length + purged;
     },
     { timeout: 120_000 },
   );
@@ -127,10 +128,18 @@ async function refreshCalendarList(db: PrismaClient, accessToken: string) {
   await db.workloadCalendar.updateMany({ where: { googleId: { notIn: ids }, available: true }, data: { available: false } });
 }
 
+/**
+ * Hasil sinkron di koneksi. Error yang sama berulang (mis. Google tidak bisa dihubungi, dicoba tiap menit) tidak memperbarui
+ * `lastErrorAt`: waktunya = sejak kapan gagal, dan lonceng Admin (`calendarsync:<lastErrorAt>`) tidak muncul lagi tiap menit.
+ */
 async function recordConnectionError(db: PrismaClient, error: string | null) {
+  if (!error) {
+    await db.calendarConnection.updateMany({ where: { id: CONNECTION_ID }, data: { lastSyncAt: new Date(), lastError: null, lastErrorAt: null } });
+    return;
+  }
   await db.calendarConnection.updateMany({
-    where: { id: CONNECTION_ID },
-    data: error ? { lastError: error, lastErrorAt: new Date() } : { lastSyncAt: new Date(), lastError: null, lastErrorAt: null },
+    where: { id: CONNECTION_ID, OR: [{ lastError: null }, { lastError: { not: error } }] },
+    data: { lastError: error, lastErrorAt: new Date() },
   });
 }
 
@@ -175,9 +184,12 @@ export async function connectCalendarAccount(db: PrismaClient, job: CalendarConn
 }
 
 /** Sinkron semua kalender yang dibaca. Tidak melempar error: pesannya disimpan untuk Setting & lonceng Admin. */
-export async function syncWorkloadCalendars(db: PrismaClient, options: { full?: boolean; now?: Date } = {}): Promise<{ calendars: number; failed: number; error: string | null }> {
+export async function syncWorkloadCalendars(
+  db: PrismaClient,
+  options: { full?: boolean; now?: Date } = {},
+): Promise<{ calendars: number; failed: number; changed: number; error: string | null }> {
   const connection = await db.calendarConnection.findUnique({ where: { id: CONNECTION_ID } });
-  if (!connection?.refreshToken) return { calendars: 0, failed: 0, error: null };
+  if (!connection?.refreshToken) return { calendars: 0, failed: 0, changed: 0, error: null };
   const full = Boolean(options.full);
   let accessToken: string;
   try {
@@ -187,19 +199,20 @@ export async function syncWorkloadCalendars(db: PrismaClient, options: { full?: 
     if (!(error instanceof GoogleError)) console.error("[calendar.sync]", error);
     const text = error instanceof GoogleAccessRevokedError ? error.message : message(error);
     await recordConnectionError(db, text);
-    return { calendars: 0, failed: 0, error: text };
+    return { calendars: 0, failed: 0, changed: 0, error: text };
   }
 
   const calendars = await db.workloadCalendar.findMany({ where: { enabled: true, available: true } });
   const emails = await appEmails(db);
   const range = syncRange(options.now ?? new Date(), full);
   let failed = 0;
+  let changed = 0;
   for (const calendar of calendars) {
     try {
       const events = await listEvents(accessToken, calendar.googleId, range);
       // Satu baris per id (jaga-jaga Google mengirim id yang sama dua kali).
       const rows = [...new Map(events.flatMap((event) => toEventRow(event, { showTitle: calendar.showTitle, emails }) ?? []).map((row) => [row.googleId, row])).values()];
-      await applyCalendarEvents(db, calendar.id, rows, range, full);
+      changed += await applyCalendarEvents(db, calendar.id, rows, range, full);
     } catch (error) {
       if (!(error instanceof GoogleError)) console.error(`[calendar.sync] ${calendar.id}`, error);
       failed++;
@@ -208,7 +221,7 @@ export async function syncWorkloadCalendars(db: PrismaClient, options: { full?: 
   }
   const error = failed ? `${failed} kalender gagal disinkronkan — lihat Setting → Engineer` : null;
   await recordConnectionError(db, error);
-  return { calendars: calendars.length, failed, error };
+  return { calendars: calendars.length, failed, changed, error };
 }
 
 /** Cabut token di Google. Gagal hanya dicatat di log (Admin bisa mencabutnya sendiri di myaccount.google.com/permissions). */
