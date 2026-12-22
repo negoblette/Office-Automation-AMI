@@ -4,9 +4,81 @@ import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { AutocompleteInput } from "@/components/form/autocomplete-input";
 import { SelectInputField } from "@/components/form/fields";
 import { fieldDescriptionId, FormField } from "@/components/form/form-field";
-import { SelectField } from "@/components/form/select-field";
+import { SearchSelectField } from "@/components/form/search-select-field";
+import { SelectField, type SelectOption } from "@/components/form/select-field";
 import type { SalesItemCategory } from "@/generated/prisma/enums";
-import { itemGroup, PRINCIPAL_WARRANTY_LABEL, SALES_ITEM_GROUP_LABEL, SALES_LICENSE_TERM_LABEL, SALES_SERVICE_PROVIDER_LABEL, type SalesItemGroup } from "@/lib/sales";
+import { AMI_COMPANY_NAME, itemGroup, PRINCIPAL_WARRANTY_LABEL, SALES_ITEM_GROUP_LABEL, SALES_LICENSE_TERM_LABEL, SALES_SERVICE_PROVIDER_LABEL, type SalesItemGroup } from "@/lib/sales";
+
+const NO_VENDOR = "__none__";
+
+/** Pesan error field bersarang ("items.0.brand"). */
+function useFieldError(name: string): string | undefined {
+  const { formState } = useFormContext();
+  return (name.split(".").reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], formState.errors) as { message?: string } | undefined)?.message;
+}
+
+/** Brand / merek (2026-12-21): bebas diketik, dengan saran dari brand yang pernah dipakai supaya penulisannya seragam di Laporan. */
+export function BrandField({ name, brands }: { name: string; brands: readonly string[] }) {
+  const { control } = useFormContext();
+  const error = useFieldError(name);
+  return (
+    <FormField label="Brand" htmlFor={name} error={error}>
+      <Controller
+        control={control}
+        name={name}
+        render={({ field }) => (
+          <AutocompleteInput
+            id={name}
+            value={(field.value as string) ?? ""}
+            onChange={field.onChange}
+            onBlur={field.onBlur}
+            inputRef={field.ref}
+            suggestions={brands}
+            placeholder="mis. Cisco"
+            emptyText="Brand baru"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={fieldDescriptionId(name)}
+          />
+        )}
+      />
+    </FormField>
+  );
+}
+
+/**
+ * Distributor / vendor item, bisa dicari. Services Internal → selalu PT Artha Mitra Interdata dan terkunci (2026-12-21); server
+ * juga memaksakannya, jadi isian vendor di form tidak dipakai.
+ */
+export function ItemVendorField({ prefix, vendors, hint }: { prefix: string; vendors: SelectOption[]; hint?: React.ReactNode }) {
+  const { control } = useFormContext();
+  const name = `${prefix}vendorId`;
+  const error = useFieldError(name);
+  const [category, provider] = useWatch({ control, name: [`${prefix}category`, `${prefix}serviceProvider`] }) as [SalesItemCategory | undefined, string | null];
+  const internal = category === "SERVICE" && provider === "LOCAL_AMI";
+  return (
+    <FormField label="Distributor / vendor" htmlFor={name} error={error} hint={internal ? undefined : hint}>
+      {internal ? (
+        <SelectField id={name} options={[{ value: "AMI", label: AMI_COMPANY_NAME }]} value="AMI" onChange={() => {}} disabled />
+      ) : (
+        <Controller
+          control={control}
+          name={name}
+          render={({ field }) => (
+            <SearchSelectField
+              id={name}
+              options={[{ value: NO_VENDOR, label: "Tanpa vendor" }, ...vendors]}
+              value={(field.value as string) || NO_VENDOR}
+              onChange={(value) => field.onChange(value === NO_VENDOR || !value ? "" : value)}
+              placeholder="Cari vendor…"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={fieldDescriptionId(name)}
+            />
+          )}
+        />
+      )}
+    </FormField>
+  );
+}
 
 const GROUP_OPTIONS = (["HARDWARE", "NON_HARDWARE", "SERVICE"] as const).map((value) => ({ value, label: SALES_ITEM_GROUP_LABEL[value] }));
 const OTHER_OPTION = { value: "OTHER", label: SALES_ITEM_GROUP_LABEL.OTHER };

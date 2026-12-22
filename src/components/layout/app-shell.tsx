@@ -1,7 +1,10 @@
+import { cookies } from "next/headers";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import shell from "@/components/layout/app-shell.module.css";
 import { AppTopbar } from "@/components/layout/app-topbar";
 import type { NavViewer } from "@/components/layout/nav-config";
+import { SIDEBAR_COOKIE } from "@/components/layout/sidebar-cookie";
+import { SidebarFrame } from "@/components/layout/sidebar-toggle";
 import { DivisionsProvider } from "@/components/shared/divisions-context";
 import type { CurrentUser } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
@@ -20,6 +23,8 @@ import { cn } from "@/lib/utils";
  * yang berbeda hanya isi menu (`portal`). Guard tetap dipanggil di layout & setiap page.
  *
  * Tampilan: sidebar di atas latar bertitik, topbar + konten di satu lembar putih membulat.
+ * Portal Sales saja (permintaan user 2026-12-21): sidebar bisa disembunyikan lewat tombol hamburger (`SidebarFrame`), isi
+ * halaman ikut melebar. Portal lain: sidebar selalu tampil, tanpa tombol.
  * `overflow-clip` (bukan hidden) supaya topbar tetap sticky terhadap layar.
  */
 export async function AppShell({
@@ -49,8 +54,10 @@ export async function AppShell({
     nightLocked,
   };
 
+  const sidebarHidden = portal === "sales" && (await cookies()).get(SIDEBAR_COOKIE)?.value === "hidden";
+
   return (
-    <div className={cn("flex min-h-screen flex-1 flex-col", shell.ground)}>
+    <SidebarFrame defaultHidden={sidebarHidden} className={cn("flex min-h-screen flex-1 flex-col", shell.ground)}>
       <a
         href="#konten"
         className="absolute -top-16 left-4 z-[60] rounded-full bg-ink px-4 py-2.5 text-sm font-bold text-white transition-[top] duration-300 ease-smooth focus:top-3 motion-reduce:transition-none"
@@ -58,14 +65,14 @@ export async function AppShell({
         Lewati ke konten
       </a>
       <AppSidebar viewer={viewer} badges={badges} />
-      <div className="flex min-h-screen flex-1 flex-col p-2 lg:py-3 lg:pr-3 lg:pl-[264px]">
+      <div className="flex min-h-screen flex-1 flex-col p-2 transition-[padding] duration-300 ease-smooth motion-reduce:transition-none lg:py-3 lg:pr-3 lg:pl-[264px] lg:group-data-[sidebar=hidden]/shell:pl-3">
         <div className="flex min-w-0 flex-1 flex-col overflow-clip rounded-[22px] bg-sheet shadow-(--elev-sheet) lg:rounded-[28px]">
           <AppTopbar user={{ name: user.name, role: user.role }} viewer={viewer} badges={badges} notifications={await getNotifications(prisma, user)} />
-          <main id="konten" tabIndex={-1} className="mx-auto w-full max-w-[1200px] flex-1 px-[clamp(18px,3vw,36px)] pt-3.5 pb-12 outline-none">
+          <main id="konten" tabIndex={-1} className="mx-auto w-full max-w-[1200px] flex-1 group-data-[sidebar=hidden]/shell:lg:max-w-[1440px] px-[clamp(18px,3vw,36px)] pt-3.5 pb-12 outline-none">
             <DivisionsProvider divisions={divisions}>{children}</DivisionsProvider>
           </main>
         </div>
       </div>
-    </div>
+    </SidebarFrame>
   );
 }

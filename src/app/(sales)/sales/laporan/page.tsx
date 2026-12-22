@@ -1,16 +1,18 @@
 import { Coins, Goal, Percent, Trophy } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageHeader } from "@/components/shared/page-header";
 import { ProgressBar } from "@/components/shared/progress-bar";
 import { StatCard } from "@/components/shared/stat-card";
 import { TableScroll } from "@/components/shared/table-scroll";
+import { buttonVariants } from "@/components/ui/button";
 import { requireSalesPortal } from "@/lib/auth/guards";
 import { prisma } from "@/lib/db";
 import { formatRupiah, toJakartaIsoDate } from "@/lib/format";
-import { formatCompactRupiah, MONTH_LONG, SALES_PROCESS_LABEL } from "@/lib/sales";
+import { formatCompactRupiah, formatPercent, grossProfitPercent, MONTH_LONG, SALES_PROCESS_LABEL, sharePercent } from "@/lib/sales";
 import { type ReportPeriod, type ReportRow, reportYears, salesReport } from "@/lib/services/sales-report";
 import { cn } from "@/lib/utils";
-import { RevenueTargetBySales } from "../sales-charts";
+import { TargetCharts } from "../sales-charts";
 import { RevenueCardDialog, SalesDetailDialog } from "./report-details";
 import { ClosedDealsTable, ReportFilter } from "./report-filters";
 import { ReportTabs } from "./report-tabs";
@@ -109,14 +111,16 @@ function SalesRow({ row, label, strong, detail }: { row: Omit<ReportRow, "id" | 
     <tr className={cn(strong && "bg-muted/40 font-semibold")}>
       <RowHead>
         <span className="flex items-center justify-between gap-2 whitespace-nowrap">
-          {label}
+          <span>
+            {label}
+            {/* Target di bawah nama (permintaan user 2026-12-21). */}
+            <span className="block text-xs font-normal text-muted-foreground tabular-nums" title={row.targetDerived ? "Dihitung otomatis dari target tahunan / kuartal" : undefined}>
+              Target {row.target === null ? "—" : formatRupiah(row.target)}
+            </span>
+          </span>
           {detail}
         </span>
       </RowHead>
-      {/* Abu-abu = target turunan (tahunan ÷ 4, Σ kuartal, atau kuartal ÷ 3), sama dengan halaman Target. */}
-      <td className={cn(NUM, row.targetDerived && "text-muted-foreground")} title={row.targetDerived ? "Dihitung otomatis dari target tahunan / kuartal" : undefined}>
-        {row.target === null ? "—" : formatRupiah(row.target)}
-      </td>
       <td className={NUM}>{formatRupiah(row.revenue)}</td>
       <td className="px-2 py-3">
         <Achievement value={row.achievement} />
@@ -128,15 +132,32 @@ function SalesRow({ row, label, strong, detail }: { row: Omit<ReportRow, "id" | 
       <td className={NUM}>{row.newCount}</td>
       <td className={NUM}>
         {formatRupiah(row.pendingAmount)}
-        <span className="block text-xs font-normal text-muted-foreground">forecast {formatCompactRupiah(row.weightedAmount)}</span>
+        <span className="block text-xs font-normal text-muted-foreground">Forecast {formatCompactRupiah(row.weightedAmount)}</span>
       </td>
     </tr>
   );
 }
 
-const PROFIT_COLUMNS = ["Revenue", "COGS", "Gross profit"];
-/** Lebar kolom yang sama untuk ketiga tabel di tab Revenue & COGS. */
-const PROFIT_WIDTHS = ["40%", "20%", "20%", "20%"];
+const PROFIT_COLUMNS: Column[] = ["Revenue", "COGS", "Gross profit", { label: "% GP", title: "Gross profit ÷ revenue" }];
+/** Lebar kolom yang sama untuk tabel Per Sales & Per Tahun di tab Revenue & COGS. */
+const PROFIT_WIDTHS = ["32%", "19%", "19%", "19%", "11%"];
+const SHARE_WIDTHS = ["44%", "31%", "25%"];
+const BRAND_WIDTHS = ["24%", "17%", "17%", "17%", "10%", "15%"];
+const SHARE_COLUMN = { label: "% Distribution", title: "Bagian dari total" };
+const NO_REVENUE = "Belum ada revenue di periode ini.";
+
+/** % Distribution (2026-12-21): sumbangan baris ini terhadap total, angka + bar. */
+function ShareCell({ part, total }: { part: number; total: number }) {
+  const share = sharePercent(part, total);
+  return (
+    <td className={NUM}>
+      <span className="flex flex-col items-end gap-1">
+        {formatPercent(share)}
+        {share !== null && <ProgressBar value={share} label="% Distribution" className="h-1.5 max-w-24" />}
+      </span>
+    </td>
+  );
+}
 
 function ProfitCells({ row }: { row: { revenue: number; cogs: number; grossProfit: number } }) {
   return (
@@ -144,6 +165,7 @@ function ProfitCells({ row }: { row: { revenue: number; cogs: number; grossProfi
       <td className={NUM}>{formatRupiah(row.revenue)}</td>
       <td className={NUM}>{formatRupiah(row.cogs)}</td>
       <td className={cn(NUM, row.grossProfit < 0 && "text-danger")}>{formatRupiah(row.grossProfit)}</td>
+      <td className={cn(NUM, row.grossProfit < 0 && "text-danger")}>{formatPercent(grossProfitPercent(row.grossProfit, row.revenue))}</td>
     </>
   );
 }
@@ -160,7 +182,8 @@ function parsePeriod(params: { periode?: string; q?: string; bulan?: string }, t
 /**
  * Laporan hasil penjualan (Tahap 5): periode bulan / kuartal / tahun, pilih beberapa sales sekaligus.
  * Revisi 2026-12-10: pencapaian = revenue ÷ target; kartu Target → Revenue (klik = rincian) → Pencapaian Revenue → Nilai PO Win;
- * tombol Detail per sales. Isi dibagi tiga tab (Ringkasan, Revenue & COGS, Win & Lost) dengan teks penjelasan seminimal mungkin.
+ * tombol Detail per sales. Isi dibagi empat tab (Ringkasan, Revenue & COGS, Win & Lost, Pending Invoice) dengan teks penjelasan seminimal mungkin.
+ * Baris kartu kedua (2026-12-21): Target GP → Gross Profit → Pencapaian GP → % GP.
  * Kepala Divisi Sales & Admin melihat semua sales; staf hanya dirinya.
  */
 export default async function SalesReportPage({
@@ -186,12 +209,11 @@ export default async function SalesReportPage({
     <>
       <ReportTable
         title="Per Sales"
-        className="min-w-[1000px]"
+        className="min-w-[940px]"
         columns={[
           "Sales",
-          "Target",
           { label: "Revenue", title: "Tagihan yang sudah di-invoice" },
-          { label: "Pencapaian Revenue", title: "Revenue ÷ target. Total hanya menghitung sales yang punya target.", left: true },
+          { label: "% Revenue", title: "Pencapaian: revenue ÷ target. Total hanya menghitung sales yang punya target.", left: true },
           { label: "Nilai PO Win", title: "Nilai kontrak menurut tanggal closing" },
           "Win",
           "Lost",
@@ -218,27 +240,13 @@ export default async function SalesReportPage({
         {multi && <SalesRow row={report.total} label={totalLabel} strong />}
       </ReportTable>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <RevenueTargetBySales series={report.quarterly} year={year} title={`Revenue vs Target ${year}`} />
-        <ReportTable title="Belum di-invoice" note="semua periode" columns={["Jatuh tempo", "Nilai"]} empty={report.pendingInvoice.count === 0 && "Tidak ada tagihan."}>
-          {report.pendingInvoice.byDueYear.map((entry) => (
-            <tr key={entry.year ?? "none"}>
-              <RowHead muted={entry.year === null}>{entry.year ?? "Tanpa tanggal"}</RowHead>
-              <td className={NUM}>{formatRupiah(entry.amount)}</td>
-            </tr>
-          ))}
-          <tr className="bg-muted/40 font-semibold">
-            <RowHead>Total ({report.pendingInvoice.count} tagihan)</RowHead>
-            <td className={NUM}>{formatRupiah(report.pendingInvoice.amount)}</td>
-          </tr>
-        </ReportTable>
-      </div>
+      <TargetCharts series={report.quarterly} year={year} />
     </>
   );
 
   const profit = (
     <>
-      <ReportTable title="Per Sales" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Sales", ...PROFIT_COLUMNS]}>
+      <ReportTable title="Per Sales" className="min-w-[720px]" widths={PROFIT_WIDTHS} columns={["Sales", ...PROFIT_COLUMNS]}>
         {report.rows.map((row) => (
           <tr key={row.id}>
             <RowHead>{row.name}</RowHead>
@@ -253,18 +261,59 @@ export default async function SalesReportPage({
         )}
       </ReportTable>
 
-      <ReportTable title="Per Vendor" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Vendor", ...PROFIT_COLUMNS]} empty={report.vendorCogs.length === 0 && "Belum ada revenue di periode ini."}>
-        {report.vendorCogs.map((vendor) => (
-          <tr key={vendor.vendor}>
-            <RowHead muted={vendor.vendor === "Tanpa vendor"}>{vendor.vendor}</RowHead>
-            <td className={NUM}>{formatRupiah(vendor.revenue)}</td>
-            <td className={NUM}>{formatRupiah(vendor.cogs)}</td>
-            <td className={cn(NUM, vendor.revenue - vendor.cogs < 0 && "text-danger")}>{formatRupiah(vendor.revenue - vendor.cogs)}</td>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <ReportTable title="Per Customer" widths={SHARE_WIDTHS} columns={["Customer", "Revenue", SHARE_COLUMN]} empty={report.customerRevenue.length === 0 && NO_REVENUE}>
+          {report.customerRevenue.map((entry) => (
+            <tr key={entry.name}>
+              <RowHead>{entry.name}</RowHead>
+              <td className={NUM}>{formatRupiah(entry.revenue)}</td>
+              <ShareCell part={entry.revenue} total={report.total.revenue} />
+            </tr>
+          ))}
+          <tr className="bg-muted/40 font-semibold">
+            <RowHead>Total</RowHead>
+            <td className={NUM}>{formatRupiah(report.total.revenue)}</td>
+            <ShareCell part={report.total.revenue} total={report.total.revenue} />
+          </tr>
+        </ReportTable>
+        <ReportTable title="Per Vendor" widths={SHARE_WIDTHS} columns={["Vendor", "COGS", SHARE_COLUMN]} empty={report.vendorCogs.length === 0 && "Belum ada COGS di periode ini."}>
+          {report.vendorCogs.map((entry) => (
+            <tr key={entry.name ?? "none"}>
+              <RowHead muted={entry.name === null}>{entry.name ?? "Tanpa vendor"}</RowHead>
+              <td className={NUM}>{formatRupiah(entry.cogs)}</td>
+              <ShareCell part={entry.cogs} total={report.total.cogs} />
+            </tr>
+          ))}
+          <tr className="bg-muted/40 font-semibold">
+            <RowHead>Total</RowHead>
+            <td className={NUM}>{formatRupiah(report.total.cogs)}</td>
+            <ShareCell part={report.total.cogs} total={report.total.cogs} />
+          </tr>
+        </ReportTable>
+      </div>
+
+      <ReportTable
+        title="Per Brand"
+        className="min-w-[860px]"
+        widths={BRAND_WIDTHS}
+        columns={["Brand", ...PROFIT_COLUMNS, { label: "% Distribution", title: "Revenue ÷ total revenue" }]}
+        empty={report.brands.length === 0 && NO_REVENUE}
+      >
+        {report.brands.map((entry) => (
+          <tr key={entry.name ?? "none"}>
+            <RowHead muted={entry.name === null}>{entry.name ?? "Tanpa brand"}</RowHead>
+            <ProfitCells row={entry} />
+            <ShareCell part={entry.revenue} total={report.total.revenue} />
           </tr>
         ))}
+        <tr className="bg-muted/40 font-semibold">
+          <RowHead>Total</RowHead>
+          <ProfitCells row={report.total} />
+          <ShareCell part={report.total.revenue} total={report.total.revenue} />
+        </tr>
       </ReportTable>
 
-      <ReportTable title="Per Tahun" note="semua periode" className="min-w-[640px]" widths={PROFIT_WIDTHS} columns={["Tahun", ...PROFIT_COLUMNS]} empty={report.revenueByYear.length === 0 && "Belum ada revenue."}>
+      <ReportTable title="Per Tahun" note="semua periode" className="min-w-[720px]" widths={PROFIT_WIDTHS} columns={["Tahun", ...PROFIT_COLUMNS]} empty={report.revenueByYear.length === 0 && "Belum ada revenue."}>
         {report.revenueByYear.map((entry) => (
           <tr key={entry.year}>
             <RowHead>{entry.year}</RowHead>
@@ -274,6 +323,42 @@ export default async function SalesReportPage({
       </ReportTable>
     </>
   );
+
+  // Keadaan saat ini: ikut filter sales, tidak ikut filter periode.
+  const pending =
+    report.pendingInvoice.count === 0 ? (
+      <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground shadow-card">Tidak ada tagihan yang belum di-invoice.</p>
+    ) : (
+      <>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card p-5 shadow-card">
+          <div>
+            <p className="text-sm text-muted-foreground">Belum di-invoice · semua periode · {report.pendingInvoice.count} tagihan</p>
+            <p className="text-2xl font-bold tabular-nums">{formatRupiah(report.pendingInvoice.amount)}</p>
+          </div>
+          <Link href="/sales/invoice" className={buttonVariants({ variant: "outline", size: "lg" })}>
+            Buka Pending Invoice
+          </Link>
+        </div>
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {report.pendingInvoice.years.map((entry) => (
+            <ReportTable key={entry.year ?? "none"} title={entry.year === null ? "Tanpa tanggal" : `Jatuh tempo ${entry.year}`} widths={["40%", "22%", "38%"]} columns={["Bulan", "Tagihan", "Nilai"]}>
+              {entry.months.map((month) => (
+                <tr key={month.month}>
+                  <RowHead>{MONTH_LONG[month.month - 1]}</RowHead>
+                  <td className={NUM}>{month.count}</td>
+                  <td className={NUM}>{formatRupiah(month.amount)}</td>
+                </tr>
+              ))}
+              <tr className="bg-muted/40 font-semibold">
+                <RowHead>Total</RowHead>
+                <td className={NUM}>{entry.count}</td>
+                <td className={NUM}>{formatRupiah(entry.amount)}</td>
+              </tr>
+            </ReportTable>
+          ))}
+        </div>
+      </>
+    );
 
   const closed = (
     <>
@@ -317,12 +402,16 @@ export default async function SalesReportPage({
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard compact label="Target" value={scope.target === null ? "Belum ada" : formatRupiah(scope.target)} icon={Goal} />
+        <StatCard compact label="Target Revenue" value={scope.target === null ? "Belum ada" : formatRupiah(scope.target)} icon={Goal} />
         <RevenueCardDialog items={report.revenueItems} showOwner={multi} periodLabel={periodLabel}>
           <StatCard compact label="Revenue" value={formatRupiah(scope.revenue)} icon={Coins} footer={<span className="font-semibold text-brand">Lihat rincian</span>} />
         </RevenueCardDialog>
         <StatCard compact label="Pencapaian Revenue" value={percent(scope.achievement)} icon={Percent} />
         <StatCard compact label="Nilai PO Win" value={formatRupiah(scope.wonAmount)} icon={Trophy} tone="success" footer={`${scope.wonCount} Win · ${scope.lostCount} Lost`} />
+        <StatCard compact label="Target GP" value={scope.gpTarget === null ? "Belum ada" : formatRupiah(scope.gpTarget)} icon={Goal} />
+        <StatCard compact label="Gross Profit" value={<span className={cn(scope.grossProfit < 0 && "text-danger")}>{formatRupiah(scope.grossProfit)}</span>} icon={Coins} />
+        <StatCard compact label="Pencapaian GP" value={percent(scope.gpAchievement)} icon={Percent} />
+        <StatCard compact label="% GP" value={formatPercent(grossProfitPercent(scope.grossProfit, scope.revenue))} icon={Percent} footer="Gross profit ÷ revenue" />
       </div>
 
       <ReportTabs
@@ -330,6 +419,7 @@ export default async function SalesReportPage({
           { label: "Ringkasan", content: summary },
           { label: "Revenue & COGS", content: profit },
           { label: "Win & Lost", content: closed },
+          { label: "Pending Invoice", content: pending },
         ]}
       />
     </div>

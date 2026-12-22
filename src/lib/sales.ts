@@ -92,10 +92,13 @@ export function opportunityTitle(customerName: string, name: string): string {
   return `${customerName} - ${name}`;
 }
 
-/** Persentase gross profit = GP ÷ total (2026-12-10), satu desimal; null bila total 0. */
-export function grossProfitPercent(grossProfit: number, total: number): number | null {
-  return total > 0 ? Math.round((grossProfit / total) * 1000) / 10 : null;
+/** Bagian ÷ total dalam persen, satu desimal; null bila total 0. */
+export function sharePercent(part: number, total: number): number | null {
+  return total > 0 ? Math.round((part / total) * 1000) / 10 : null;
 }
+
+/** Persentase gross profit = GP ÷ total (2026-12-10). */
+export const grossProfitPercent = sharePercent;
 
 /** "25,5%" / "—". */
 export function formatPercent(value: number | null): string {
@@ -148,8 +151,8 @@ export const COMPANY_ROLE_LABEL: Record<CompanyRole, string> = { CUSTOMER: "Cust
 export const SUPPLIER_ROLES = ["DISTRIBUTOR", "VENDOR", "PRINCIPAL"] as const satisfies readonly CompanyRole[];
 
 /**
- * Perusahaan sendiri (2026-12-04): item Services "Internal" otomatis memakai vendor ini (dicari di master Customer tanpa
- * membedakan huruf besar/kecil; dibuat berlabel Vendor bila belum ada).
+ * Perusahaan sendiri (2026-12-04): vendor item Services "Internal" selalu perusahaan ini dan tidak bisa diganti (2026-12-21;
+ * `services/sales-company.ts`).
  */
 export const AMI_COMPANY_NAME = "PT Artha Mitra Interdata";
 
@@ -276,6 +279,30 @@ export function amountByDueYear(units: readonly { dueDate: string | null; amount
   return [...years.entries()].map(([year, amount]) => ({ year, amount })).sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
 }
 
+export type DueMonth = { month: number; count: number; amount: number };
+export type DueYear = { year: number | null; count: number; amount: number; months: DueMonth[] };
+
+/** Tagihan per tahun lalu per bulan jatuh tempo (tab Pending Invoice, 2026-12-21); tanpa tanggal = `year` null tanpa bulan, di akhir. */
+export function amountByDueMonth(units: readonly { dueDate: string | null; amount: number }[]): DueYear[] {
+  const years = new Map<number | null, DueYear>();
+  for (const unit of units) {
+    const year = unit.dueDate ? Number(unit.dueDate.slice(0, 4)) : null;
+    const entry = years.get(year) ?? { year, count: 0, amount: 0, months: [] };
+    entry.count += 1;
+    entry.amount += unit.amount;
+    if (unit.dueDate) {
+      const month = Number(unit.dueDate.slice(5, 7));
+      let bucket = entry.months.find((m) => m.month === month);
+      if (!bucket) entry.months.push((bucket = { month, count: 0, amount: 0 }));
+      bucket.count += 1;
+      bucket.amount += unit.amount;
+    }
+    years.set(year, entry);
+  }
+  for (const entry of years.values()) entry.months.sort((a, b) => a.month - b.month);
+  return [...years.values()].sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
+}
+
 // ---------------------------------------------------------------------
 // Target & laporan (Tahap 5)
 // ---------------------------------------------------------------------
@@ -290,11 +317,12 @@ const compactNumber = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 
 /** Rupiah ringkas untuk sumbu & label grafik: "Rp 1,2 M", "Rp 350 jt", "Rp 75 rb". Nilai lengkap tetap di tooltip/tabel. */
 export function formatCompactRupiah(amount: number): string {
   const abs = Math.abs(amount);
-  if (abs >= 1e12) return `Rp ${compactNumber.format(amount / 1e12)} T`;
-  if (abs >= 1e9) return `Rp ${compactNumber.format(amount / 1e9)} M`;
-  if (abs >= 1e6) return `Rp ${compactNumber.format(amount / 1e6)} jt`;
-  if (abs >= 1e3) return `Rp ${compactNumber.format(amount / 1e3)} rb`;
-  return `Rp ${compactNumber.format(amount)}`;
+  const rp = amount < 0 ? "-Rp" : "Rp"; // sama dengan formatRupiah
+  if (abs >= 1e12) return `${rp} ${compactNumber.format(abs / 1e12)} T`;
+  if (abs >= 1e9) return `${rp} ${compactNumber.format(abs / 1e9)} M`;
+  if (abs >= 1e6) return `${rp} ${compactNumber.format(abs / 1e6)} jt`;
+  if (abs >= 1e3) return `${rp} ${compactNumber.format(abs / 1e3)} rb`;
+  return `${rp} ${compactNumber.format(abs)}`;
 }
 
 /** Batas atas sumbu yang "bulat" (1, 2, 2,5, 5 × 10^n) di atas nilai maksimum. */

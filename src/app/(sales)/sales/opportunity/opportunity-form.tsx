@@ -4,7 +4,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowDown, ArrowUp, Divide, Loader2, Plus, Trash2, Undo2, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
 import { Controller, FormProvider, useFieldArray, useForm, useFormContext, useWatch } from "react-hook-form";
 import type { z } from "zod";
 import { AutocompleteInput } from "@/components/form/autocomplete-input";
@@ -14,6 +13,7 @@ import { FormAlert } from "@/components/form/form-actions";
 import { FormErrorSummary } from "@/components/form/form-error-summary";
 import { fieldDescriptionId, FormField } from "@/components/form/form-field";
 import { RupiahInput } from "@/components/form/rupiah-input";
+import { SearchSelectField } from "@/components/form/search-select-field";
 import { SelectField } from "@/components/form/select-field";
 import { DraftNotice, useFormDraft, useUnsavedChangesGuard } from "@/components/form/unsaved-changes";
 import { useActionSubmit } from "@/components/form/use-action-submit";
@@ -22,7 +22,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import type { SalesPaymentMode } from "@/generated/prisma/enums";
 import { formatDate, formatRupiah } from "@/lib/format";
 import {
-  AMI_COMPANY_NAME,
   formatPercent,
   grossProfitPercent,
   opportunityCogs,
@@ -40,7 +39,7 @@ import {
 import type { OpportunityFormOptions } from "@/lib/services/sales-opportunity";
 import { cn } from "@/lib/utils";
 import { salesOpportunitySchema } from "@/lib/validators/sales";
-import { ItemTypeFields } from "../item-type-fields";
+import { BrandField, ItemTypeFields, ItemVendorField } from "../item-type-fields";
 import { saveOpportunityAction } from "./actions";
 import { emptyInstallment, emptyItem } from "./form-defaults";
 
@@ -145,11 +144,11 @@ export function OpportunityForm({
                 control={form.control}
                 name="customerId"
                 render={({ field }) => (
-                  <SelectField
+                  <SearchSelectField
                     id="customerId"
                     options={options.customers}
                     value={field.value || null}
-                    placeholder="Pilih customer…"
+                    placeholder="Cari customer…"
                     aria-invalid={form.formState.errors.customerId ? true : undefined}
                     aria-describedby={fieldDescriptionId("customerId")}
                     onChange={(value) => {
@@ -255,7 +254,7 @@ function MoneyField({ name, label, required, hint, placeholder }: { name: string
 
 type CatalogItem = OpportunityFormOptions["catalog"][number];
 
-/** Nama barang dengan saran dari Database Item (2026-12-10); nama lain tetap boleh diketik. */
+/** Nama barang dengan saran dari Database Item (2026-12-10); nama lain tetap boleh diketik dan ikut masuk ke sana saat disimpan. */
 function ItemNameField({ index, catalog, onPick }: { index: number; catalog: CatalogItem[]; onPick: (item: CatalogItem) => void }) {
   const form = useTypedForm();
   const name = `items.${index}.description` as const;
@@ -279,7 +278,7 @@ function ItemNameField({ index, catalog, onPick }: { index: number; catalog: Cat
             inputRef={field.ref}
             suggestions={catalog.map((entry) => entry.label)}
             placeholder="Pilih atau ketik nama barang"
-            emptyText="Tidak ada di Database Item — tetap bisa dipakai"
+            emptyText="Barang baru — masuk ke Database Item saat disimpan"
             aria-required
             aria-invalid={error ? true : undefined}
             aria-describedby={fieldDescriptionId(name)}
@@ -290,50 +289,25 @@ function ItemNameField({ index, catalog, onPick }: { index: number; catalog: Cat
   );
 }
 
-const NO_VENDOR = "__none__";
-
 /** Vendor item dari master Customer & Project (2026-12-04); perusahaan baru dari sini diberi label Vendor. */
 function VendorField({ index, options }: { index: number; options: OpportunityFormOptions }) {
   const form = useTypedForm();
-  const name = `items.${index}.vendorId` as const;
-  const error = useNestedError(name);
-  const [category, provider, vendorId] = useWatch({ control: form.control, name: [`items.${index}.category`, `items.${index}.serviceProvider`, name] });
-  // Services Internal tanpa vendor & perusahaan sendiri belum ada di master → dibuat otomatis saat disimpan.
-  const autoAmi = category === "SERVICE" && provider === "LOCAL_AMI" && !vendorId;
   return (
-    <FormField
-      label="Distributor / vendor"
-      htmlFor={name}
-      error={error}
+    <ItemVendorField
+      prefix={`items.${index}.`}
+      vendors={options.vendors}
       hint={
-        <>
-          {autoAmi && <span className="mb-0.5 block">Kosong = {AMI_COMPANY_NAME}</span>}
-          <CustomerDialog
+        <CustomerDialog
           defaultRoles={["VENDOR"]}
           trigger={
             <button type="button" className="font-semibold text-brand hover:underline">
               Tambah perusahaan
             </button>
           }
-          onCreated={(id) => form.setValue(name, id, { shouldDirty: true })}
-          />
-        </>
+          onCreated={(id) => form.setValue(`items.${index}.vendorId`, id, { shouldDirty: true })}
+        />
       }
-    >
-      <Controller
-        control={form.control}
-        name={name}
-        render={({ field }) => (
-          <SelectField
-            id={name}
-            options={[{ value: NO_VENDOR, label: "Tanpa vendor" }, ...options.vendors]}
-            value={(field.value as string) || NO_VENDOR}
-            onChange={(value) => field.onChange(value === NO_VENDOR || !value ? "" : value)}
-            aria-describedby={fieldDescriptionId(name)}
-          />
-        )}
-      />
-    </FormField>
+    />
   );
 }
 
@@ -487,33 +461,18 @@ function ItemCard({
   const total = itemTotal(item);
   const cogs = item ? opportunityCogs([item]) : 0;
 
-  // Services Internal → vendor otomatis perusahaan sendiri (2026-12-04); pindah dari Internal → vendor AMI dikosongkan.
-  // Hanya saat pilihan diubah user (bukan saat form dibuka), jadi vendor yang sudah tersimpan tidak tertimpa.
-  const provider = item?.category === "SERVICE" ? ((item?.serviceProvider as string) ?? "") : "";
-  const previousProvider = useRef(provider);
-  useEffect(() => {
-    if (previousProvider.current === provider) return;
-    const vendorName = `items.${index}.vendorId` as const;
-    if (provider === "LOCAL_AMI") form.setValue(vendorName, options.amiVendorId ?? "", { shouldDirty: true });
-    else if (previousProvider.current === "LOCAL_AMI" && options.amiVendorId && form.getValues(vendorName) === options.amiVendorId) {
-      form.setValue(vendorName, "", { shouldDirty: true });
-    }
-    previousProvider.current = provider;
-  }, [provider, index, form, options.amiVendorId]);
-
-  /** Dipilih dari Database Item → SKU, jenis & vendor ikut terisi (tetap bisa diubah). */
+  /** Dipilih dari Database Item → brand, SKU, jenis & vendor ikut terisi (tetap bisa diubah). */
   const fillFromCatalog = (picked: CatalogItem) => {
-    const set = (field: "description" | "sku" | "category" | "licenseTerm" | "serviceProvider" | "hardwareType" | "vendorId", value: string) =>
+    const set = (field: "description" | "brand" | "sku" | "category" | "licenseTerm" | "serviceProvider" | "hardwareType" | "vendorId", value: string) =>
       form.setValue(`${base}.${field}`, value, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
-    // Vendor diisi di sini, jadi efek "Internal → vendor AMI" di atas tidak perlu jalan lagi.
-    previousProvider.current = picked.category === "SERVICE" ? (picked.serviceProvider ?? "") : "";
     set("description", picked.name);
+    set("brand", picked.brand ?? "");
     set("sku", picked.sku ?? "");
     set("category", picked.category);
     set("licenseTerm", picked.licenseTerm ?? "");
     set("serviceProvider", picked.serviceProvider ?? "");
     set("hardwareType", picked.hardwareType ?? "");
-    set("vendorId", picked.vendorId ?? (picked.serviceProvider === "LOCAL_AMI" ? (options.amiVendorId ?? "") : ""));
+    set("vendorId", picked.serviceProvider === "LOCAL_AMI" ? "" : (picked.vendorId ?? ""));
   };
 
   return (
@@ -533,8 +492,11 @@ function ItemCard({
         </div>
       </div>
       <div className="flex flex-col gap-4 px-5 pt-3 pb-5 sm:px-6">
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <ItemNameField index={index} catalog={options.catalog} onPick={fillFromCatalog} />
+        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="sm:col-span-2 md:col-span-1">
+            <ItemNameField index={index} catalog={options.catalog} onPick={fillFromCatalog} />
+          </div>
+          <BrandField name={`${base}.brand`} brands={options.brands} />
           <TextInputField name={`${base}.sku`} label="SKU" placeholder="Opsional" autoComplete="off" />
         </div>
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)]">

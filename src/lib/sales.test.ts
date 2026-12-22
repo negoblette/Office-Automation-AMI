@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billingUnits, formatPercent, grossProfitPercent, revenueRecognition, termCogsSplit } from "@/lib/sales";
+import { amountByDueMonth, billingUnits, formatPercent, grossProfitPercent, revenueRecognition, sharePercent, termCogsSplit } from "@/lib/sales";
 import { salesOpportunitySchema } from "@/lib/validators/sales";
 import { salesItem } from "@/test/sales";
 
@@ -7,6 +7,36 @@ describe("% GP (2026-12-10)", () => {
   it("GP ÷ total, satu desimal, boleh minus; total 0 = null", () => {
     expect([grossProfitPercent(400, 1_000), grossProfitPercent(600, 1_800), grossProfitPercent(-700, 800), grossProfitPercent(0, 0)]).toEqual([40, 33.3, -87.5, null]);
     expect([formatPercent(33.3), formatPercent(null)]).toEqual(["33,3%", "—"]);
+  });
+});
+
+describe("Laporan Sales (2026-12-21)", () => {
+  it("% Distribution = bagian ÷ total, satu desimal; total 0 = null", () => {
+    expect([sharePercent(1, 3), sharePercent(5, 5), sharePercent(0, 10), sharePercent(0, 0)]).toEqual([33.3, 100, 0, null]);
+  });
+
+  it("tagihan per tahun lalu per bulan jatuh tempo, urut; tanpa tanggal di akhir", () => {
+    const units = [
+      { dueDate: null, amount: 5 },
+      { dueDate: "2027-01-31", amount: 100 },
+      { dueDate: "2026-12-01", amount: 20 },
+      { dueDate: "2026-03-10", amount: 30 },
+      { dueDate: "2026-12-31", amount: 40 },
+    ];
+    expect(amountByDueMonth(units)).toEqual([
+      {
+        year: 2026,
+        count: 3,
+        amount: 90,
+        months: [
+          { month: 3, count: 1, amount: 30 },
+          { month: 12, count: 2, amount: 60 },
+        ],
+      },
+      { year: 2027, count: 1, amount: 100, months: [{ month: 1, count: 1, amount: 100 }] },
+      { year: null, count: 1, amount: 5, months: [] },
+    ]);
+    expect(amountByDueMonth([])).toEqual([]);
   });
 });
 

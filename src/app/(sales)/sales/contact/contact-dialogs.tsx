@@ -68,7 +68,7 @@ export function ContactDialog({
       }}
       action={(values) => saveContactAction(contact?.id ?? null, values)}
     >
-      <SelectInputField name="customerId" label="Customer" required options={customers} placeholder="Pilih customer…" />
+      <SelectInputField name="customerId" label="Customer" required searchable options={customers} placeholder="Cari customer…" />
       <TextInputField name="fullName" label="Nama contact" required autoComplete="off" />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextInputField name="position" label="Jabatan" placeholder="mis. IT Manager" />

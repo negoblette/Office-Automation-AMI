@@ -242,8 +242,8 @@ export const SALES_NAV_GROUPS: NavGroup[] = [
       { label: "Contact", href: "/sales/contact", icon: Contact },
       { label: "Target", href: "/sales/target", icon: Goal },
       { label: "Laporan", href: "/sales/laporan", icon: BarChart3 },
-      // Master barang / jasa, hanya Admin yang melihat & mengisi (2026-12-10).
-      { label: "Database Item", href: "/sales/item", icon: PackageSearch, adminOnly: true },
+      // Master barang / jasa, diisi semua sales (2026-12-21).
+      { label: "Database Item", href: "/sales/item", icon: PackageSearch },
     ],
   },
   { label: "Lainnya", items: [{ label: "Dashboard Umum", href: "/dashboard", icon: LayoutGrid }] },

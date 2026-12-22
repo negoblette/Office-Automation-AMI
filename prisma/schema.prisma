@@ -245,6 +245,7 @@ model User {
   salesActivitiesCreated   SalesActivity[]      @relation("SalesActivityCreator")
   salesTargets             SalesTarget[]        @relation("SalesTargetOwner")
   salesTargetsSet          SalesTarget[]        @relation("SalesTargetSetter")
+  salesCatalogCreated      SalesCatalogItem[]   @relation("SalesCatalogCreator")
   engineerJobsRequested     EngineerJob[]             @relation("EngineerJobRequester")
   engineerJobsAssigned      EngineerJob[]             @relation("EngineerJobAssigner")
   engineerJobsCompleted     EngineerJob[]             @relation("EngineerJobCompleter")
@@ -1727,6 +1728,11 @@ model SalesOpportunityItem {
   licenseTerm     SalesLicenseTerm?
   serviceProvider SalesServiceProvider?
   hardwareType    String?
+  /// Brand / merek (opsional, 2026-12-21); kosong = dibaca dari Database Item-nya di laporan.
+  brand           String?
+  /// Barang yang sama di Database Item (2026-12-21), ditautkan otomatis saat opportunity disimpan.
+  catalogItemId   String?
+  catalogItem     SalesCatalogItem?     @relation(fields: [catalogItemId], references: [id])
   /// Distributor / vendor / principal dari master Customer (2026-12-04; sebelumnya teks bebas).
   vendorId        String?
   vendor          Customer?             @relation(fields: [vendorId], references: [id])
@@ -1743,6 +1749,7 @@ model SalesOpportunityItem {
   terms SalesPaymentTerm[]
 
   @@index([opportunityId])
+  @@index([catalogItemId])
 }
 
 /// Termin pembayaran per item (2026-12-02): tanggal bebas. Item "bayar penuh" punya satu termin (bila tanggalnya diisi),
@@ -1838,6 +1845,12 @@ model SalesActivity {
   @@index([customerId])
 }
 
+/// Jenis target sales (2026-12-21): revenue (pencapaian di Laporan) dan gross profit (grafik GP vs Target).
+enum SalesTargetKind {
+  REVENUE
+  GROSS_PROFIT
+}
+
 /// Target penjualan (Tahap 5 Portal Sales): per akun sales per tahun — `quarter` 0 = target tahunan, 1–4 = target kuartal
 /// (2026-12-10; sebelumnya per bulan). Diatur Kepala Divisi Sales & Admin. Pencapaian = revenue ÷ target.
 model SalesTarget {
@@ -1846,20 +1859,23 @@ model SalesTarget {
   user        User     @relation("SalesTargetOwner", fields: [userId], references: [id])
   year        Int
   quarter     Int
+  kind        SalesTargetKind @default(REVENUE)
   amount      BigInt
   updatedById String
   updatedBy   User     @relation("SalesTargetSetter", fields: [updatedById], references: [id])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  @@unique([userId, year, quarter])
+  @@unique([userId, year, quarter, kind])
   @@index([year])
 }
 
-/// Database Item (2026-12-10): master barang / jasa Portal Sales yang diisi Admin; jadi saran isian item opportunity.
+/// Database Item (2026-12-10): master barang / jasa Portal Sales; jadi saran isian item opportunity. Diisi semua akun Portal Sales
+/// (2026-12-21) dan otomatis dari barang yang diketik di opportunity.
 model SalesCatalogItem {
   id              String                @id @default(cuid())
   name            String
+  brand           String?
   sku             String?
   category        SalesItemCategory
   licenseTerm     SalesLicenseTerm?
@@ -1867,9 +1883,14 @@ model SalesCatalogItem {
   hardwareType    String?
   vendorId        String?
   vendor          Customer?             @relation(fields: [vendorId], references: [id])
+  /// Pembuat (2026-12-21); null = data lama yang pembuatnya tidak tercatat.
+  createdById     String?
+  createdBy       User?                 @relation("SalesCatalogCreator", fields: [createdById], references: [id])
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
   deletedAt       DateTime?
+
+  opportunityItems SalesOpportunityItem[]
 
   @@index([deletedAt, name])
 }

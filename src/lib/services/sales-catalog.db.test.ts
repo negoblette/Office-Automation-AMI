@@ -19,14 +19,30 @@ afterAll(async () => {
 });
 
 describe("Database Item Portal Sales (2026-12-10)", () => {
-  it("hanya Admin yang melihat & mengisi; Kepala Divisi dan staf Sales ditolak", async () => {
-    const saved = await saveCatalogItem(testDb, await actor("ika"), null, input());
-    for (const key of ["darwin", "sinta"]) {
-      const sales = await actor(key);
-      await expect(listCatalogItems(testDb, sales)).rejects.toThrow("Hanya Admin");
-      await expect(saveCatalogItem(testDb, sales, null, input({ name: "Lain" }))).rejects.toThrow("Hanya Admin");
-      await expect(deleteCatalogItem(testDb, sales, saved.id)).rejects.toThrow("Hanya Admin");
-    }
+  it("semua sales melihat & mengisi, dengan nama pembuatnya; ubah / hapus hanya pembuat, Kepala Divisi, Admin (2026-12-21)", async () => {
+    const [ika, darwin, sinta] = [await actor("ika"), await actor("darwin"), await actor("sinta")];
+    const byIka = await saveCatalogItem(testDb, ika, null, input({ brand: "Microsoft" }));
+    const bySinta = await saveCatalogItem(testDb, sinta, null, input({ name: "Kabel UTP", sku: "", category: "HARDWARE" }));
+
+    const rows = await listCatalogItems(testDb, sinta);
+    expect(rows.map((row) => [row.name, row.brand, row.createdByName, row.canManage])).toEqual([
+      ["Kabel UTP", null, "Sinta Lestari", true],
+      ["Microsoft 365 E3", "Microsoft", rows[1].createdByName, false],
+    ]);
+    expect(rows[1].createdByName).toBeTruthy();
+    await expect(saveCatalogItem(testDb, sinta, byIka.id, input({ name: "Lain" }))).rejects.toThrow("Hanya pembuat item");
+    await expect(deleteCatalogItem(testDb, sinta, byIka.id)).rejects.toThrow("Hanya pembuat item");
+    expect((await listCatalogItems(testDb, darwin)).every((row) => row.canManage)).toBe(true);
+    await saveCatalogItem(testDb, darwin, bySinta.id, input({ name: "Kabel UTP Cat6", sku: "", category: "HARDWARE" }));
+    // Pembuat tidak berubah saat diubah orang lain.
+    expect((await testDb.salesCatalogItem.findUniqueOrThrow({ where: { id: bySinta.id } })).createdById).toBe(sinta.id);
+    await deleteCatalogItem(testDb, sinta, bySinta.id);
+  });
+
+  it("Services Internal → vendor selalu PT Artha Mitra Interdata (2026-12-21)", async () => {
+    const vendor = await testDb.customer.create({ data: { name: "PT Distribusi", roles: ["DISTRIBUTOR"] } });
+    const saved = await saveCatalogItem(testDb, await actor("sinta"), null, input({ name: "Instalasi", sku: "", category: "SERVICE", serviceProvider: "LOCAL_AMI", vendorId: vendor.id }));
+    expect((await testDb.customer.findUniqueOrThrow({ where: { id: saved.vendorId! } })).name).toBe("PT Artha Mitra Interdata");
   });
 
   it("tambah, ubah, hapus (soft delete) tercatat di audit; nama + SKU ganda ditolak; vendor dari master", async () => {
@@ -53,10 +69,10 @@ describe("Database Item Portal Sales (2026-12-10)", () => {
   it("menjadi saran item di form opportunity untuk semua sales; vendor yang sudah dihapus tidak ikut", async () => {
     const ika = await actor("ika");
     const vendor = await testDb.customer.create({ data: { name: "PT Distribusi" } });
-    await saveCatalogItem(testDb, ika, null, input({ vendorId: vendor.id }));
+    await saveCatalogItem(testDb, ika, null, input({ brand: "Microsoft", vendorId: vendor.id }));
     const sinta = await actor("sinta");
     expect((await opportunityFormOptions(testDb, sinta)).catalog).toEqual([
-      { label: "Microsoft 365 E3 · M365-E3", name: "Microsoft 365 E3", sku: "M365-E3", category: "LICENSE", licenseTerm: "YEARLY", serviceProvider: null, hardwareType: null, vendorId: vendor.id },
+      { label: "Microsoft 365 E3 · M365-E3", name: "Microsoft 365 E3", brand: "Microsoft", sku: "M365-E3", category: "LICENSE", licenseTerm: "YEARLY", serviceProvider: null, hardwareType: null, vendorId: vendor.id },
     ]);
     await testDb.customer.update({ where: { id: vendor.id }, data: { deletedAt: new Date() } });
     expect((await opportunityFormOptions(testDb, sinta)).catalog[0].vendorId).toBeNull();

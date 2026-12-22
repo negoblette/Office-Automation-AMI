@@ -6,16 +6,16 @@
 // - Revisi 2026-12-04: SKU, vendor dari master Customer, cara bayar & tanggal termin opsional, nomor SO, Pending Invoice.
 // - Revisi #3 2026-12-04: invoice PER TAGIHAN — tiap termin (atau item tanpa termin) opportunity Win ditandai di-invoice
 //   sendiri (`setInvoiceUnit`); revenue = tagihan yang sudah di-invoice (`revenueRecognition`). Sales process wajib di form.
-// - 2026-12-04: Services Internal (`LOCAL_AMI`) → vendor otomatis PT Artha Mitra Interdata (`amiCompany`); COGS per termin bisa diatur
+// - 2026-12-04: Services Internal (`LOCAL_AMI`) → vendor selalu PT Artha Mitra Interdata (`amiVendorId`, dikunci sejak 2026-12-21); COGS per termin bisa diatur
 //   (`cogsAmount`, kosong = dibagi sebanding nominal); vendor yang sudah dihapus dari master tetap boleh bila tidak diganti.
 // - Revisi #4 2026-12-10: Win wajib punya termin pembayaran lengkap (`requireWinPayments`, diisi di dialog Win); nama tagihan di
 //   Pending Invoice = jenis barang; saran item dari Database Item (`sales-catalog.ts`).
+// - 2026-12-21: brand per item; setiap barang yang disimpan otomatis masuk & ditautkan ke Database Item (`linkCatalogItems`).
 // - Stage pipeline dengan probabilitas (`src/lib/sales.ts`); status Pending / Win / Lost; riwayat setiap perubahan.
 // - Hak lihat & ubah sama dengan Contact: staf Sales miliknya, Kepala Divisi Sales & Admin semua (`seesAllSales`).
 import type { CompanyRole, Prisma, PrismaClient, SalesOpportunityStatus, SalesStage } from "@/generated/prisma/client";
 import { fromIsoDate, toJakartaIsoDate } from "@/lib/format";
 import {
-  AMI_COMPANY_NAME,
   billLabel,
   COMPANY_ROLE_LABEL,
   HARDWARE_TYPE_SUGGESTIONS,
@@ -35,7 +35,8 @@ import { closeOpenEngineerJobs } from "./engineer-job-close";
 import { ServiceError } from "./errors";
 import { nextDocumentNumber } from "./numbering";
 import { listSalesOwners, resolveSalesOwner, seesAllSales } from "./portal";
-import { catalogSuggestions } from "./sales-catalog";
+import { catalogSuggestions, linkCatalogItems } from "./sales-catalog";
+import { amiVendorId, isInternalService } from "./sales-company";
 import { visibleContactWhere } from "./sales-contact";
 
 type Db = Prisma.TransactionClient | PrismaClient;
@@ -138,6 +139,8 @@ export async function getOpportunity(db: Db, viewer: Actor, opportunityId: strin
         select: {
           id: true,
           description: true,
+          brand: true,
+          catalogItem: { select: { brand: true } },
           sku: true,
           category: true,
           licenseTerm: true,
@@ -169,11 +172,13 @@ export async function getOpportunity(db: Db, viewer: Actor, opportunityId: strin
     lostReason: row.lostReason,
     createdAt: row.createdAt,
     createdByName: personName(row.createdBy),
-    items: row.items.map((item) => {
+    items: row.items.map(({ catalogItem, ...item }) => {
       const unitPrice = Number(item.unitPrice);
       const unitCost = item.unitCost === null ? null : Number(item.unitCost);
       return {
         ...item,
+        // Brand yang belum diisi di opportunity dibaca dari Database Item-nya.
+        brand: item.brand ?? catalogItem?.brand ?? null,
         unitPrice,
         unitCost,
         total: item.quantity * unitPrice,
@@ -341,9 +346,9 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
       : new Set<string>();
     const vendorIds: (string | null)[] = [];
     for (const [index, item] of input.items.entries()) {
-      // Services Internal (AMI sendiri) tanpa vendor → otomatis perusahaan sendiri (dibuat berlabel Vendor bila belum ada).
-      if (!item.vendorId && item.category === "SERVICE" && item.serviceProvider === "LOCAL_AMI") {
-        vendorIds.push((await amiCompany(tx, true))!.id);
+      // Services Internal → selalu perusahaan sendiri, apa pun yang dikirim browser (dikunci, 2026-12-21).
+      if (isInternalService(item)) {
+        vendorIds.push(await amiVendorId(tx));
         continue;
       }
       if (!item.vendorId) {
@@ -410,6 +415,12 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
         ]
       : [];
 
+    // Setiap barang masuk & ditautkan ke Database Item (2026-12-21).
+    const previousItems = before
+      ? await tx.salesOpportunityItem.findMany({ where: { opportunityId: before.id }, select: { description: true, sku: true, catalogItemId: true } })
+      : [];
+    const catalogIds = await linkCatalogItems(tx, actor, input.items.map((item, index) => ({ ...item, vendorId: vendorIds[index] })), previousItems);
+
     // Item & termin ditulis ulang (termin lama tanpa item ikut terhapus — formnya sudah per item).
     if (before) {
       await tx.salesPaymentTerm.deleteMany({ where: { opportunityId: after.id } });
@@ -424,6 +435,8 @@ export async function saveOpportunity(db: PrismaClient, actor: Actor, opportunit
           opportunityId: after.id,
           sortOrder: index,
           description: item.description,
+          brand: item.brand,
+          catalogItemId: catalogIds[index],
           sku: item.sku,
           category: item.category,
           licenseTerm: item.licenseTerm,
@@ -545,10 +558,10 @@ export async function opportunityFormOptions(db: Db, viewer: Actor) {
 
 /**
  * Pilihan isian item: perusahaan master Customer untuk vendor (yang berlabel distributor/vendor/principal lebih dulu, label
- * ikut tampil) dan saran jenis hardware (bawaan + yang pernah dipakai).
+ * ikut tampil), saran jenis hardware (bawaan + yang pernah dipakai), dan brand yang pernah dipakai.
  */
 export async function itemSuggestions(db: Db) {
-  const [companies, hardware, ami] = await Promise.all([
+  const [companies, hardware, catalogBrands, itemBrands] = await Promise.all([
     db.customer.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, roles: true } }),
     db.salesOpportunityItem.findMany({
       where: { hardwareType: { not: null }, opportunity: { deletedAt: null } },
@@ -556,7 +569,8 @@ export async function itemSuggestions(db: Db) {
       select: { hardwareType: true },
       take: 200,
     }),
-    amiCompany(db, false),
+    db.salesCatalogItem.findMany({ where: { brand: { not: null }, deletedAt: null }, distinct: ["brand"], select: { brand: true }, take: 500 }),
+    db.salesOpportunityItem.findMany({ where: { brand: { not: null }, opportunity: { deletedAt: null } }, distinct: ["brand"], select: { brand: true }, take: 500 }),
   ]);
   const unique = (values: string[]) => [...new Map(values.map((v) => [v.toLowerCase(), v])).values()].sort((a, b) => a.localeCompare(b, "id"));
   const isSupplier = (roles: CompanyRole[]) => roles.some((role) => (SUPPLIER_ROLES as readonly CompanyRole[]).includes(role));
@@ -565,32 +579,8 @@ export async function itemSuggestions(db: Db) {
       .sort((a, b) => Number(isSupplier(b.roles)) - Number(isSupplier(a.roles)))
       .map((c) => ({ value: c.id, label: companyLabel(c) })),
     hardwareTypes: unique([...HARDWARE_TYPE_SUGGESTIONS, ...hardware.map((h) => h.hardwareType!)]),
-    /** Vendor otomatis item Services Internal; null = belum ada di master (dibuat saat disimpan). */
-    amiVendorId: ami && !ami.deletedAt ? ami.id : null,
+    brands: unique([...catalogBrands, ...itemBrands].map((row) => row.brand!)),
   };
-}
-
-/**
- * Perusahaan sendiri (PT Artha Mitra Interdata) di master Customer, dicari tanpa membedakan huruf besar/kecil (yang aktif
- * lebih dulu). `create`: belum ada → dibuat berlabel Vendor; sudah dihapus → dipulihkan; belum berlabel pemasok → diberi Vendor.
- */
-async function amiCompany(db: Db, create: boolean) {
-  const found = await db.customer.findFirst({
-    where: { name: { contains: "artha mitra interdata", mode: "insensitive" } },
-    orderBy: [{ deletedAt: { sort: "desc", nulls: "first" } }, { createdAt: "asc" }],
-    select: { id: true, name: true, roles: true, deletedAt: true },
-  });
-  if (!create) return found;
-  if (!found) return db.customer.create({ data: { name: AMI_COMPANY_NAME, roles: ["VENDOR"] }, select: { id: true, name: true, roles: true, deletedAt: true } });
-  const supplier = found.roles.some((role) => (SUPPLIER_ROLES as readonly CompanyRole[]).includes(role));
-  if (found.deletedAt || !supplier) {
-    return db.customer.update({
-      where: { id: found.id },
-      data: { deletedAt: null, ...(supplier ? {} : { roles: { push: "VENDOR" } }) },
-      select: { id: true, name: true, roles: true, deletedAt: true },
-    });
-  }
-  return found;
 }
 
 /** "PT ABC · Distributor, Principal". */
